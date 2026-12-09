@@ -1,0 +1,44 @@
+<%- include('../partials/layoutTop') %>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color:#4B3621;font-weight:700;">إدارة الكتب الدراسية</h2>
+        <div class="d-flex gap-2">
+            <a href="/Admin/Dashboard" class="btn btn-secondary">لوحة التحكم</a>
+            <a href="/Admin/UploadBook" class="btn btn-primary" style="background:#6F4E37;border-color:#6F4E37;">رفع كتاب جديد</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>اسم الكتاب</th>
+                        <th>الفرقة</th>
+                        <th>الملف</th>
+                        <th>إجراءات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% books.forEach(function(book, idx) { %>
+                        <tr>
+                            <td><%= idx + 1 %></td>
+                            <td><%= book.title %></td>
+                            <td><%= book.grade ? book.grade.name : '-' %></td>
+                            <td><a href="<%= book.filePath %>" target="_blank" class="btn btn-sm btn-outline-primary">عرض / تحميل</a></td>
+                            <td><a href="/Books/Delete/<%= book.id %>" class="btn btn-sm btn-outline-danger" onclick="return confirm('هل أنت متأكد؟')">حذف</a></td>
+                        </tr>
+                    <% }); %>
+                    <% if (books.length === 0) { %>
+                        <tr><td colspan="5" class="text-center p-4 text-muted">لا توجد كتب مضافة</td></tr>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

@@ -1,0 +1,76 @@
+<nav class="navbar navbar-expand-lg navbar-light bg-light">
+    <div class="container">
+        <!-- TOGGLER -->
+        <button class="navbar-toggler" type="button"
+                data-bs-toggle="collapse"
+                data-bs-target="#navbarSupportedContent"
+                aria-controls="navbarSupportedContent"
+                aria-expanded="false"
+                aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <!-- NAV CONTENT -->
+        <div class="collapse navbar-collapse" id="navbarSupportedContent">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                <!-- HOME -->
+                <li class="nav-item">
+                    <a class="nav-link" href="/Home/Index">
+                        الصفحة الرئيسية
+                    </a>
+                </li>
+
+                <!-- ABOUT -->
+                <li class="nav-item">
+                    <a class="nav-link" href="/Home/About">
+                        عن الكلية
+                    </a>
+                </li>
+
+                <!-- TEACHERS -->
+                <li class="nav-item">
+                    <a class="nav-link" href="/Home/Teachers">
+                        أعضاء هيئة التدريس
+                    </a>
+                </li>
+
+                <!-- APPLICATION -->
+                <li class="nav-item">
+                    <a href="/#applicationsModal"
+                       class="nav-link"
+                       data-bs-toggle="modal"
+                       data-bs-target="#applicationsModal">
+                        طلبات الإلتحاق
+                    </a>
+                </li>
+
+                <% if (sessionUser) { %>
+                    <% if (sessionUser.role === 'Admin') { %>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/Admin/Dashboard">
+                                لوحة الإدارة
+                            </a>
+                        </li>
+                    <% } else if (sessionUser.role === 'Student') { %>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/Student/Dashboard">
+                                لوحة الطالب
+                            </a>
+                        </li>
+                    <% } %>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/Account/Logout">
+                            تسجيل الخروج
+                        </a>
+                    </li>
+                <% } else { %>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/Account/Login">
+                            تسجيل الدخول
+                        </a>
+                    </li>
+                <% } %>
+            </ul>
+        </div>
+    </div>
+</nav>

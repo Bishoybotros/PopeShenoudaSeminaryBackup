@@ -1,0 +1,217 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #5C4033;
+        --navy-light: #6F4E37;
+        --gold: #C69C6D;
+        --gold-light: #D2B48C;
+        --surface: #F5EFE6;
+        --card: #FFFDF9;
+        --border: #E6D8C9;
+        --text-main: #4B3621;
+        --text-muted: #8B7355;
+        --radius: 12px;
+        --shadow: 0 4px 16px rgba(92,64,51,.12);
+    }
+
+    .page-header {
+        background: linear-gradient(135deg, #5C4033 0%, #6F4E37 100%);
+        padding: 2rem 0 1.75rem;
+        margin-bottom: 2rem;
+        position: relative;
+    }
+
+        .page-header h1 { color: #fff; font-size: 1.5rem; font-weight: 700; margin: 0; }
+        .page-header p { color: rgba(255,255,255,.6); font-size: .85rem; margin: .3rem 0 0; }
+
+    .back-link { color: rgba(255,255,255,.7); font-size: .83rem; text-decoration: none; }
+    .back-link:hover { color: #fff; }
+
+    .grades-card, .summary-box {
+        background: var(--card);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow);
+        border-radius: var(--radius);
+    }
+
+    .grades-table { margin: 0; }
+    .grades-table thead th {
+        background: rgba(92,64,51,.06);
+        color: var(--navy);
+        font-size: .78rem; font-weight: 700;
+        letter-spacing: .06em; text-transform: uppercase;
+        border-bottom: 2px solid var(--border);
+        padding: .85rem 1.25rem;
+    }
+    .grades-table tbody td {
+        padding: .9rem 1.25rem;
+        vertical-align: middle;
+        border-bottom: 1px solid var(--border);
+        font-size: .9rem;
+    }
+    .grades-table tbody tr:last-child td { border-bottom: none; }
+    .grades-table tbody tr:hover { background: rgba(26,58,92,.025); }
+
+    .subject-name { font-weight: 600; color: #1e2535; }
+    .score-pill {
+        display: inline-block;
+        padding: .3rem .85rem;
+        border-radius: 20px;
+        font-size: .82rem;
+        font-weight: 700;
+    }
+    .score-excellent { background: rgba(22,128,60,.12); color: #16803c; }
+    .score-good { background: rgba(37,99,235,.1); color: #1d4ed8; }
+    .score-average { background: rgba(184,147,58,.15); color: #92400e; }
+    .score-pass { background: rgba(124,45,18,.1); color: #7c2d12; }
+    .score-fail { background: rgba(220,38,38,.1); color: #dc2626; }
+
+    .bar-cell { width: 220px; }
+    .mini-bar-wrap { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; }
+    .mini-bar { height: 100%; border-radius: 99px; }
+
+    .summary-box { padding: 1.25rem; text-align: center; }
+    .summary-val { font-size: 2rem; font-weight: 800; color: var(--navy); }
+    .summary-lbl { font-size: .8rem; color: #6b7280; margin-top: .2rem; }
+</style>
+
+<div class="page-header">
+    <div class="container">
+        <a href="/Student/Dashboard" class="back-link">
+            <i class="bi bi-arrow-right"></i> العودة للوحة الطالب
+        </a>
+        <h1 class="mt-2">درجاتي</h1>
+        <p>نتائجك الأكاديمية للفصل الدراسي الحالي</p>
+    </div>
+</div>
+
+<%
+  const passedGrades = grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length;
+  const failedGrades = grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length;
+  const generalAvg = grades.length > 0
+    ? (Math.round((grades.reduce((acc, g) => acc + (g.score / (g.subject?.maxScore || 100)) * 100, 0) / grades.length) * 10) / 10) + '%'
+    : '—';
+
+  const subjectsWithRound2 = new Set(grades.filter(g => g.round === 2).map(g => g.subjectId));
+  const orderedSubjects = [...grades].sort((a, b) => {
+    const pa = a.subject?.maxScore > 0 ? (a.score / a.subject.maxScore) * 100 : 0;
+    const pb = b.subject?.maxScore > 0 ? (b.score / b.subject.maxScore) * 100 : 0;
+    return pb - pa;
+  });
+%>
+
+<div class="container pb-4">
+    <div class="preloader">
+        <span>LOADING</span>
+        <span class="loader"></span>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="summary-box">
+                <div class="summary-val"><%= grades.length %></div>
+                <div class="summary-lbl">إجمالي المواد</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="summary-box">
+                <div class="summary-val" style="color:#16803c"><%= passedGrades %></div>
+                <div class="summary-lbl">مواد ناجحة</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="summary-box">
+                <div class="summary-val" style="color:#dc2626"><%= failedGrades %></div>
+                <div class="summary-lbl">مواد راسبة</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="summary-box">
+                <div class="summary-val" style="color:var(--gold)"><%= generalAvg %></div>
+                <div class="summary-lbl">المتوسط العام</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="grades-card">
+        <table class="table grades-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>المادة</th>
+                    <th class="bar-cell d-none d-md-table-cell">التقدم</th>
+                    <th>الدرجة</th>
+                    <th>التقدير</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% orderedSubjects.forEach(function(g, idx) {
+                    const maxScore = g.subject?.maxScore ?? 100;
+                    const minScore = g.subject?.minScore ?? 50;
+                    const percentage = maxScore > 0 ? (g.score / maxScore) * 100 : 0;
+                    const pct = Math.min(percentage, 100);
+                    const isPassed = g.score >= minScore;
+
+                    const bar = !isPassed ? '#dc2626'
+                      : percentage >= 85 ? '#16803c'
+                      : percentage >= 75 ? '#2563eb'
+                      : percentage >= 60 ? '#b8933a'
+                      : '#92400e';
+
+                    const cls = !isPassed ? 'score-fail'
+                      : percentage >= 85 ? 'score-excellent'
+                      : percentage >= 75 ? 'score-good'
+                      : percentage >= 60 ? 'score-average'
+                      : 'score-pass';
+
+                    let label, roundBadge;
+                    if (g.round === 1 && !isPassed && subjectsWithRound2.has(g.subjectId)) {
+                      label = 'دور ثانٍ';
+                      roundBadge = 'دور أول';
+                    } else if (g.round === 1 && !isPassed) {
+                      label = 'راسب';
+                      roundBadge = 'دور أول';
+                    } else if (g.round === 2 && !isPassed) {
+                      label = 'راسب';
+                      roundBadge = 'دور ثانٍ';
+                    } else {
+                      label = percentage >= 85 ? 'ممتاز'
+                        : percentage >= 75 ? 'جيد جداً'
+                        : percentage >= 60 ? 'جيد'
+                        : 'مقبول';
+                      roundBadge = g.round === 2 ? 'دور ثانٍ' : 'دور أول';
+                    }
+                %>
+                    <tr>
+                        <td style="color:#6b7280;font-size:.8rem"><%= idx + 1 %></td>
+                        <td><span class="subject-name"><%= g.subject?.name %></span></td>
+                        <td class="bar-cell d-none d-md-table-cell">
+                            <div class="mini-bar-wrap">
+                                <div class="mini-bar" style="width:<%= pct %>%; background:<%= bar %>;"></div>
+                            </div>
+                        </td>
+                        <td>
+                            <strong><%= g.score %> / <%= maxScore %></strong>
+                            <small class="text-muted">(<%= Math.round(percentage * 10) / 10 %>%)</small>
+                        </td>
+                        <td>
+                            <span class="badge <%= g.round === 2 ? 'bg-info' : 'bg-secondary' %>" style="font-size:.7rem; margin-right:.4rem;">
+                                <%= roundBadge %>
+                            </span>
+                            <span class="score-pill <%= cls %>"><%= label %></span>
+                        </td>
+                    </tr>
+                <% }); %>
+
+                <% if (grades.length === 0) { %>
+                    <tr>
+                        <td colspan="5" class="text-center p-4">لا توجد درجات</td>
+                    </tr>
+                <% } %>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

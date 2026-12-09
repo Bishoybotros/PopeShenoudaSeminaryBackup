@@ -1,0 +1,110 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    .table-success-bg { background-color: #f8fff9; }
+    .table-danger-bg { background-color: #fff8f8; }
+</style>
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <div class="card border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5>معاينة بيانات الاستيراد قبل الحفظ</h5>
+                    <span class="badge float-end text-dark">الدور: <%= preview.round %> | السنة: <%= preview.year %></span>
+                </div>
+                <div class="card-body">
+                    <% if (alertMessage) { %>
+                        <div class="alert <%= alertType === 'success' ? 'alert-success' : 'alert-danger' %>">
+                            <%- alertMessage %>
+                        </div>
+                    <% } %>
+
+                    <% if (!preview.canImport) { %>
+                        <div class="alert alert-danger">
+                            <strong>لا يمكن الاستيراد:</strong> توجد تضادات في البيانات أدناه. يرجى تعديل ملف Excel وإعادة رفعه بعد تصحيح الأخطاء.
+                        </div>
+                    <% } else { %>
+                        <div class="alert alert-success">
+                            <strong>جميع السجلات صالحة:</strong> يمكن الاستيراد الآن.
+                        </div>
+                    <% } %>
+
+                    <% if (preview.validRows.length > 0) { %>
+                        <h6>السجلات الصالحة (<%= preview.validRows.length %>)</h6>
+                        <table class="table table-sm table-bordered table-success-bg">
+                            <thead class="table-success">
+                                <tr>
+                                    <th>#</th>
+                                    <th>كود الطالب</th>
+                                    <th>اسم الطالب</th>
+                                    <th>المادة</th>
+                                    <th>الدرجة</th>
+                                    <th>الدور</th>
+                                    <th>السنة</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% preview.validRows.forEach(function(r) { %>
+                                    <tr>
+                                        <td><%= r.row %></td>
+                                        <td><%= r.studentCode %></td>
+                                        <td><%= r.studentName %></td>
+                                        <td><%= r.subjectName %></td>
+                                        <td><%= r.score %></td>
+                                        <td><%= preview.round %></td>
+                                        <td><%= preview.year %></td>
+                                    </tr>
+                                <% }); %>
+                            </tbody>
+                        </table>
+                    <% } %>
+
+                    <% if (preview.errors.length > 0) { %>
+                        <h6 class="text-danger">الأخطاء والتضادات (<%= preview.errors.length %>)</h6>
+                        <table class="table table-sm table-bordered table-danger-bg">
+                            <thead class="table-danger">
+                                <tr>
+                                    <th>الصف</th>
+                                    <th>الرسالة</th>
+                                    <th>النوع</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% preview.errors.forEach(function(err) { %>
+                                    <tr>
+                                        <td><%= err.row %></td>
+                                        <td><%= err.message %></td>
+                                        <td>
+                                            <span class="badge <%= err.isConflict ? 'bg-danger' : 'bg-warning' %>">
+                                                <%= err.isConflict ? 'تضاد' : 'خطأ' %>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            </tbody>
+                        </table>
+                    <% } %>
+
+                    <% if (preview.canImport) { %>
+                        <form action="/Import/ConfirmImport" method="post" class="mt-4">
+                            <input type="hidden" name="Round" value="<%= preview.round %>" />
+                            <input type="hidden" name="Year" value="<%= preview.year %>" />
+                            <button type="submit" class="btn btn-success btn-lg">
+                                <i class="bi bi-check-circle"></i> تأكيد الاستيراد وحفظ البيانات
+                            </button>
+                            <a href="/Import/Index" class="btn btn-secondary btn-lg ms-2">
+                                <i class="bi bi-arrow-repeat"></i> تعديل وإعادة الرفع
+                            </a>
+                        </form>
+                    <% } else { %>
+                        <a href="/Import/Index" class="btn btn-secondary mt-3">العودة للاستيراد</a>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

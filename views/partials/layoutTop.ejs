@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title><%= title %> | Pope Shenouda Seminary</title>
+
+    <meta name="description"
+          content="<%= typeof description !== 'undefined' ? description : 'Pope Shenouda Seminary - الكلية الإكليريكية، منصة تعليمية لخدمة ودراسة العلوم الكنسية واللاهوتية.' %>" />
+
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="Pope Shenouda Seminary" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="<%= title %> | Pope Shenouda Seminary" />
+    <meta property="og:description" content="الكلية الإكليريكية - Pope Shenouda Seminary" />
+    <meta property="og:site_name" content="Pope Shenouda Seminary" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="<%= title %> | Pope Shenouda Seminary" />
+    <meta name="twitter:description" content="الكلية الإكليريكية - Pope Shenouda Seminary" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Changa:wght@200..800&family=Jost:wght@100..900&display=swap">
+
+    <!-- CSS -->
+    <link rel="stylesheet" href="/libs/bootstrap/css/bootstrap.rtl.min.css" />
+    <link rel="stylesheet" href="/libs/plyr/plyr.css" />
+    <link rel="stylesheet" href="/libs/owl/css/owl.carousel.min.css" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/libs/icons/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="/css/style.css" />
+    <link rel="stylesheet" href="/css/site.css" />
+
+    <%- typeof styles !== 'undefined' ? styles : '' %>
+</head>
+<body>
+    <%- include('header') %>
+    <%- include('navbar') %>
+    <main class="container-fluid p-0">

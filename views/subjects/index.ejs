@@ -1,0 +1,65 @@
+<%- include('../partials/layoutTop') %>
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 style="color:#4B3621;font-weight:700;">إدارة المواد الدراسية</h2>
+        <a href="/Admin/Dashboard" class="btn btn-secondary">لوحة التحكم</a>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header">إضافة مادة جديدة</div>
+        <div class="card-body">
+            <form action="/Subjects/Create" method="post" class="row g-3">
+                <div class="col-md-4">
+                    <input name="Name" class="form-control" placeholder="اسم المادة" required />
+                </div>
+                <div class="col-md-3">
+                    <select name="GradeId" class="form-select">
+                        <% grades.forEach(function(g) { %>
+                            <option value="<%= g.id %>"><%= g.name %></option>
+                        <% }); %>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <input name="MaxScore" type="number" class="form-control" value="100" placeholder="العظمى" />
+                </div>
+                <div class="col-md-2">
+                    <input name="MinScore" type="number" class="form-control" value="50" placeholder="الصغرى" />
+                </div>
+                <div class="col-md-1">
+                    <button type="submit" class="btn btn-primary w-100" style="background:#6F4E37;border-color:#6F4E37;">إضافة</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>المادة</th>
+                        <th>الفرقة</th>
+                        <th>الصغرى / العظمى</th>
+                        <th>إجراءات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% subjects.forEach(function(s, idx) { %>
+                        <tr>
+                            <td><%= idx + 1 %></td>
+                            <td><%= s.name %></td>
+                            <td><%= s.grade ? s.grade.name : '-' %></td>
+                            <td><%= s.minScore %> / <%= s.maxScore %></td>
+                            <td><a href="/Subjects/Delete/<%= s.id %>" class="btn btn-sm btn-outline-danger" onclick="return confirm('هل أنت متأكد؟')">حذف</a></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

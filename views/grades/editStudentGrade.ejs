@@ -1,0 +1,123 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #1a3a5c; --surface: #f0f2f5; --card: #fff;
+        --border: #e4e7ec; --radius: 12px; --shadow: 0 2px 12px rgba(26,58,92,.08);
+    }
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; gap: .75rem;
+    }
+    .adm-page-title { font-size: 1.1rem; font-weight: 700; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .8rem; color: #6b7280; margin-top: .15rem; }
+    .back-btn {
+        display: inline-flex; align-items: center; gap: .4rem; color: #6b7280;
+        text-decoration: none; font-size: .83rem; padding: .4rem .75rem;
+        border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .adm-content { padding: 1.5rem; }
+    .form-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 540px; overflow: hidden;
+    }
+    .form-card-header {
+        padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border);
+        display: flex; align-items: center; gap: .6rem;
+    }
+    .form-card-icon {
+        width: 34px; height: 34px; border-radius: 8px;
+        background: rgba(26,58,92,.08); display: flex;
+        align-items: center; justify-content: center; color: var(--navy); font-size: 1rem;
+    }
+    .form-card-header h5 { font-size: .95rem; font-weight: 700; color: var(--navy); margin: 0; }
+    .form-card-body { padding: 1.5rem; }
+    .form-group { margin-bottom: 1.25rem; }
+    .form-label { display: block; font-size: .8rem; font-weight: 700; color: var(--navy); margin-bottom: .45rem; }
+    .form-control-adm {
+        display: block; width: 100%; padding: .6rem .9rem;
+        border: 1.5px solid var(--border); border-radius: 9px;
+        font-size: .88rem; color: #1e2535; background: var(--surface); outline: none;
+    }
+    .form-card-footer {
+        padding: 1.1rem 1.5rem; border-top: 1px solid var(--border);
+        display: flex; align-items: center; gap: .75rem;
+    }
+    .btn-save {
+        display: inline-flex; align-items: center; gap: .4rem;
+        background: var(--navy); color: #fff; padding: .58rem 1.4rem;
+        border-radius: 9px; font-size: .875rem; font-weight: 600; border: none; cursor: pointer;
+    }
+    .btn-cancel {
+        display: inline-flex; align-items: center; gap: .4rem; color: #6b7280;
+        text-decoration: none; font-size: .875rem; padding: .58rem 1.1rem;
+        border-radius: 9px; border: 1px solid var(--border);
+    }
+</style>
+
+<div class="adm-page-header">
+    <a href="/Admin/AllStudentsGrades" class="back-btn">
+        <i class="bi bi-arrow-right"></i> رجوع
+    </a>
+    <div>
+        <h1 class="adm-page-title">تعديل درجة طالب</h1>
+        <div class="adm-page-sub">تعديل درجة الطالب في المادة الدراسية</div>
+    </div>
+</div>
+
+<div class="adm-content">
+    <div class="form-card">
+        <div class="form-card-header">
+            <div class="form-card-icon"><i class="bi bi-pencil-square"></i></div>
+            <h5>بيانات الدرجة</h5>
+        </div>
+
+        <form action="/Grades/EditStudentGrade" method="post">
+            <input type="hidden" name="Id" value="<%= grade.id %>" />
+            <div class="form-card-body">
+                <div class="form-group">
+                    <label class="form-label">الطالب <span>*</span></label>
+                    <select name="StudentId" class="form-control-adm" required>
+                        <option value="">— اختر الطالب —</option>
+                        <% students.forEach(function(stu) { %>
+                            <option value="<%= stu.id %>" <%= stu.id === grade.studentId ? 'selected' : '' %>>
+                                <%= stu.fullName %>
+                            </option>
+                        <% }); %>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">المادة الدراسية <span>*</span></label>
+                    <select name="SubjectId" class="form-control-adm" required>
+                        <option value="">— اختر المادة —</option>
+                        <% subjects.forEach(function(sub) { %>
+                            <option value="<%= sub.id %>" <%= sub.id === grade.subjectId ? 'selected' : '' %>>
+                                <%= sub.name %>
+                            </option>
+                        <% }); %>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">
+                        الدرجة <span>*</span>
+                        <span style="font-weight:400;color:#6b7280;font-size:.75rem">(0 - 100)</span>
+                    </label>
+                    <input name="Score" type="number" min="0" max="100" value="<%= grade.score %>"
+                           class="form-control-adm" required />
+                </div>
+            </div>
+
+            <div class="form-card-footer">
+                <button type="submit" class="btn-save">
+                    <i class="bi bi-floppy-fill"></i> حفظ التعديل
+                </button>
+                <a href="/Admin/AllStudentsGrades" class="btn-cancel">إلغاء</a>
+            </div>
+        </form>
+    </div>
+    <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

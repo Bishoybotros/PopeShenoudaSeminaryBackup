@@ -1,0 +1,263 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --adm-navy: #4B3621;
+        --adm-navy2: #6F4E37;
+        --adm-gold: #C69C6D;
+        --adm-gold2: #D7B899;
+        --adm-text: rgba(255,248,240,.78);
+        --adm-active: rgba(255,255,255,.10);
+        --adm-hover: rgba(255,255,255,.06);
+        --adm-border: rgba(255,255,255,.08);
+        --sidebar-w: 240px;
+    }
+
+    .adm-shell {
+        position: relative;
+        min-height: 100vh;
+        background: #F7F1EA;
+    }
+
+    .adm-sidebar {
+        width: var(--sidebar-w);
+        min-height: 100vh;
+        background: linear-gradient(180deg, #4B3621 0%, #5C4033 40%, #6F4E37 100%);
+        display: flex;
+        flex-direction: column;
+        position: absolute;
+        top: 0;
+        right: 0;
+        z-index: 1040;
+        transition: transform .28s ease;
+        box-shadow: 0 0 25px rgba(75,54,33,.18);
+    }
+
+    .adm-brand {
+        padding: 1.5rem 1.25rem 1.25rem;
+        border-bottom: 1px solid var(--adm-border);
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+    }
+
+    .adm-brand-icon {
+        width: 38px; height: 38px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #C69C6D, #D7B899);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 1.1rem; color: #fff; flex-shrink: 0;
+        box-shadow: 0 3px 10px rgba(198,156,109,.35);
+    }
+
+    .adm-brand-name { font-size: .82rem; font-weight: 700; color: #FFF8F0; line-height: 1.3; }
+    .adm-brand-sub { font-size: .7rem; color: #D7B899; margin-top: .1rem; }
+
+    .adm-section-lbl {
+        font-size: .62rem; font-weight: 700;
+        letter-spacing: .12em; text-transform: uppercase;
+        color: rgba(215,184,153,.55);
+        padding: 1.25rem 1.25rem .4rem;
+    }
+
+    .adm-nav { list-style: none; padding: 0; margin: 0; }
+    .adm-nav-item { margin: 2px 8px; }
+
+    .adm-nav-link {
+        display: flex; align-items: center; gap: .65rem;
+        padding: .62rem .85rem; border-radius: 10px;
+        color: var(--adm-text); text-decoration: none;
+        font-size: .875rem; font-weight: 500; transition: all .15s ease;
+    }
+    .adm-nav-link:hover { background: rgba(198,156,109,.15); color: #FFF8F0; }
+    .adm-nav-link.active {
+        background: rgba(198,156,109,.18);
+        color: #FFF8F0; font-weight: 600;
+        border-right: 3px solid var(--adm-gold);
+    }
+    .adm-nav-link.active .nav-icon { color: var(--adm-gold); }
+
+    .nav-icon {
+        width: 20px; text-align: center; font-size: 1rem;
+        color: rgba(255,248,240,.45); flex-shrink: 0; transition: color .15s;
+    }
+    .adm-nav-link:hover .nav-icon { color: var(--adm-gold); }
+
+    .adm-sidebar-footer {
+        margin-top: auto; padding: 1rem 1.25rem;
+        border-top: 1px solid var(--adm-border);
+    }
+    .adm-logout {
+        display: flex; align-items: center; gap: .65rem;
+        padding: .55rem .85rem; border-radius: 9px;
+        color: rgba(255,248,240,.55); text-decoration: none;
+        font-size: .83rem; transition: all .15s;
+    }
+    .adm-logout:hover { background: rgba(165,42,42,.18); color: #ffb4a2; }
+
+    .adm-main {
+        margin-right: var(--sidebar-w);
+        min-height: 100vh;
+        background: #F7F1EA;
+        padding: 2rem;
+    }
+
+    .adm-stat-card {
+        background: #FFFDF9;
+        border: 1px solid #E6D8C9;
+        border-radius: 14px;
+        padding: 1.5rem;
+        box-shadow: 0 4px 16px rgba(92,64,51,.08);
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        text-decoration: none;
+        color: inherit;
+        transition: transform .2s ease;
+    }
+    .adm-stat-card:hover { transform: translateY(-2px); color: inherit; }
+    .adm-stat-icon {
+        width: 48px; height: 48px; border-radius: 12px;
+        background: rgba(111,78,55,.12); color: #6F4E37;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 1.35rem; flex-shrink: 0;
+    }
+    .adm-stat-val { font-size: 1.7rem; font-weight: 800; color: #4B3621; line-height: 1; }
+    .adm-stat-lbl { font-size: .82rem; color: #8B7355; margin-top: .25rem; }
+
+    @media (max-width: 991px) {
+        .adm-sidebar { transform: translateX(100%); }
+        .adm-sidebar.open { transform: translateX(0); }
+        .adm-main { margin-right: 0; }
+        .adm-toggle {
+            display: flex !important;
+            position: fixed; top: .85rem; right: .85rem; z-index: 1050;
+            width: 40px; height: 40px; border-radius: 10px;
+            background: #6F4E37; border: none;
+            align-items: center; justify-content: center;
+            color: #FFF8F0; font-size: 1.2rem; cursor: pointer;
+            box-shadow: 0 4px 12px rgba(75,54,33,.25);
+        }
+    }
+    .adm-toggle { display: none; }
+</style>
+
+<div class="adm-shell">
+    <button class="adm-toggle" onclick="document.querySelector('.adm-sidebar').classList.toggle('open')">
+        <i class="bi bi-list"></i>
+    </button>
+
+    <aside class="adm-sidebar">
+        <div class="adm-brand">
+            <div class="adm-brand-icon"><i class="bi bi-mortarboard-fill"></i></div>
+            <div>
+                <div class="adm-brand-name">كلية البابا شنودة</div>
+                <div class="adm-brand-sub">لوحة الإدارة</div>
+            </div>
+        </div>
+
+        <div class="adm-section-lbl">القائمة الرئيسية</div>
+        <ul class="adm-nav">
+            <li class="adm-nav-item">
+                <a class="adm-nav-link active" href="/Admin/Dashboard">
+                    <i class="bi bi-speedometer2 nav-icon"></i>
+                    لوحة التحكم
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Students">
+                    <i class="bi bi-people-fill nav-icon"></i>
+                    إدارة الطلاب
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Subjects">
+                    <i class="bi bi-journal-bookmark-fill nav-icon"></i>
+                    إدارة المواد
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Admin/AllStudentsGrades">
+                    <i class="bi bi-bar-chart-fill nav-icon"></i>
+                    إدارة الدرجات
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Books">
+                    <i class="bi bi-book-fill nav-icon"></i>
+                    إدارة الكتب
+                </a>
+            </li>
+        </ul>
+
+        <div class="adm-section-lbl">أدوات</div>
+        <ul class="adm-nav">
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Import">
+                    <i class="bi bi-file-earmark-excel-fill nav-icon"></i>
+                    استيراد Excel
+                </a>
+            </li>
+        </ul>
+
+        <div class="adm-sidebar-footer">
+            <a href="/Account/Logout" class="adm-logout">
+                <i class="bi bi-box-arrow-right"></i>
+                تسجيل الخروج
+            </a>
+        </div>
+    </aside>
+
+    <div class="adm-main">
+        <div class="mb-4">
+            <h2 style="color:#4B3621; font-weight:700;">لوحة تحكم الإدارة</h2>
+            <p style="color:#8B7355;">إدارة شؤون الطلاب والدرجات والمقررات الدراسية</p>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-sm-6 col-lg-3">
+                <a href="/Students" class="adm-stat-card">
+                    <div class="adm-stat-icon"><i class="bi bi-people-fill"></i></div>
+                    <div>
+                        <div class="adm-stat-val"><%= stats.studentsCount %></div>
+                        <div class="adm-stat-lbl">الطلاب المسجّلون</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <a href="/Admin/AllStudentsGrades" class="adm-stat-card">
+                    <div class="adm-stat-icon"><i class="bi bi-bar-chart-fill"></i></div>
+                    <div>
+                        <div class="adm-stat-val"><%= stats.gradesCount %></div>
+                        <div class="adm-stat-lbl">سجلات الدرجات</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <a href="/Subjects" class="adm-stat-card">
+                    <div class="adm-stat-icon"><i class="bi bi-journal-bookmark-fill"></i></div>
+                    <div>
+                        <div class="adm-stat-val"><%= stats.subjectsCount %></div>
+                        <div class="adm-stat-lbl">المواد الدراسية</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <a href="/Books" class="adm-stat-card">
+                    <div class="adm-stat-icon"><i class="bi bi-book-fill"></i></div>
+                    <div>
+                        <div class="adm-stat-val"><%= stats.booksCount %></div>
+                        <div class="adm-stat-lbl">الكتب الدراسية</div>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="preloader">
+        <span>LOADING</span>
+        <span class="loader"></span>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

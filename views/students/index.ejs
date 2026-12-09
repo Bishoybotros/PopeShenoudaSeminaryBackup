@@ -1,0 +1,334 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #5C4033;
+        --gold: #C69C6D;
+        --surface: #F7F1EA;
+        --card: #FFFDF9;
+        --border: #E6D8C9;
+        --radius: 12px;
+        --shadow: 0 4px 16px rgba(92,64,51,.12);
+    }
+
+    body { background: #F5EFE6; }
+
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center;
+        justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    }
+    .adm-page-title { font-size: 1.1rem; font-weight: 700; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .8rem; color: #8B7355; margin-top: .15rem; }
+
+    .btn-adm-primary {
+        display: inline-flex; align-items: center; gap: .4rem;
+        background: #6F4E37; color: #fff; padding: .5rem 1.1rem;
+        border-radius: 9px; font-size: .83rem; font-weight: 600;
+        text-decoration: none; border: none; cursor: pointer; transition: background .2s;
+    }
+    .btn-adm-primary:hover { background: #4B3621; color: #fff; }
+    .btn-adm-secondary {
+        display: inline-flex; align-items: center; gap: .4rem;
+        background: #A67B5B; color: #fff; padding: .5rem 1.1rem;
+        border-radius: 9px; font-size: .83rem; font-weight: 600;
+        text-decoration: none; border: none; transition: background .2s;
+    }
+    .btn-adm-secondary:hover { background: #8B6B4F; color: #fff; }
+
+    .adm-content { padding: 1.5rem; }
+    .summary-strip { display: flex; gap: .85rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+    .ss-box {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); padding: .85rem 1.25rem;
+        flex: 1; min-width: 120px; box-shadow: var(--shadow);
+        display: flex; align-items: center; gap: .75rem;
+    }
+    .ss-icon {
+        width: 38px; height: 38px; border-radius: 9px;
+        display: flex; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0;
+    }
+    .ss-val { font-size: 1.4rem; font-weight: 800; color: var(--navy); line-height: 1; }
+    .ss-lbl { font-size: .75rem; color: #8B7355; margin-top: .15rem; }
+
+    .filter-bar {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); padding: .9rem 1.25rem;
+        margin-bottom: 1.25rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap;
+    }
+    .filter-bar input, .filter-bar select {
+        border: 1px solid var(--border); border-radius: 8px;
+        padding: .45rem .85rem; font-size: .83rem; color: #1e2535;
+        background: var(--surface); outline: none;
+    }
+    .filter-bar input { flex: 1; min-width: 200px; }
+
+    .table-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+    }
+    .adm-table { margin: 0; }
+    .adm-table thead th {
+        background: rgba(111,78,55,.08); color: var(--navy);
+        font-size: .72rem; font-weight: 700; letter-spacing: .06em;
+        text-transform: uppercase; border-bottom: 2px solid var(--border);
+        padding: .85rem 1.1rem; white-space: nowrap;
+    }
+    .adm-table tbody td {
+        padding: .85rem 1.1rem; vertical-align: middle;
+        border-bottom: 1px solid var(--border); font-size: .875rem; color: #374151;
+    }
+    .adm-table tbody tr:last-child td { border-bottom: none; }
+    .adm-table tbody tr:hover { background: rgba(198,156,109,.08); }
+
+    .student-cell { display: flex; align-items: center; gap: .65rem; }
+    .stu-avatar {
+        width: 34px; height: 34px; border-radius: 50%;
+        background: linear-gradient(135deg, #6F4E37, #A67B5B); color: #fff;
+        display: flex; align-items: center; justify-content: center;
+        font-size: .8rem; font-weight: 700; flex-shrink: 0;
+    }
+    .stu-name { font-weight: 600; color: #1e2535; font-size: .9rem; }
+    .stu-code { font-size: .74rem; color: #8B7355; margin-top: .05rem; }
+
+    .role-badge { display: inline-block; padding: .25rem .7rem; border-radius: 20px; font-size: .74rem; font-weight: 600; }
+    .role-admin { background: rgba(111,78,55,.15); color: #5C4033; }
+    .role-student { background: rgba(198,156,109,.15); color: #8B5E34; }
+    .grade-badge {
+        display: inline-flex; align-items: center; gap: .3rem;
+        padding: .25rem .7rem; border-radius: 20px;
+        background: rgba(198,156,109,.18); color: #8B5E34; font-size: .74rem; font-weight: 600;
+    }
+    .action-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 30px; height: 30px; border-radius: 7px; text-decoration: none; font-size: .82rem;
+    }
+    .action-edit { background: rgba(166,123,91,.15); color: #6F4E37; }
+    .action-delete { background: rgba(220,38,38,.1); color: #dc2626; }
+
+    .empty-state { text-align: center; padding: 3.5rem 1rem; }
+    .empty-state i { font-size: 2.5rem; color: #d1d5db; display: block; margin-bottom: .75rem; }
+    .empty-state p { color: #6b7280; font-size: .9rem; }
+
+    .table-footer {
+        padding: .85rem 1.25rem; border-top: 1px solid var(--border);
+        display: flex; align-items: center; justify-content: space-between;
+        font-size: .78rem; color: #8B7355; flex-wrap: wrap; gap: .5rem;
+    }
+    .pagination-wrapper { display: flex; align-items: center; gap: 10px; }
+    .pagination-wrapper button { min-width: 40px; }
+</style>
+
+<%
+  const uniqueGrades = [];
+  const seenGradeIds = new Set();
+  students.forEach(s => {
+    if (s.grade && !seenGradeIds.has(s.grade.id)) {
+      seenGradeIds.add(s.grade.id);
+      uniqueGrades.push(s.grade);
+    }
+  });
+  uniqueGrades.sort((a, b) => a.id - b.id);
+  const gradeLabelMap = { 1: 'الفرقة الأولى', 2: 'الفرقة الثانية', 3: 'الفرقة الثالثة', 4: 'الفرقة الرابعة', 5: 'خريج' };
+%>
+
+<div class="adm-page-header">
+    <div>
+        <h1 class="adm-page-title">إدارة الطلاب</h1>
+        <div class="adm-page-sub"><%= students.length %> طالب مسجّل في النظام</div>
+    </div>
+
+    <div class="d-flex gap-2">
+        <a href="/Admin/Dashboard" class="btn-adm-secondary">
+            <i class="bi bi-house-door-fill"></i>
+            لوحة التحكم
+        </a>
+        <a href="/Students/Create" class="btn-adm-primary">
+            <i class="bi bi-person-plus-fill"></i>
+            إضافة طالب جديد
+        </a>
+    </div>
+</div>
+
+<div class="adm-content">
+    <div class="summary-strip">
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(26,58,92,.08);color:var(--navy)"><i class="bi bi-people-fill"></i></div>
+            <div>
+                <div class="ss-val"><%= students.length %></div>
+                <div class="ss-lbl">إجمالي الطلاب</div>
+            </div>
+        </div>
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(22,128,60,.1);color:#16803c"><i class="bi bi-person-check-fill"></i></div>
+            <div>
+                <div class="ss-val" style="color:#16803c"><%= students.filter(u => u.role && u.role.name === 'Student').length %></div>
+                <div class="ss-lbl">طلاب نشطون</div>
+            </div>
+        </div>
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(139,92,246,.1);color:#6d28d9"><i class="bi bi-shield-fill"></i></div>
+            <div>
+                <div class="ss-val" style="color:#6d28d9"><%= students.filter(u => u.role && u.role.name === 'Admin').length %></div>
+                <div class="ss-lbl">مشرفون</div>
+            </div>
+        </div>
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(184,147,58,.12);color:#92400e"><i class="bi bi-mortarboard-fill"></i></div>
+            <div>
+                <div class="ss-val" style="color:#92400e"><%= seenGradeIds.size %></div>
+                <div class="ss-lbl">سنوات دراسية</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="filter-bar">
+        <i class="bi bi-search" style="color:#9ca3af"></i>
+        <input type="text" id="searchInput" placeholder="بحث بالاسم أو الكود أو البريد...">
+        <select id="filterGrade">
+            <option value="">كل السنوات</option>
+            <% uniqueGrades.forEach(function(g) { %>
+                <option value="<%= g.id %>"><%= gradeLabelMap[g.id] || g.name %></option>
+            <% }); %>
+        </select>
+        <select id="filterRole">
+            <option value="">كل الأدوار</option>
+            <option value="3">Student</option>
+            <option value="1">Admin</option>
+        </select>
+    </div>
+
+    <div class="table-card">
+        <table class="table adm-table" id="studentsTable">
+            <thead>
+                <tr>
+                    <th style="width:42px">#</th>
+                    <th>الطالب</th>
+                    <th>الرقم القومي</th>
+                    <th>البريد الإلكتروني</th>
+                    <th>السنة الدراسية</th>
+                    <th>الدور</th>
+                    <th style="width:110px">إجراءات</th>
+                </tr>
+            </thead>
+            <tbody>
+                <% if (students.length === 0) { %>
+                    <tr>
+                        <td colspan="7">
+                            <div class="empty-state">
+                                <i class="bi bi-people"></i>
+                                <p>لا يوجد طلاب مسجّلون بعد</p>
+                                <a href="/Students/Create" class="btn-adm-primary" style="margin-top:.5rem">
+                                    <i class="bi bi-person-plus-fill"></i> أضف أول طالب
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                <% } %>
+                <% students.forEach(function(item, idx) {
+                    const init = item.fullName?.length > 0 ? item.fullName[0] : '؟';
+                    const roleClass = item.role?.name === 'Admin' ? 'role-admin' : 'role-student';
+                    const roleName = item.role?.name === 'Admin' ? 'مشرف' : 'طالب';
+                %>
+                    <tr data-name="<%= (item.fullName || '').toLowerCase() %>"
+                        data-code="<%= (item.code || '').toLowerCase() %>"
+                        data-email="<%= (item.email || '').toLowerCase() %>"
+                        data-grade="<%= item.gradeId || '' %>"
+                        data-role="<%= item.roleId %>">
+                        <td style="color:#9ca3af;font-size:.78rem"><%= idx + 1 %></td>
+                        <td>
+                            <div class="student-cell">
+                                <div class="stu-avatar"><%= init %></div>
+                                <div>
+                                    <div class="stu-name"><%= item.fullName %></div>
+                                    <div class="stu-code">كود: <%= item.code %></div>
+                                </div>
+                            </div>
+                        </td>
+                        <td style="font-family:monospace;font-size:.83rem;color:#4b5563"><%= item.nationalId %></td>
+                        <td style="font-size:.83rem"><%= item.email %></td>
+                        <td>
+                            <% if (item.grade) { %>
+                                <span class="grade-badge">
+                                    <i class="bi bi-mortarboard-fill" style="font-size:.65rem"></i>
+                                    <%= item.grade.name %>
+                                </span>
+                            <% } %>
+                        </td>
+                        <td><span class="role-badge <%= roleClass %>"><%= roleName %></span></td>
+                        <td>
+                            <div class="d-flex gap-1">
+                                <a href="/Students/Edit/<%= item.id %>" class="action-btn action-edit" title="تعديل">
+                                    <i class="bi bi-pencil-fill"></i>
+                                </a>
+                                <a href="/Students/Delete/<%= item.id %>" class="action-btn action-delete" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
+                                    <i class="bi bi-trash-fill"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                <% }); %>
+            </tbody>
+        </table>
+        <div class="table-footer">
+            <span id="countLabel">عرض <%= students.length %> من <%= students.length %></span>
+            <div class="pagination-wrapper">
+                <button id="prevPage" class="btn-adm-secondary"><i class="bi bi-chevron-right"></i></button>
+                <span id="pageInfo" style="padding:0 10px;font-weight:600;color:var(--navy);font-size:.85rem;"></span>
+                <button id="nextPage" class="btn-adm-secondary"><i class="bi bi-chevron-left"></i></button>
+            </div>
+            <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const search = document.getElementById('searchInput');
+    const filterGrade = document.getElementById('filterGrade');
+    const filterRole = document.getElementById('filterRole');
+    const rows = [...document.querySelectorAll('#studentsTable tbody tr[data-name]')];
+    const countLabel = document.getElementById('countLabel');
+    const pageInfo = document.getElementById('pageInfo');
+    const prevPageBtn = document.getElementById('prevPage');
+    const nextPageBtn = document.getElementById('nextPage');
+    const pageSize = 10;
+    let currentPage = 1;
+    let filteredRows = [...rows];
+
+    function renderPage() {
+        rows.forEach(r => r.style.display = 'none');
+        const start = (currentPage - 1) * pageSize;
+        filteredRows.slice(start, start + pageSize).forEach(r => r.style.display = '');
+        const totalPages = Math.ceil(filteredRows.length / pageSize) || 1;
+        pageInfo.textContent = `صفحة ${currentPage} من ${totalPages}`;
+        countLabel.textContent = `عرض ${filteredRows.length} من ${rows.length}`;
+        prevPageBtn.disabled = currentPage === 1;
+        nextPageBtn.disabled = currentPage === totalPages;
+    }
+
+    function applyFilter() {
+        const q = search.value.toLowerCase().trim();
+        const grade = filterGrade.value;
+        const role = filterRole.value;
+        filteredRows = rows.filter(r => {
+            const matchQ = !q || r.dataset.name.includes(q) || r.dataset.code.includes(q) || r.dataset.email.includes(q);
+            const matchG = !grade || r.dataset.grade === grade;
+            const matchR = !role || r.dataset.role === role;
+            return matchQ && matchG && matchR;
+        });
+        currentPage = 1;
+        renderPage();
+    }
+
+    prevPageBtn.addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(); } });
+    nextPageBtn.addEventListener('click', () => {
+        const totalPages = Math.ceil(filteredRows.length / pageSize);
+        if (currentPage < totalPages) { currentPage++; renderPage(); }
+    });
+    search.addEventListener('input', applyFilter);
+    filterGrade.addEventListener('change', applyFilter);
+    filterRole.addEventListener('change', applyFilter);
+    applyFilter();
+</script>
+
+<%- include('../partials/layoutBottom') %>

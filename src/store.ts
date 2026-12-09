@@ -1,0 +1,362 @@
+import bcrypt from 'bcryptjs';
+import fs from 'fs';
+import path from 'path';
+
+export interface Role {
+  id: number;
+  name: string;
+}
+
+export interface Grade {
+  id: number;
+  name: string;
+}
+
+export interface User {
+  id: number;
+  code: string;
+  fullName: string;
+  nationalId: string;
+  email: string;
+  passwordHash: string;
+  roleId: number;
+  gradeId: number | null;
+}
+
+export interface Subject {
+  id: number;
+  name: string;
+  maxScore: number;
+  minScore: number;
+  gradeId: number;
+}
+
+export interface Book {
+  id: number;
+  title: string;
+  filePath: string;
+  subjectId: number;
+  gradeId: number;
+}
+
+export interface Schedule {
+  id: number;
+  day: string;
+  time: string;
+  subjectId: number;
+  gradeId: number;
+}
+
+export interface StudentSubjectGrade {
+  id: number;
+  studentId: number;
+  subjectId: number;
+  gradeId: number;
+  score: number;
+  round: number;
+  year: number;
+  isPublished: boolean;
+}
+
+export interface ImportRow {
+  row: number;
+  studentCode: string;
+  studentName: string;
+  subjectName: string;
+  score: number;
+  studentId: number;
+  subjectId: number;
+  gradeId: number;
+}
+
+export interface ImportError {
+  row: number;
+  message: string;
+  isConflict: boolean;
+}
+
+export interface ImportPreview {
+  round: number;
+  year: number;
+  validRows: ImportRow[];
+  errors: ImportError[];
+  hasConflicts: boolean;
+  canImport: boolean;
+}
+
+const roles: Role[] = [
+  { id: 1, name: 'Admin' },
+  { id: 2, name: 'Doctor' },
+  { id: 3, name: 'Student' },
+];
+
+const grades: Grade[] = [
+  { id: 1, name: 'الأولى' },
+  { id: 2, name: 'الثانية' },
+  { id: 3, name: 'الثالثة' },
+  { id: 4, name: 'الرابعة' },
+  { id: 5, name: 'خريج' },
+];
+
+function loadInitialSubjects(): Subject[] {
+  const result: Subject[] = [];
+  let nextId = 1;
+  const gradeMap: Record<string, number> = {
+    'الأولي': 1,
+    'الأولى': 1,
+    'الثانية': 2,
+    'الثالثة': 3,
+    'الرابعة': 4,
+  };
+
+  try {
+    const jsonPath = path.join(process.cwd(), 'wwwroot', 'data', 'subject.json');
+    if (fs.existsSync(jsonPath)) {
+      const raw = fs.readFileSync(jsonPath, 'utf-8');
+      const parsed = JSON.parse(raw) as Record<
+        string,
+        Record<string, Array<{ name: string }>>
+      >;
+      for (const [gradeKey, categories] of Object.entries(parsed)) {
+        const gradeId = gradeMap[gradeKey] ?? 1;
+        for (const items of Object.values(categories)) {
+          for (const item of items) {
+            result.push({
+              id: nextId++,
+              name: item.name.trim(),
+              maxScore: 100,
+              minScore: 50,
+              gradeId,
+            });
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load subject.json, using fallback subjects:', err);
+  }
+
+  if (result.length === 0) {
+    result.push(
+      { id: 1, name: 'مقدمات عهد جديد', maxScore: 100, minScore: 50, gradeId: 1 },
+      { id: 2, name: 'ل. عقيدي', maxScore: 100, minScore: 50, gradeId: 1 },
+      { id: 3, name: 'ابائيات', maxScore: 100, minScore: 50, gradeId: 1 },
+      { id: 4, name: 'الحان', maxScore: 100, minScore: 50, gradeId: 1 },
+      { id: 5, name: 'تاريخ كنيسة', maxScore: 100, minScore: 50, gradeId: 1 },
+      { id: 6, name: 'لغة قبطية', maxScore: 100, minScore: 50, gradeId: 1 }
+    );
+  }
+
+  return result;
+}
+
+const subjects: Subject[] = loadInitialSubjects();
+
+const adminHash = bcrypt.hashSync('admin123', 10);
+const studentHash = bcrypt.hashSync('student123', 10);
+
+const users: User[] = [
+  {
+    id: 1,
+    code: 'ADMIN01',
+    fullName: 'إدارة الكلية الإكليريكية',
+    nationalId: '28001011234567',
+    email: 'admin@seminary.edu',
+    passwordHash: adminHash,
+    roleId: 1,
+    gradeId: null,
+  },
+  {
+    id: 2,
+    code: '741',
+    fullName: 'جورج ميخائيل',
+    nationalId: '30101012345678',
+    email: 'student@seminary.edu',
+    passwordHash: studentHash,
+    roleId: 3,
+    gradeId: 1,
+  },
+  {
+    id: 3,
+    code: '742',
+    fullName: 'مينا بطرس',
+    nationalId: '30102012345679',
+    email: 'mina@seminary.edu',
+    passwordHash: studentHash,
+    roleId: 3,
+    gradeId: 1,
+  },
+  {
+    id: 4,
+    code: '801',
+    fullName: 'مرقس عاطف',
+    nationalId: '30005012345680',
+    email: 'mark@seminary.edu',
+    passwordHash: studentHash,
+    roleId: 3,
+    gradeId: 3,
+  },
+];
+
+const books: Book[] = [
+  {
+    id: 1,
+    title: 'العلم والكتاب - الفرقة الأولى',
+    filePath: '/files/application.pdf',
+    subjectId: subjects[0]?.id ?? 1,
+    gradeId: 1,
+  },
+  {
+    id: 2,
+    title: 'مقدمة في اللاهوت العقيدي',
+    filePath: '/files/application.pdf',
+    subjectId: subjects[4]?.id ?? 1,
+    gradeId: 1,
+  },
+  {
+    id: 3,
+    title: 'تاريخ الكنيسة القبطية',
+    filePath: '/files/application.pdf',
+    subjectId: subjects[9]?.id ?? 1,
+    gradeId: 1,
+  },
+];
+
+const schedules: Schedule[] = [
+  { id: 1, day: 'السبت', time: '05:00 - 06:30 م', subjectId: subjects[0]?.id ?? 1, gradeId: 1 },
+  { id: 2, day: 'السبت', time: '07:00 - 08:30 م', subjectId: subjects[4]?.id ?? 1, gradeId: 1 },
+  { id: 3, day: 'الاثنين', time: '05:00 - 06:30 م', subjectId: subjects[7]?.id ?? 1, gradeId: 1 },
+  { id: 4, day: 'الثلاثاء', time: '05:00 - 06:30 م', subjectId: subjects[9]?.id ?? 1, gradeId: 1 },
+  { id: 5, day: 'الخميس', time: '05:00 - 06:30 م', subjectId: subjects[10]?.id ?? 1, gradeId: 1 },
+];
+
+const findSubj = (namePart: string, gradeId: number) =>
+  subjects.find((s) => s.gradeId === gradeId && s.name.includes(namePart))?.id ??
+  subjects.find((s) => s.gradeId === gradeId)?.id ??
+  1;
+
+const studentSubjectGrades: StudentSubjectGrade[] = [
+  {
+    id: 1,
+    studentId: 2,
+    subjectId: findSubj('مقدمات عهد جديد', 1),
+    gradeId: 1,
+    score: 88,
+    round: 1,
+    year: 2026,
+    isPublished: true,
+  },
+  {
+    id: 2,
+    studentId: 2,
+    subjectId: findSubj('عقيدي', 1),
+    gradeId: 1,
+    score: 92,
+    round: 1,
+    year: 2026,
+    isPublished: true,
+  },
+  {
+    id: 3,
+    studentId: 2,
+    subjectId: findSubj('ابائيات', 1),
+    gradeId: 1,
+    score: 76,
+    round: 1,
+    year: 2026,
+    isPublished: true,
+  },
+  {
+    id: 4,
+    studentId: 2,
+    subjectId: findSubj('قبطية', 1),
+    gradeId: 1,
+    score: 42,
+    round: 1,
+    year: 2026,
+    isPublished: true,
+  },
+  {
+    id: 5,
+    studentId: 2,
+    subjectId: findSubj('قبطية', 1),
+    gradeId: 1,
+    score: 68,
+    round: 2,
+    year: 2026,
+    isPublished: false,
+  },
+  {
+    id: 6,
+    studentId: 3,
+    subjectId: findSubj('العلم والكتاب', 1),
+    gradeId: 1,
+    score: 81,
+    round: 1,
+    year: 2026,
+    isPublished: true,
+  },
+];
+
+let nextIds = {
+  user: users.length + 1,
+  subject: subjects.length + 1,
+  book: books.length + 1,
+  schedule: schedules.length + 1,
+  gradeRecord: studentSubjectGrades.length + 1,
+};
+
+export const store = {
+  roles,
+  grades,
+  users,
+  subjects,
+  books,
+  schedules,
+  studentSubjectGrades,
+  nextId(key: keyof typeof nextIds): number {
+    return nextIds[key]++;
+  },
+  getRole(roleId: number): Role | undefined {
+    return roles.find((r) => r.id === roleId);
+  },
+  getGrade(gradeId: number | null): Grade | undefined {
+    if (gradeId == null) return undefined;
+    return grades.find((g) => g.id === gradeId);
+  },
+  getSubject(subjectId: number): Subject | undefined {
+    return subjects.find((s) => s.id === subjectId);
+  },
+  getUser(userId: number): User | undefined {
+    return users.find((u) => u.id === userId);
+  },
+  hydrateUser(u: User) {
+    return {
+      ...u,
+      role: this.getRole(u.roleId) ?? null,
+      grade: this.getGrade(u.gradeId) ?? null,
+    };
+  },
+  hydrateGradeRecord(g: StudentSubjectGrade) {
+    return {
+      ...g,
+      student: this.getUser(g.studentId) ?? null,
+      subject: this.getSubject(g.subjectId) ?? null,
+      grade: this.getGrade(g.gradeId) ?? null,
+    };
+  },
+  hydrateBook(b: Book) {
+    return {
+      ...b,
+      grade: this.getGrade(b.gradeId) ?? null,
+      subject: this.getSubject(b.subjectId) ?? null,
+    };
+  },
+  hydrateSchedule(s: Schedule) {
+    return {
+      ...s,
+      subject: this.getSubject(s.subjectId) ?? null,
+      grade: this.getGrade(s.gradeId) ?? null,
+    };
+  },
+};

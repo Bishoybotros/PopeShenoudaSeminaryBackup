@@ -7,14 +7,15 @@
  * - Enables YouTube privacy-enhanced mode
  * - Disables related videos & info
  */
-const player = new Plyr('#player', {
+const playerEl = document.querySelector('#player');
+const player = playerEl && typeof Plyr !== 'undefined' ? new Plyr('#player', {
     ratio: '16:9',
     youtube: {
         noCookie: true,
         rel: 0,
         showinfo: 0
     }
-});
+}) : null;
 
 
 /**
@@ -103,7 +104,9 @@ window.addEventListener('load', () => {
     const preloader = document.querySelector('.preloader');
 
     setTimeout(() => {
-        preloader.classList.add('is-loaded');
+        if (preloader) {
+            preloader.classList.add('is-loaded');
+        }
         lenis.start(); // Enable scroll after fade
     }, 300);
 });

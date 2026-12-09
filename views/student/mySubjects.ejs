@@ -1,0 +1,13 @@
+<%- include('../partials/layoutTop') %>
+
+<div class="container py-4">
+    <h2>المواد الدراسية</h2>
+    <ul>
+        <% subjects.forEach(function(subject) { %>
+            <li><%= subject.name %></li>
+        <% }); %>
+    </ul>
+</div>
+<div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+
+<%- include('../partials/layoutBottom') %>

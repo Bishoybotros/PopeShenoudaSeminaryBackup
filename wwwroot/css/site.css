@@ -790,7 +790,7 @@ a {
 @media (min-width: 768px) {
     .footer {
         margin-top: 124px;
-        background: url("~/.~/images/png/footer.png");
+        background: url("/images/png/footer.png");
         background-position: 3% bottom;
         background-repeat: no-repeat;
         background-size: contain;

@@ -1,0 +1,177 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #1a3a5c; --gold: #b8933a; --surface: #f0f2f5;
+        --card: #fff; --border: #e4e7ec; --radius: 12px; --shadow: 0 2px 12px rgba(26,58,92,.08);
+    }
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; gap: .75rem;
+    }
+    .adm-page-title { font-size: 1.1rem; font-weight: 700; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .8rem; color: #6b7280; margin-top: .15rem; }
+    .back-btn {
+        display: inline-flex; align-items: center; gap: .4rem; color: #6b7280;
+        text-decoration: none; font-size: .83rem; padding: .4rem .75rem;
+        border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .adm-content { padding: 1.5rem; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+    .span-2 { grid-column: 1 / -1; }
+    .form-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 720px; overflow: hidden;
+    }
+    .form-card-header {
+        padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border);
+        display: flex; align-items: center; gap: .6rem;
+    }
+    .form-card-icon {
+        width: 34px; height: 34px; border-radius: 8px;
+        background: rgba(26,58,92,.08); display: flex;
+        align-items: center; justify-content: center; color: var(--navy); font-size: 1rem;
+    }
+    .form-card-header h5 { font-size: .95rem; font-weight: 700; color: var(--navy); margin: 0; }
+    .form-card-body { padding: 1.5rem; }
+    .avatar-preview-wrap { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+    .avatar-preview {
+        width: 56px; height: 56px; border-radius: 50%;
+        background: linear-gradient(135deg, var(--navy), #234d7a);
+        color: #fff; display: flex; align-items: center; justify-content: center;
+        font-size: 1.5rem; font-weight: 700; flex-shrink: 0;
+    }
+    .avatar-hint { font-size: .78rem; color: #6b7280; }
+    .form-label { display: block; font-size: .78rem; font-weight: 700; color: var(--navy); margin-bottom: .4rem; }
+    .form-label .req { color: #dc2626; }
+    .form-control-adm {
+        display: block; width: 100%; padding: .58rem .9rem;
+        border: 1.5px solid var(--border); border-radius: 9px;
+        font-size: .875rem; color: #1e2535; background: var(--surface); outline: none;
+    }
+    .pass-wrap { position: relative; }
+    .pass-wrap .form-control-adm { padding-left: 2.5rem; }
+    .pass-toggle {
+        position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
+        background: none; border: none; color: #9ca3af; cursor: pointer; padding: 0; font-size: .9rem;
+    }
+    .section-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: .75rem; margin: .25rem 0; }
+    .section-divider span { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #9ca3af; white-space: nowrap; }
+    .section-divider hr { flex: 1; border-color: var(--border); margin: 0; }
+    .text-danger-sm { font-size: .74rem; color: #dc2626; margin-top: .25rem; display: block; }
+    .form-card-footer { padding: 1.1rem 1.5rem; border-top: 1px solid var(--border); display: flex; align-items: center; gap: .75rem; }
+    .btn-save {
+        display: inline-flex; align-items: center; gap: .4rem;
+        background: var(--navy); color: #fff; padding: .6rem 1.5rem;
+        border-radius: 9px; font-size: .875rem; font-weight: 600; border: none; cursor: pointer;
+    }
+    .btn-cancel {
+        display: inline-flex; align-items: center; gap: .4rem; color: #6b7280;
+        text-decoration: none; font-size: .875rem; padding: .6rem 1.1rem;
+        border-radius: 9px; border: 1px solid var(--border);
+    }
+</style>
+
+<div class="adm-page-header">
+    <a href="/Students" class="back-btn"><i class="bi bi-arrow-right"></i> رجوع</a>
+    <div>
+        <h1 class="adm-page-title">إضافة طالب جديد</h1>
+        <div class="adm-page-sub">تسجيل حساب طالب في النظام</div>
+    </div>
+</div>
+
+<div class="adm-content">
+    <div class="form-card">
+        <div class="form-card-header">
+            <div class="form-card-icon"><i class="bi bi-person-plus-fill"></i></div>
+            <h5>بيانات الطالب</h5>
+        </div>
+
+        <form action="/Students/Create" method="post">
+            <div class="form-card-body">
+                <div class="avatar-preview-wrap">
+                    <div class="avatar-preview" id="avatarPreview">؟</div>
+                    <div class="avatar-hint">سيظهر أول حرف من الاسم كصورة رمزية</div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="section-divider span-2"><span>البيانات الشخصية</span><hr></div>
+
+                    <div class="form-group">
+                        <label class="form-label">الاسم الكامل <span class="req">*</span></label>
+                        <input name="FullName" value="<%= student.fullName || '' %>" class="form-control-adm" id="fullNameInput" placeholder="مثال: جورج ميخائيل" />
+                        <% if (fieldErrors.FullName) { %><span class="text-danger-sm"><%= fieldErrors.FullName %></span><% } %>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">الكود <span class="req">*</span></label>
+                        <input name="Code" value="<%= student.code || '' %>" class="form-control-adm" placeholder="مثال: 2024001" />
+                        <% if (fieldErrors.Code) { %><span class="text-danger-sm"><%= fieldErrors.Code %></span><% } %>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">الرقم القومي <span class="req">*</span></label>
+                        <input name="NationalId" value="<%= student.nationalId || '' %>" class="form-control-adm" placeholder="14 رقماً" maxlength="14" />
+                        <% if (fieldErrors.NationalId) { %><span class="text-danger-sm"><%= fieldErrors.NationalId %></span><% } %>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">البريد الإلكتروني <span class="req">*</span></label>
+                        <input name="Email" type="email" value="<%= student.email || '' %>" class="form-control-adm" placeholder="example@mail.com" />
+                        <% if (fieldErrors.Email) { %><span class="text-danger-sm"><%= fieldErrors.Email %></span><% } %>
+                    </div>
+
+                    <div class="section-divider span-2"><span>بيانات الحساب</span><hr></div>
+
+                    <div class="form-group">
+                        <label class="form-label">كلمة المرور <span class="req">*</span></label>
+                        <div class="pass-wrap">
+                            <input name="PasswordHash" type="password" id="passInput" class="form-control-adm" placeholder="••••••••" />
+                            <button type="button" class="pass-toggle" onclick="togglePass()"><i class="bi bi-eye-fill" id="passEye"></i></button>
+                        </div>
+                        <% if (fieldErrors.PasswordHash) { %><span class="text-danger-sm"><%= fieldErrors.PasswordHash %></span><% } %>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">الدور <span class="req">*</span></label>
+                        <select name="RoleId" class="form-control-adm">
+                            <% roleOptions.forEach(function(r) { %>
+                                <option value="<%= r.id %>" <%= Number(student.roleId) === r.id ? 'selected' : '' %>><%= r.name %></option>
+                            <% }); %>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">السنة الدراسية <span class="req">*</span></label>
+                        <select name="GradeId" class="form-control-adm">
+                            <% gradeOptions.forEach(function(g) { %>
+                                <option value="<%= g.id %>" <%= Number(student.gradeId) === g.id ? 'selected' : '' %>><%= g.name %></option>
+                            <% }); %>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-card-footer">
+                <button type="submit" class="btn-save"><i class="bi bi-person-check-fill"></i> حفظ الطالب</button>
+                <a href="/Students" class="btn-cancel">إلغاء</a>
+            </div>
+            <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+        </form>
+    </div>
+</div>
+
+<script>
+    document.getElementById('fullNameInput').addEventListener('input', function () {
+        const v = this.value.trim();
+        document.getElementById('avatarPreview').textContent = v.length ? v[0] : '؟';
+    });
+    function togglePass() {
+        const inp = document.getElementById('passInput');
+        const eye = document.getElementById('passEye');
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+        eye.className = inp.type === 'password' ? 'bi bi-eye-fill' : 'bi bi-eye-slash-fill';
+    }
+</script>
+
+<%- include('../partials/layoutBottom') %>
