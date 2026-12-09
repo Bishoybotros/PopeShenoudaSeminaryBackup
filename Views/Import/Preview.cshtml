@@ -1,0 +1,121 @@
+@model PopeShenoudaSeminary.ViewModels.ImportPreviewViewModel
+@{
+    ViewData["Title"] = "معاينة الاستيراد";
+}
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <div class="card border-warning">
+                <div class="card-header bg-warning text-dark">
+                    <h5>معاينة بيانات الاستيراد قبل الحفظ</h5>
+                    <span class="badge float-end">الدور: @Model.Round | السنة: @Model.Year</span>
+                </div>
+                <div class="card-body">
+                    @if (TempData["AlertMessage"] != null)
+                    {
+                        var alertType = TempData["AlertType"]?.ToString() ?? "error";
+                        <div class="alert @(alertType == "success" ? "alert-success" : "alert-danger")">
+                            @Html.Raw(TempData["AlertMessage"])
+                        </div>
+                    }
+
+                    @if (!Model.CanImport)
+                    {
+                        <div class="alert alert-danger">
+                            <strong>لا يمكن الاستيراد:</strong> توجد تضادات في البيانات أدناه. يرجى تعديل ملف Excel وإعادة رفعه بعد تصحيح الأخطاء.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-success">
+                            <strong>جميع السجلات صالحة:</strong> يمكن الاستيراد الآن.
+                        </div>
+                    }
+
+                    <!-- Valid rows -->
+                    @if (Model.ValidRows.Any())
+                    {
+                        <h6>السجلات الصالحة (@Model.ValidRows.Count)</h6>
+                        <table class="table table-sm table-bordered table-success-bg">
+                            <thead class="table-success">
+                                <tr>
+                                    <th>#</th>
+                                    <th>كود الطالب</th>
+                                    <th>اسم الطالب</th>
+                                    <th>المادة</th>
+                                    <th>الدرجة</th>
+                                    <th>الدور</th>
+                                    <th>السنة</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in Model.ValidRows)
+                                {
+                                    <tr>
+                                        <td>@r.Row</td>
+                                        <td>@r.StudentCode</td>
+                                        <td>@r.StudentName</td>
+                                        <td>@r.SubjectName</td>
+                                        <td>@r.Score</td>
+                                        <td>@Model.Round</td>
+                                        <td>@Model.Year</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    <!-- Errors / Conflicts -->
+                    @if (Model.Errors.Any())
+                    {
+                        <h6 class="text-danger">الأخطاء والتضادات (@Model.Errors.Count)</h6>
+                        <table class="table table-sm table-bordered table-danger-bg">
+                            <thead class="table-danger">
+                                <tr>
+                                    <th>الصف</th>
+                                    <th>الرسالة</th>
+                                    <th>النوع</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var err in Model.Errors)
+                                {
+                                    <tr>
+                                        <td>@err.Row</td>
+                                        <td>@err.Message</td>
+                                        <td>
+                                            <span class="badge @(err.IsConflict ? "bg-danger" : "bg-warning")">
+                                                @(err.IsConflict ? "تضاد" : "خطأ")
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    @if (Model.CanImport)
+                    {
+                        <form asp-action="ConfirmImport" method="post" class="mt-4">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="Round" value="@Model.Round" />
+                            <input type="hidden" name="Year" value="@Model.Year" />
+                            <button type="submit" class="btn btn-success btn-lg">
+                                <i class="bi bi-check-circle"></i> تأكيد الاستيراد وحفظ البيانات
+                            </button>
+                            <a asp-action="Index" class="btn btn-secondary btn-lg ms-2">
+                                <i class="bi bi-arrow-repeat"></i> تعديل وإعادة الرفع
+                            </a>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .table-success-bg { background-color: #f8fff9; }
+    .table-danger-bg { background-color: #fff8f8; }
+</style>
