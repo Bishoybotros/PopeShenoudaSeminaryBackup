@@ -2,6 +2,17 @@ import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import path from 'path';
 import type { AdmissionHistoryEntry, AdmissionRequest } from './admissionHelper.js';
+import {
+  buildSeedMediaItems,
+  buildSeedSections,
+  buildSeedSettingsEntries,
+  buildSeedTeachers,
+  type CmsMediaItem,
+  type CmsPublishState,
+  type CmsSection,
+  type CmsSettingEntry,
+  type CmsTeacher,
+} from './cmsHelper.js';
 
 export interface Role {
   id: number;
@@ -322,6 +333,23 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
 const admissionRequests: AdmissionRequest[] = [];
 const admissionHistory: AdmissionHistoryEntry[] = [];
 
+const cmsSections: CmsSection[] = [
+  ...buildSeedSections('Draft'),
+  ...buildSeedSections('Published'),
+];
+const cmsTeachers: CmsTeacher[] = [
+  ...buildSeedTeachers('Draft'),
+  ...buildSeedTeachers('Published'),
+];
+const cmsSettings: CmsSettingEntry[] = buildSeedSettingsEntries();
+const cmsMedia: CmsMediaItem[] = buildSeedMediaItems();
+const cmsPublishState: CmsPublishState = {
+  hasUnpublishedChanges: false,
+  lastPublishedAt: '2026-01-01T00:00:00.000Z',
+  lastPublishedBy: 'النظام',
+  lastDraftUpdatedAt: null,
+};
+
 let nextIds = {
   user: users.length + 1,
   subject: subjects.length + 1,
@@ -330,6 +358,7 @@ let nextIds = {
   gradeRecord: studentSubjectGrades.length + 1,
   admissionRequest: 1,
   admissionHistory: 1,
+  cmsMedia: cmsMedia.length + 1,
 };
 
 export const store = {
@@ -342,6 +371,11 @@ export const store = {
   studentSubjectGrades,
   admissionRequests,
   admissionHistory,
+  cmsSections,
+  cmsTeachers,
+  cmsSettings,
+  cmsMedia,
+  cmsPublishState,
   nextId(key: keyof typeof nextIds): number {
     return nextIds[key]++;
   },

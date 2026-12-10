@@ -1,6 +1,6 @@
 <%- include('../partials/layoutTop') %>
 
-<!-- ================================================================== HERO -->
+<!-- ================================================================== PAGE HEADER -->
 <div class="page-header">
     <div class="container">
         <div class="ph-inner">
@@ -8,144 +8,220 @@
         </div>
     </div>
 </div>
-<div class="hero-section">
-    <div class="hero-section-inner">
-        <img src="/images/slider/slide-1.jpeg" alt="slider-image">
-    </div>
-</div>
 
-<!-- ================================================================== ABOUT -->
-<div class="section about-section">
-    <div class="container">
-        <div class="transform-content">
-            <h2 class="section-title"><span class="text-primary">منارة</span> لاهوتية تعليمية</h2>
-            <p>
-                تُعد كلية <span class="text-primary">البابا شنودة الثالث الإكليريكية</span> من أهم الكليات
-                اللاهوتية، وتقع في شبرا الخيمة داخل
-                كنيسة الشهيد العظيم مار جرجس بمقر مطرانية شبرا الخيمة وتوابعها بجوار المطافئ بمحطة كلية
-                الزراعة. تأسست الكلية سنة <span class="text-primary">1988</span> ثم أصدر قداسة البابا شنودة
-                قرار اعتمادها كلية رسمية عام
-                2002م. تقدم الكلية برنامج <span class="text-primary">بكالوريوس العلوم اللاهوتية</span>
-                المعتمد من الكنيسة.
-            </p>
-        </div>
+<%
+    const _sections = (typeof sections !== 'undefined' && Array.isArray(sections)) ? sections : [];
+    let _usedPlayerId = false;
+%>
 
-        <div class="plyr__video-embed" id="player">
-            <iframe src="https://www.youtube.com/embed/5umtdeIeHJ0?si=T4RZLz8ryrxIJv8s"
-                    title="YouTube video player"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
-        </div>
-    </div>
-</div>
-
-<!-- ================================================================== ACADEMY INFO -->
-<div class="section buzzle-section academic-info-section">
-    <div class="bz-inner-content">
-        <div class="academic-info-section-row student-schedule">
-            <div class="image section-content section-wide section-abs-content rounded-4">
-                <img src="/images/about/about-41.jpeg"
-                     class="rounded img-fluid"
-                     alt="image">
-            </div>
-
-            <div class="card-img rounded-5">
-                <img src="/images/png/davertaisinreg.jpg"
-                     class="rounded img-fluid"
-                     alt="image">
+<% for (let i = 0; i < _sections.length; i++) {
+    const sec = _sections[i];
+    const nextSec = _sections[i + 1];
+%>
+    <% if (sec.sectionType === 'hero') { %>
+        <% const heroNextIsAbout = nextSec && nextSec.sectionType === 'about_intro'; %>
+        <div class="hero-section" data-cms-uid="<%= sec.uid %>" style="<%= heroNextIsAbout ? '' : 'overflow: hidden;' %>">
+            <div class="hero-section-inner">
+                <img src="<%= sec.imageUrl || '/images/slider/slide-1.jpeg' %>" alt="<%= sec.title || 'slider-image' %>">
             </div>
         </div>
+    <% } else if (sec.sectionType === 'about_intro') { %>
+        <div class="section about-section" data-cms-uid="<%= sec.uid %>">
+            <div class="container">
+                <div class="transform-content">
+                    <h2 class="section-title">
+                        <%
+                            const titleParts = (sec.title || '').trim().split(/\s+/);
+                            const firstWord = titleParts[0] || '';
+                            const restWords = titleParts.slice(1).join(' ');
+                        %>
+                        <% if (firstWord) { %><span class="text-primary"><%= firstWord %></span><% } %><% if (restWords) { %> <%= restWords %><% } %>
+                    </h2>
+                    <% if (sec.body) { %>
+                        <% sec.body.split(/\n\n+/).forEach(function(para) { %>
+                            <% if (para.trim()) { %>
+                                <p><%= para.trim() %></p>
+                            <% } %>
+                        <% }); %>
+                    <% } %>
+                    <% if (sec.ctaText && sec.ctaUrl && sec.ctaUrl !== '#') { %>
+                        <div class="mt-3">
+                            <a href="<%= sec.ctaUrl %>" class="btn btn-saint px-4 py-2" style="border-radius: 8px;">
+                                <%= sec.ctaText %>
+                            </a>
+                        </div>
+                    <% } %>
+                </div>
 
-        <div class="academic-info-section-row study-schedule">
-            <div class="text">
-                <h2 class="mb-4">
-                    مواعيد الدراسة ونظام <br>
-                    الامتحانات
-                </h2>
-
-                <ul>
-                    <li>
-                        تبدأ الدراسة يوم رأس السنة القبطية في الأول من أكتوبر من كل عام بحفل كبير يرأسه
-                        نيافة الأنبا مرقس.
-                    </li>
-                    <li>تنتهي الدراسة في النصف الأول من شهر مايو.</li>
-                    <li>أيام الدراسة: السبت – الاثنين – الثلاثاء – الخميس من 5 مساءً حتى 9 مساءً.</li>
-                    <li>يحرم الطالب من دخول الامتحان إذا تجاوز نسبة الغياب عن 25%.</li>
-                    <li>يعتبر الطالب باقياً للإعادة إذا رسب في ثلاث مواد أو أكثر.</li>
-                    <li>امتحانات آخر العام في الأول من مايو.</li>
-                    <li>امتحانات التخلف لسنوات النقل في أول سبتمبر.</li>
-                </ul>
-            </div>
-
-            <div class="image">
-                <img src="/images/about/about-40.jpeg"
-                     class="img-fluid"
-                     alt="image">
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- ================================================================== ALERT -->
-<div class="section duration-alert">
-    <div class="container">
-        <div class="alert-item">
-            <div class="icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-                    <path fill="#962c2c"
-                          d="m55 35.1l7.5 7.4l-33.3 15.9s-4.4 2-6.5-1.2C14.5 44.4 55 35.1 55 35.1" />
-                    <path fill="#d9e3e8"
-                          d="M28.4 49.1s-6.4 2.2-5.2 6.5c1.2 4.4 6.3 1.7 6.3 1.7l31.6-14.7s-1.8-4.7 1.4-7.8z" />
-                    <path fill="#ffce31" d="M33.7 5L64 34.5l-35.8 14l-23-35.8z" />
-                    <path fill="#fff" d="m34.6 11.7l5.8 6.2l-21.7 7.8l-5.1-7.9z" />
-                    <path fill="#94989b"
-                          d="m61 38l-21.1 8.6l20.8-9.5zm-.3 2.6l-22.5 9.3l22.1-10.3zm.2 1.4L32.2 54.5l28.3-13.4z" />
-                    <path fill="#ff8736"
-                          d="M22.7 57.2c-3.5-7.3 5.5-8.6 5.5-8.6l-23-35.9S0 12.6 0 18c0 2.2 1 3.9 1 3.9z" />
-                </svg>
-            </div>
-            <div class="text">
-                <h5>مدة الدراسة والدرجة العلمية</h5>
-                <p class="mb-0">
-                    عدد سنوات الدراسة بالكلية أربع سنوات يحصل الطالب بعد اجتيازها بنجاح على
-                    بكالوريوس في
-                    العلوم
-                    اللاهوتية.
-                </p>
+                <% if (sec.videoUrl) { %>
+                    <%
+                        const isMainPlayer = !_usedPlayerId;
+                        _usedPlayerId = true;
+                    %>
+                    <div class="plyr__video-embed"
+                         id="<%= isMainPlayer ? 'player' : ('player-' + sec.uid) %>"
+                         style="position: relative;<%= isMainPlayer ? '' : ' width: 73%; max-width: 100%; margin: 24px auto 0; border-radius: 24px;' %>">
+                        <iframe src="<%= sec.videoUrl %>"
+                                title="<%= sec.title || 'YouTube video player' %>"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                    </div>
+                <% } else if (sec.imageUrl) { %>
+                    <div class="mt-4 text-center">
+                        <img src="<%= sec.imageUrl %>" alt="<%= sec.title %>" class="img-fluid rounded-4" style="max-height:460px; object-fit:cover;">
+                    </div>
+                <% } %>
             </div>
         </div>
-    </div>
-</div>
-
-<!-- ================================================================== ADMISSION CTA -->
-<div class="section py-5">
-    <div class="container">
-        <div class="p-4 p-md-5 rounded-4 text-center"
-             style="background: #FBF9F5; border: 1px solid #E3D6C3; max-width: 920px; margin: 0 auto;">
-            <h4 style="color: #4B3621; font-weight: 700; margin-bottom: .75rem;">
-                التقديم الإلكتروني للالتحاق بالكلية الإكليريكية
-            </h4>
-            <p class="mb-4" style="color: #6B5642; font-size: 1rem; line-height: 1.8;">
-                يمكن للراغبين في الالتحاق بالدراسة اللاهوتية تعبئة استمارة الالتحاق وإرفاق المستندات المطلوبة إلكترونياً للمراجعة من إدارة الكلية.
-            </p>
-            <a href="/Admission" class="btn btn-saint px-4 py-2" style="border-radius: 8px; font-size: .95rem;">
-                <i class="bi bi-file-earmark-text"></i>
-                تقديم طلب الالتحاق الآن
-            </a>
+    <% } else if (sec.sectionType === 'media_pair' || sec.sectionType === 'schedule_list') { %>
+        <div class="section buzzle-section academic-info-section">
+            <div class="bz-inner-content">
+                <%
+                    // Group consecutive academic info sections (media_pair + schedule_list) in the same .bz-inner-content just like the original layout
+                    let j = i;
+                    while (j < _sections.length && (_sections[j].sectionType === 'media_pair' || _sections[j].sectionType === 'schedule_list')) {
+                        const academicSec = _sections[j];
+                %>
+                    <% if (academicSec.sectionType === 'media_pair') { %>
+                        <div class="academic-info-section-row student-schedule" data-cms-uid="<%= academicSec.uid %>">
+                            <% if (academicSec.imageUrl) { %>
+                                <div class="image section-content section-wide section-abs-content rounded-4">
+                                    <img src="<%= academicSec.imageUrl %>" class="rounded img-fluid" alt="<%= academicSec.title || 'image' %>">
+                                </div>
+                            <% } %>
+                            <% if (academicSec.secondaryImageUrl) { %>
+                                <div class="card-img rounded-5">
+                                    <img src="<%= academicSec.secondaryImageUrl %>" class="rounded img-fluid" alt="<%= academicSec.subtitle || academicSec.title || 'image' %>">
+                                </div>
+                            <% } %>
+                        </div>
+                    <% } else { %>
+                        <div class="academic-info-section-row study-schedule" data-cms-uid="<%= academicSec.uid %>" style="background-color: #3b9f82;">
+                            <div class="text">
+                                <% if (academicSec.title) { %>
+                                    <h2 class="mb-4"><%= academicSec.title %></h2>
+                                <% } %>
+                                <% if (academicSec.body) { %>
+                                    <p><%= academicSec.body %></p>
+                                <% } %>
+                                <% if (academicSec.items && academicSec.items.length > 0) { %>
+                                    <ul>
+                                        <% academicSec.items.forEach(function(item) { %>
+                                            <li><%= item %></li>
+                                        <% }); %>
+                                    </ul>
+                                <% } %>
+                            </div>
+                            <% if (academicSec.imageUrl) { %>
+                                <div class="image">
+                                    <img src="<%= academicSec.imageUrl %>" class="img-fluid" alt="<%= academicSec.title || 'image' %>">
+                                </div>
+                            <% } %>
+                        </div>
+                    <% } %>
+                <%
+                        j++;
+                    }
+                    i = j - 1;
+                %>
+            </div>
         </div>
-    </div>
-</div>
+    <% } else if (sec.sectionType === 'alert_banner') { %>
+        <div class="section duration-alert" data-cms-uid="<%= sec.uid %>">
+            <div class="container">
+                <div class="alert-item">
+                    <div class="icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+                            <path fill="#962c2c" d="m55 35.1l7.5 7.4l-33.3 15.9s-4.4 2-6.5-1.2C14.5 44.4 55 35.1 55 35.1" />
+                            <path fill="#d9e3e8" d="M28.4 49.1s-6.4 2.2-5.2 6.5c1.2 4.4 6.3 1.7 6.3 1.7l31.6-14.7s-1.8-4.7 1.4-7.8z" />
+                            <path fill="#ffce31" d="M33.7 5L64 34.5l-35.8 14l-23-35.8z" />
+                            <path fill="#fff" d="m34.6 11.7l5.8 6.2l-21.7 7.8l-5.1-7.9z" />
+                            <path fill="#94989b" d="m61 38l-21.1 8.6l20.8-9.5zm-.3 2.6l-22.5 9.3l22.1-10.3zm.2 1.4L32.2 54.5l28.3-13.4z" />
+                            <path fill="#ff8736" d="M22.7 57.2c-3.5-7.3 5.5-8.6 5.5-8.6l-23-35.9S0 12.6 0 18c0 2.2 1 3.9 1 3.9z" />
+                        </svg>
+                    </div>
+                    <div class="text">
+                        <h5><%= sec.title %></h5>
+                        <% if (sec.body) { %>
+                            <p class="mb-0"><%= sec.body %></p>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <% } else if (sec.sectionType === 'admission_cta') { %>
+        <div class="section py-5" data-cms-uid="<%= sec.uid %>">
+            <div class="container">
+                <div class="p-4 p-md-5 rounded-4 text-center"
+                     style="background: #FBF9F5; border: 1px solid #E3D6C3; max-width: 920px; margin: 0 auto;">
+                    <h4 style="color: #4B3621; font-weight: 700; margin-bottom: .75rem;">
+                        <%= sec.title %>
+                    </h4>
+                    <% if (sec.body) { %>
+                        <p class="mb-4" style="color: #6B5642; font-size: 1rem; line-height: 1.8;">
+                            <%= sec.body %>
+                        </p>
+                    <% } %>
+                    <% if (sec.ctaText) { %>
+                        <a href="<%= sec.ctaUrl || '/Admission' %>" class="btn btn-saint px-4 py-2" style="border-radius: 8px; font-size: .95rem;">
+                            <i class="bi bi-file-earmark-text"></i>
+                            <%= sec.ctaText %>
+                        </a>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+    <% } else { %>
+        <div class="section py-5" data-cms-uid="<%= sec.uid %>">
+            <div class="container">
+                <div class="p-4 p-md-5 rounded-4" style="background: #FFFDF9; border: 1px solid #E6D8C9;">
+                    <div class="row align-items-center g-4">
+                        <% if (sec.imageUrl) { %>
+                            <div class="col-md-5">
+                                <img src="<%= sec.imageUrl %>" alt="<%= sec.title %>" class="img-fluid rounded-4 w-100" style="max-height:360px; object-fit:cover;">
+                            </div>
+                        <% } %>
+                        <div class="<%= sec.imageUrl ? 'col-md-7' : 'col-12' %>">
+                            <% if (sec.subtitle) { %>
+                                <div class="mb-2" style="color:#8B7355; font-weight:600; font-size:.9rem;"><%= sec.subtitle %></div>
+                            <% } %>
+                            <% if (sec.title) { %>
+                                <h3 style="color:#4B3621; font-weight:700; margin-bottom:.85rem;"><%= sec.title %></h3>
+                            <% } %>
+                            <% if (sec.body) { %>
+                                <% sec.body.split(/\n\n+/).forEach(function(para) { %>
+                                    <% if (para.trim()) { %>
+                                        <p style="color:#5C4033; line-height:1.85;"><%= para.trim() %></p>
+                                    <% } %>
+                                <% }); %>
+                            <% } %>
+                            <% if (sec.items && sec.items.length > 0) { %>
+                                <ul style="color:#5C4033; line-height:1.9;">
+                                    <% sec.items.forEach(function(item) { %>
+                                        <li><%= item %></li>
+                                    <% }); %>
+                                </ul>
+                            <% } %>
+                            <% if (sec.ctaText && sec.ctaUrl && sec.ctaUrl !== '#') { %>
+                                <a href="<%= sec.ctaUrl %>" class="btn btn-saint px-4 py-2 mt-2" style="border-radius: 8px;">
+                                    <%= sec.ctaText %>
+                                </a>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <% } %>
+<% } %>
 
-<!-- PROGRESS BAR WITH SCROLLING -->
 <div id="scroll-progress"></div>
 
-<!-- PRELOADER -->
 <div class="preloader">
     <span>LOADING</span>
     <span class="loader"></span>
 </div>
 
-<!-- BACKTOTOP -->
 <button id="backToTop" class="btn back-to-top">
     <i class="bi bi-arrow-up"></i>
 </button>

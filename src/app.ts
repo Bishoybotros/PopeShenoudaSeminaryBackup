@@ -9,6 +9,8 @@ import profileRoutes from './routes/profile.js';
 import studentRoutes from './routes/student.js';
 import adminRoutes from './routes/admin.js';
 import admissionRoutes from './routes/admission.js';
+import cmsRoutes from './routes/cms.js';
+import { repo } from './repo.js';
 
 export function createApp() {
   const app = express();
@@ -66,13 +68,23 @@ export function createApp() {
   app.use(profileRoutes);
   app.use(studentRoutes);
   app.use(admissionRoutes);
+  app.use(cmsRoutes);
   app.use(adminRoutes);
 
-  app.use((_req, res) => {
-    res.status(404).render('home/index', {
-      title: 'الصفحة الرئيسية',
-      description: 'كلية البابا شنودة الثالث الإكليريكية بشبرا الخيمة - Pope Shenouda Seminary',
-    });
+  app.use(async (_req, res, next) => {
+    try {
+      const sections = await repo.getCmsSections('home', 'Published', false);
+      const settings = res.locals.siteSettings ?? (await repo.getCmsSettings('Published'));
+      res.status(404).render('home/index', {
+        title: settings.home_page_title || 'الصفحة الرئيسية',
+        description:
+          settings.home_meta_description ||
+          'كلية البابا شنودة الثالث الإكليريكية بشبرا الخيمة - Pope Shenouda Seminary',
+        sections,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

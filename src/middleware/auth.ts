@@ -46,6 +46,10 @@ export async function attachLocals(req: Request, res: Response, next: NextFuncti
       res.locals.sessionUser = null;
     }
 
+    const isAdminPreview = req.query.preview === '1' && req.session.role === 'Admin';
+    res.locals.isAdminPreview = isAdminPreview;
+    res.locals.siteSettings = await repo.getCmsSettings(isAdminPreview ? 'Draft' : 'Published');
+
     // Pop TempData-like flash messages from session once per render
     const temp = req.session.tempData ?? {};
     res.locals.tempData = {

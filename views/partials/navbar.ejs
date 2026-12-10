@@ -1,18 +1,19 @@
 <nav class="navbar navbar-expand-lg navbar-light bg-light">
     <div class="container">
         <!-- TOGGLER -->
-        <button class="navbar-toggler" type="button"
+        <button class="navbar-toggler text-white" type="button"
                 data-bs-toggle="collapse"
                 data-bs-target="#navbarSupportedContent"
                 aria-controls="navbarSupportedContent"
                 aria-expanded="false"
-                aria-label="Toggle navigation">
-            <span class="navbar-toggler-icon"></span>
+                aria-label="Toggle navigation"
+                style="border:1px solid rgba(255,255,255,.35); border-radius:8px; padding:.35rem .65rem;">
+            <span class="bi bi-list fs-4"></span>
         </button>
 
         <!-- NAV CONTENT -->
         <div class="collapse navbar-collapse" id="navbarSupportedContent">
-            <ul class="navbar-nav me-auto mb-2 mb-lg-0 align-items-lg-center">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 align-items-lg-stretch">
                 <!-- HOME -->
                 <li class="nav-item">
                     <a class="nav-link" href="/Home/Index">
@@ -57,8 +58,8 @@
                     <% } %>
 
                     <% const navInit = sessionUser.fullName?.trim()?.[0] || '؟'; %>
-                    <li class="nav-item dropdown ms-lg-2">
-                        <a class="nav-link dropdown-toggle d-inline-flex align-items-center gap-2 py-1"
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle d-inline-flex align-items-center gap-2"
                            href="/Profile"
                            id="userAccountDropdown"
                            role="button"
@@ -67,13 +68,13 @@
                             <% if (sessionUser.profilePicture) { %>
                                 <img src="/Account/Avatar/<%= sessionUser.id %>?v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
                                      alt="<%= sessionUser.fullName %>"
-                                     width="30"
-                                     height="30"
+                                     width="24"
+                                     height="24"
                                      class="rounded-circle object-fit-cover border"
-                                     style="border-color:#C69C6D !important;" />
+                                     style="border-color:rgba(255,255,255,.6) !important;" />
                             <% } else { %>
                                 <span class="d-inline-flex align-items-center justify-content-center rounded-circle text-white fw-bold"
-                                      style="width:30px;height:30px;font-size:.82rem;background:linear-gradient(135deg,#5C4033,#A67B5B);">
+                                      style="width:24px;height:24px;font-size:.75rem;background:rgba(75,54,33,.65);border:1px solid rgba(255,255,255,.45);">
                                     <%= navInit %>
                                 </span>
                             <% } %>
@@ -104,9 +105,9 @@
                         </ul>
                     </li>
 
-                    <li class="nav-item ms-lg-2">
-                        <form action="/Account/Logout" method="post" class="d-inline m-0">
-                            <button type="submit" class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1 fw-semibold">
+                    <li class="nav-item">
+                        <form action="/Account/Logout" method="post" class="d-flex h-100 m-0">
+                            <button type="submit" class="nav-link border-0 bg-transparent d-inline-flex align-items-center gap-1 fw-semibold w-100 text-end">
                                 <i class="bi bi-box-arrow-right"></i>
                                 تسجيل الخروج
                             </button>

@@ -6,6 +6,28 @@ import type {
   AdmissionRequest,
   AdmissionStatus,
 } from './admissionHelper.js';
+import {
+  buildDefaultSiteSettingsMap,
+  buildSeedMediaItems,
+  buildSeedSections,
+  buildSeedSettingsEntries,
+  buildSeedTeachers,
+  cleanCmsText,
+  normalizeYouTubeEmbedUrl,
+  parseSectionListItems,
+  sanitizeCmsImageUrl,
+  sanitizeCmsLinkUrl,
+  type CmsMediaCategory,
+  type CmsMediaItem,
+  type CmsPageKey,
+  type CmsPublishState,
+  type CmsSection,
+  type CmsSectionType,
+  type CmsSettingEntry,
+  type CmsSiteSettingsMap,
+  type CmsStage,
+  type CmsTeacher,
+} from './cmsHelper.js';
 import { getGradeSchemaCaps, getSqlPool, isSqlConfigured, sql } from './db.js';
 import { hashPassword } from './password.js';
 import {
@@ -1717,6 +1739,1181 @@ export const repo = {
         VALUES (@AdmissionRequestId, @FromStatus, @ToStatus, @ActionLabel, @Note, @ChangedBy, SYSUTCDATETIME())
       `);
   },
+
+  // =========================================================================
+  // CMS / Website Setup Repository Methods
+  // =========================================================================
+
+  async getCmsPublishState(): Promise<CmsPublishState> {
+    if (!isSqlConfigured()) {
+      return { ...store.cmsPublishState };
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .query('SELECT TOP 1 * FROM dbo.CmsPublishState WHERE Id = 1');
+    const row = res.recordset[0];
+    if (!row) {
+      return {
+        hasUnpublishedChanges: false,
+        lastPublishedAt: null,
+        lastPublishedBy: null,
+        lastDraftUpdatedAt: null,
+      };
+    }
+    return {
+      hasUnpublishedChanges: Boolean(row.HasUnpublishedChanges),
+      lastPublishedAt: row.LastPublishedAt ? new Date(row.LastPublishedAt).toISOString() : null,
+      lastPublishedBy: row.LastPublishedBy ? String(row.LastPublishedBy) : null,
+      lastDraftUpdatedAt: row.LastDraftUpdatedAt ? new Date(row.LastDraftUpdatedAt).toISOString() : null,
+    };
+  },
+
+  async getCmsSections(
+    pageKey: CmsPageKey,
+    stage: CmsStage,
+    includeDisabled = false
+  ): Promise<CmsSection[]> {
+    if (!isSqlConfigured()) {
+      return store.cmsSections
+        .filter((s) => s.pageKey === pageKey && s.stage === stage && (includeDisabled || s.isEnabled))
+        .slice()
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((s) => ({ ...s, items: [...s.items] }));
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const req = pool
+      .request()
+      .input('PageKey', sql.NVarChar(40), pageKey)
+      .input('Stage', sql.NVarChar(20), stage);
+    const enabledClause = includeDisabled ? '' : 'AND IsEnabled = 1';
+    const res = await req.query(`
+      SELECT *
+      FROM dbo.CmsSections
+      WHERE PageKey = @PageKey AND Stage = @Stage ${enabledClause}
+      ORDER BY DisplayOrder ASC, Id ASC
+    `);
+    return res.recordset.map(mapCmsSectionRow);
+  },
+
+  async saveCmsSection(input: {
+    uid?: string;
+    pageKey: CmsPageKey;
+    sectionKey: string;
+    sectionType: CmsSectionType;
+    title: string;
+    subtitle: string;
+    body: string;
+    items: string[];
+    imageUrl: string;
+    secondaryImageUrl: string;
+    videoUrl: string;
+    ctaText: string;
+    ctaUrl: string;
+    isEnabled: boolean;
+  }): Promise<CmsSection> {
+    const nowIso = new Date().toISOString();
+    const cleanUid = (input.uid || '').trim() || `sec-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const cleanKey = cleanCmsText(input.sectionKey || cleanUid, 90) || cleanUid;
+    const cleanTitle = cleanCmsText(input.title, 350);
+    const cleanSubtitle = cleanCmsText(input.subtitle, 350);
+    const cleanBody = cleanCmsText(input.body, 8000);
+    const cleanItems = parseSectionListItems(input.items);
+    const cleanImg = sanitizeCmsImageUrl(input.imageUrl);
+    const cleanImg2 = sanitizeCmsImageUrl(input.secondaryImageUrl);
+    const cleanVideo = normalizeYouTubeEmbedUrl(input.videoUrl);
+    const cleanCtaText = cleanCmsText(input.ctaText, 160);
+    const cleanCtaUrl = input.ctaText.trim() ? sanitizeCmsLinkUrl(input.ctaUrl) : '';
+
+    if (!isSqlConfigured()) {
+      const existing = store.cmsSections.find((s) => s.uid === cleanUid && s.stage === 'Draft');
+      if (existing) {
+        existing.pageKey = input.pageKey;
+        existing.sectionKey = cleanKey;
+        existing.sectionType = input.sectionType;
+        existing.title = cleanTitle;
+        existing.subtitle = cleanSubtitle;
+        existing.body = cleanBody;
+        existing.items = cleanItems;
+        existing.imageUrl = cleanImg;
+        existing.secondaryImageUrl = cleanImg2;
+        existing.videoUrl = cleanVideo;
+        existing.ctaText = cleanCtaText;
+        existing.ctaUrl = cleanCtaUrl;
+        existing.isEnabled = input.isEnabled;
+        existing.updatedAt = nowIso;
+        markStoreCmsDirty(nowIso);
+        return { ...existing, items: [...existing.items] };
+      }
+
+      const maxOrder = store.cmsSections
+        .filter((s) => s.pageKey === input.pageKey && s.stage === 'Draft')
+        .reduce((acc, s) => Math.max(acc, s.displayOrder), 0);
+
+      const created: CmsSection = {
+        uid: cleanUid,
+        stage: 'Draft',
+        pageKey: input.pageKey,
+        sectionKey: cleanKey,
+        sectionType: input.sectionType,
+        title: cleanTitle,
+        subtitle: cleanSubtitle,
+        body: cleanBody,
+        items: cleanItems,
+        imageUrl: cleanImg,
+        secondaryImageUrl: cleanImg2,
+        videoUrl: cleanVideo,
+        ctaText: cleanCtaText,
+        ctaUrl: cleanCtaUrl,
+        displayOrder: maxOrder + 1,
+        isEnabled: input.isEnabled,
+        updatedAt: nowIso,
+      };
+      store.cmsSections.push(created);
+      markStoreCmsDirty(nowIso);
+      return { ...created, items: [...created.items] };
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const existingRes = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), cleanUid)
+      .query(`SELECT TOP 1 DisplayOrder FROM dbo.CmsSections WHERE UID = @UID AND Stage = N'Draft'`);
+
+    if (existingRes.recordset[0]) {
+      await pool
+        .request()
+        .input('UID', sql.NVarChar(100), cleanUid)
+        .input('PageKey', sql.NVarChar(40), input.pageKey)
+        .input('SectionKey', sql.NVarChar(100), cleanKey)
+        .input('SectionType', sql.NVarChar(50), input.sectionType)
+        .input('Title', sql.NVarChar(400), cleanTitle)
+        .input('Subtitle', sql.NVarChar(400), cleanSubtitle)
+        .input('Body', sql.NVarChar(sql.MAX), cleanBody)
+        .input('ItemsJson', sql.NVarChar(sql.MAX), JSON.stringify(cleanItems))
+        .input('ImageUrl', sql.NVarChar(500), cleanImg)
+        .input('SecondaryImageUrl', sql.NVarChar(500), cleanImg2)
+        .input('VideoUrl', sql.NVarChar(500), cleanVideo)
+        .input('CtaText', sql.NVarChar(200), cleanCtaText)
+        .input('CtaUrl', sql.NVarChar(500), cleanCtaUrl)
+        .input('IsEnabled', sql.Bit, input.isEnabled)
+        .query(`
+          UPDATE dbo.CmsSections
+          SET PageKey = @PageKey,
+              SectionKey = @SectionKey,
+              SectionType = @SectionType,
+              Title = @Title,
+              Subtitle = @Subtitle,
+              Body = @Body,
+              ItemsJson = @ItemsJson,
+              ImageUrl = @ImageUrl,
+              SecondaryImageUrl = @SecondaryImageUrl,
+              VideoUrl = @VideoUrl,
+              CtaText = @CtaText,
+              CtaUrl = @CtaUrl,
+              IsEnabled = @IsEnabled,
+              UpdatedAt = SYSUTCDATETIME()
+          WHERE UID = @UID AND Stage = N'Draft'
+        `);
+    } else {
+      const orderRes = await pool
+        .request()
+        .input('PageKey', sql.NVarChar(40), input.pageKey)
+        .query(`SELECT ISNULL(MAX(DisplayOrder), 0) + 1 AS NextOrder FROM dbo.CmsSections WHERE PageKey = @PageKey AND Stage = N'Draft'`);
+      const nextOrder = Number(orderRes.recordset[0]?.NextOrder ?? 1);
+
+      await pool
+        .request()
+        .input('UID', sql.NVarChar(100), cleanUid)
+        .input('PageKey', sql.NVarChar(40), input.pageKey)
+        .input('SectionKey', sql.NVarChar(100), cleanKey)
+        .input('SectionType', sql.NVarChar(50), input.sectionType)
+        .input('Title', sql.NVarChar(400), cleanTitle)
+        .input('Subtitle', sql.NVarChar(400), cleanSubtitle)
+        .input('Body', sql.NVarChar(sql.MAX), cleanBody)
+        .input('ItemsJson', sql.NVarChar(sql.MAX), JSON.stringify(cleanItems))
+        .input('ImageUrl', sql.NVarChar(500), cleanImg)
+        .input('SecondaryImageUrl', sql.NVarChar(500), cleanImg2)
+        .input('VideoUrl', sql.NVarChar(500), cleanVideo)
+        .input('CtaText', sql.NVarChar(200), cleanCtaText)
+        .input('CtaUrl', sql.NVarChar(500), cleanCtaUrl)
+        .input('DisplayOrder', sql.Int, nextOrder)
+        .input('IsEnabled', sql.Bit, input.isEnabled)
+        .query(`
+          INSERT INTO dbo.CmsSections (
+            UID, Stage, PageKey, SectionKey, SectionType, Title, Subtitle, Body, ItemsJson,
+            ImageUrl, SecondaryImageUrl, VideoUrl, CtaText, CtaUrl, DisplayOrder, IsEnabled, UpdatedAt
+          )
+          VALUES (
+            @UID, N'Draft', @PageKey, @SectionKey, @SectionType, @Title, @Subtitle, @Body, @ItemsJson,
+            @ImageUrl, @SecondaryImageUrl, @VideoUrl, @CtaText, @CtaUrl, @DisplayOrder, @IsEnabled, SYSUTCDATETIME()
+          )
+        `);
+    }
+
+    await markSqlCmsDirty(pool);
+    const saved = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), cleanUid)
+      .query(`SELECT TOP 1 * FROM dbo.CmsSections WHERE UID = @UID AND Stage = N'Draft'`);
+    return mapCmsSectionRow(saved.recordset[0]);
+  },
+
+  async toggleCmsSection(uid: string): Promise<CmsSection | null> {
+    const nowIso = new Date().toISOString();
+    if (!isSqlConfigured()) {
+      const found = store.cmsSections.find((s) => s.uid === uid && s.stage === 'Draft');
+      if (!found) return null;
+      found.isEnabled = !found.isEnabled;
+      found.updatedAt = nowIso;
+      markStoreCmsDirty(nowIso);
+      return { ...found, items: [...found.items] };
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), uid)
+      .query(`
+        UPDATE dbo.CmsSections
+        SET IsEnabled = CASE WHEN IsEnabled = 1 THEN 0 ELSE 1 END,
+            UpdatedAt = SYSUTCDATETIME()
+        OUTPUT INSERTED.*
+        WHERE UID = @UID AND Stage = N'Draft'
+      `);
+    if (!res.recordset[0]) return null;
+    await markSqlCmsDirty(pool);
+    return mapCmsSectionRow(res.recordset[0]);
+  },
+
+  async deleteCmsSection(uid: string): Promise<boolean> {
+    const nowIso = new Date().toISOString();
+    if (!isSqlConfigured()) {
+      const idx = store.cmsSections.findIndex((s) => s.uid === uid && s.stage === 'Draft');
+      if (idx === -1) return false;
+      const pageKey = store.cmsSections[idx].pageKey;
+      store.cmsSections.splice(idx, 1);
+      store.cmsSections
+        .filter((s) => s.pageKey === pageKey && s.stage === 'Draft')
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .forEach((s, i) => {
+          s.displayOrder = i + 1;
+        });
+      markStoreCmsDirty(nowIso);
+      return true;
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), uid)
+      .query(`DELETE FROM dbo.CmsSections WHERE UID = @UID AND Stage = N'Draft'`);
+    if ((res.rowsAffected[0] ?? 0) === 0) return false;
+    await markSqlCmsDirty(pool);
+    return true;
+  },
+
+  async reorderCmsSections(pageKey: CmsPageKey, orderedUids: string[]): Promise<CmsSection[]> {
+    const nowIso = new Date().toISOString();
+    const uniqueOrder = Array.from(new Set(orderedUids.map((u) => String(u).trim()).filter(Boolean)));
+    if (!isSqlConfigured()) {
+      const draftSections = store.cmsSections
+        .filter((s) => s.pageKey === pageKey && s.stage === 'Draft')
+        .sort((a, b) => a.displayOrder - b.displayOrder);
+      const map = new Map(draftSections.map((s) => [s.uid, s]));
+      let pos = 1;
+      for (const uid of uniqueOrder) {
+        const s = map.get(uid);
+        if (s) {
+          s.displayOrder = pos++;
+          s.updatedAt = nowIso;
+          map.delete(uid);
+        }
+      }
+      for (const leftover of map.values()) {
+        leftover.displayOrder = pos++;
+        leftover.updatedAt = nowIso;
+      }
+      markStoreCmsDirty(nowIso);
+      return this.getCmsSections(pageKey, 'Draft', true);
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const current = await this.getCmsSections(pageKey, 'Draft', true);
+    const map = new Map(current.map((s) => [s.uid, s]));
+    const finalOrder: string[] = [];
+    for (const uid of uniqueOrder) {
+      if (map.has(uid)) {
+        finalOrder.push(uid);
+        map.delete(uid);
+      }
+    }
+    for (const leftover of map.keys()) {
+      finalOrder.push(leftover);
+    }
+
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      for (let i = 0; i < finalOrder.length; i++) {
+        await new sql.Request(tx)
+          .input('UID', sql.NVarChar(100), finalOrder[i])
+          .input('PageKey', sql.NVarChar(40), pageKey)
+          .input('DisplayOrder', sql.Int, i + 1)
+          .query(`
+            UPDATE dbo.CmsSections
+            SET DisplayOrder = @DisplayOrder, UpdatedAt = SYSUTCDATETIME()
+            WHERE UID = @UID AND PageKey = @PageKey AND Stage = N'Draft'
+          `);
+      }
+      await tx.commit();
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+
+    await markSqlCmsDirty(pool);
+    return this.getCmsSections(pageKey, 'Draft', true);
+  },
+
+  async getCmsTeachers(stage: CmsStage, includeHidden = false): Promise<CmsTeacher[]> {
+    if (!isSqlConfigured()) {
+      return store.cmsTeachers
+        .filter((t) => t.stage === stage && (includeHidden || t.isVisible))
+        .slice()
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((t) => ({ ...t }));
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const visibleClause = includeHidden ? '' : 'AND IsVisible = 1';
+    const res = await pool
+      .request()
+      .input('Stage', sql.NVarChar(20), stage)
+      .query(`
+        SELECT *
+        FROM dbo.CmsTeachers
+        WHERE Stage = @Stage ${visibleClause}
+        ORDER BY DisplayOrder ASC, Id ASC
+      `);
+    return res.recordset.map(mapCmsTeacherRow);
+  },
+
+  async saveCmsTeacher(input: {
+    uid?: string;
+    name: string;
+    academicTitle: string;
+    bio: string;
+    imageUrl: string;
+    thumbUrl?: string;
+    isVisible: boolean;
+  }): Promise<CmsTeacher> {
+    const nowIso = new Date().toISOString();
+    const cleanUid = (input.uid || '').trim() || `teacher-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const cleanName = cleanCmsText(input.name, 200);
+    const cleanTitle = cleanCmsText(input.academicTitle, 220);
+    const cleanBio = cleanCmsText(input.bio, 4000);
+    const cleanImg = sanitizeCmsImageUrl(input.imageUrl) || '/images/teachers/crossiconesec.png';
+    const cleanThumb = sanitizeCmsImageUrl(input.thumbUrl || input.imageUrl) || cleanImg;
+
+    if (!isSqlConfigured()) {
+      const existing = store.cmsTeachers.find((t) => t.uid === cleanUid && t.stage === 'Draft');
+      if (existing) {
+        existing.name = cleanName;
+        existing.academicTitle = cleanTitle;
+        existing.bio = cleanBio;
+        existing.imageUrl = cleanImg;
+        existing.thumbUrl = cleanThumb;
+        existing.isVisible = input.isVisible;
+        existing.updatedAt = nowIso;
+        markStoreCmsDirty(nowIso);
+        return { ...existing };
+      }
+      const maxOrder = store.cmsTeachers
+        .filter((t) => t.stage === 'Draft')
+        .reduce((acc, t) => Math.max(acc, t.displayOrder), 0);
+      const created: CmsTeacher = {
+        uid: cleanUid,
+        stage: 'Draft',
+        name: cleanName,
+        academicTitle: cleanTitle,
+        bio: cleanBio,
+        imageUrl: cleanImg,
+        thumbUrl: cleanThumb,
+        displayOrder: maxOrder + 1,
+        isVisible: input.isVisible,
+        updatedAt: nowIso,
+      };
+      store.cmsTeachers.push(created);
+      markStoreCmsDirty(nowIso);
+      return { ...created };
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const existingRes = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), cleanUid)
+      .query(`SELECT TOP 1 Id FROM dbo.CmsTeachers WHERE UID = @UID AND Stage = N'Draft'`);
+
+    if (existingRes.recordset[0]) {
+      await pool
+        .request()
+        .input('UID', sql.NVarChar(100), cleanUid)
+        .input('Name', sql.NVarChar(250), cleanName)
+        .input('AcademicTitle', sql.NVarChar(250), cleanTitle)
+        .input('Bio', sql.NVarChar(sql.MAX), cleanBio)
+        .input('ImageUrl', sql.NVarChar(500), cleanImg)
+        .input('ThumbUrl', sql.NVarChar(500), cleanThumb)
+        .input('IsVisible', sql.Bit, input.isVisible)
+        .query(`
+          UPDATE dbo.CmsTeachers
+          SET Name = @Name,
+              AcademicTitle = @AcademicTitle,
+              Bio = @Bio,
+              ImageUrl = @ImageUrl,
+              ThumbUrl = @ThumbUrl,
+              IsVisible = @IsVisible,
+              UpdatedAt = SYSUTCDATETIME()
+          WHERE UID = @UID AND Stage = N'Draft'
+        `);
+    } else {
+      const orderRes = await pool
+        .request()
+        .query(`SELECT ISNULL(MAX(DisplayOrder), 0) + 1 AS NextOrder FROM dbo.CmsTeachers WHERE Stage = N'Draft'`);
+      const nextOrder = Number(orderRes.recordset[0]?.NextOrder ?? 1);
+      await pool
+        .request()
+        .input('UID', sql.NVarChar(100), cleanUid)
+        .input('Name', sql.NVarChar(250), cleanName)
+        .input('AcademicTitle', sql.NVarChar(250), cleanTitle)
+        .input('Bio', sql.NVarChar(sql.MAX), cleanBio)
+        .input('ImageUrl', sql.NVarChar(500), cleanImg)
+        .input('ThumbUrl', sql.NVarChar(500), cleanThumb)
+        .input('DisplayOrder', sql.Int, nextOrder)
+        .input('IsVisible', sql.Bit, input.isVisible)
+        .query(`
+          INSERT INTO dbo.CmsTeachers (
+            UID, Stage, Name, AcademicTitle, Bio, ImageUrl, ThumbUrl, DisplayOrder, IsVisible, UpdatedAt
+          )
+          VALUES (
+            @UID, N'Draft', @Name, @AcademicTitle, @Bio, @ImageUrl, @ThumbUrl, @DisplayOrder, @IsVisible, SYSUTCDATETIME()
+          )
+        `);
+    }
+
+    await markSqlCmsDirty(pool);
+    const saved = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), cleanUid)
+      .query(`SELECT TOP 1 * FROM dbo.CmsTeachers WHERE UID = @UID AND Stage = N'Draft'`);
+    return mapCmsTeacherRow(saved.recordset[0]);
+  },
+
+  async toggleCmsTeacherVisibility(uid: string): Promise<CmsTeacher | null> {
+    const nowIso = new Date().toISOString();
+    if (!isSqlConfigured()) {
+      const found = store.cmsTeachers.find((t) => t.uid === uid && t.stage === 'Draft');
+      if (!found) return null;
+      found.isVisible = !found.isVisible;
+      found.updatedAt = nowIso;
+      markStoreCmsDirty(nowIso);
+      return { ...found };
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), uid)
+      .query(`
+        UPDATE dbo.CmsTeachers
+        SET IsVisible = CASE WHEN IsVisible = 1 THEN 0 ELSE 1 END,
+            UpdatedAt = SYSUTCDATETIME()
+        OUTPUT INSERTED.*
+        WHERE UID = @UID AND Stage = N'Draft'
+      `);
+    if (!res.recordset[0]) return null;
+    await markSqlCmsDirty(pool);
+    return mapCmsTeacherRow(res.recordset[0]);
+  },
+
+  async deleteCmsTeacher(uid: string): Promise<boolean> {
+    const nowIso = new Date().toISOString();
+    if (!isSqlConfigured()) {
+      const idx = store.cmsTeachers.findIndex((t) => t.uid === uid && t.stage === 'Draft');
+      if (idx === -1) return false;
+      store.cmsTeachers.splice(idx, 1);
+      store.cmsTeachers
+        .filter((t) => t.stage === 'Draft')
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .forEach((t, i) => {
+          t.displayOrder = i + 1;
+        });
+      markStoreCmsDirty(nowIso);
+      return true;
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('UID', sql.NVarChar(100), uid)
+      .query(`DELETE FROM dbo.CmsTeachers WHERE UID = @UID AND Stage = N'Draft'`);
+    if ((res.rowsAffected[0] ?? 0) === 0) return false;
+    await markSqlCmsDirty(pool);
+    return true;
+  },
+
+  async reorderCmsTeachers(orderedUids: string[]): Promise<CmsTeacher[]> {
+    const nowIso = new Date().toISOString();
+    const uniqueOrder = Array.from(new Set(orderedUids.map((u) => String(u).trim()).filter(Boolean)));
+    if (!isSqlConfigured()) {
+      const draftTeachers = store.cmsTeachers
+        .filter((t) => t.stage === 'Draft')
+        .sort((a, b) => a.displayOrder - b.displayOrder);
+      const map = new Map(draftTeachers.map((t) => [t.uid, t]));
+      let pos = 1;
+      for (const uid of uniqueOrder) {
+        const t = map.get(uid);
+        if (t) {
+          t.displayOrder = pos++;
+          t.updatedAt = nowIso;
+          map.delete(uid);
+        }
+      }
+      for (const leftover of map.values()) {
+        leftover.displayOrder = pos++;
+        leftover.updatedAt = nowIso;
+      }
+      markStoreCmsDirty(nowIso);
+      return this.getCmsTeachers('Draft', true);
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const current = await this.getCmsTeachers('Draft', true);
+    const map = new Map(current.map((t) => [t.uid, t]));
+    const finalOrder: string[] = [];
+    for (const uid of uniqueOrder) {
+      if (map.has(uid)) {
+        finalOrder.push(uid);
+        map.delete(uid);
+      }
+    }
+    for (const leftover of map.keys()) {
+      finalOrder.push(leftover);
+    }
+
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      for (let i = 0; i < finalOrder.length; i++) {
+        await new sql.Request(tx)
+          .input('UID', sql.NVarChar(100), finalOrder[i])
+          .input('DisplayOrder', sql.Int, i + 1)
+          .query(`
+            UPDATE dbo.CmsTeachers
+            SET DisplayOrder = @DisplayOrder, UpdatedAt = SYSUTCDATETIME()
+            WHERE UID = @UID AND Stage = N'Draft'
+          `);
+      }
+      await tx.commit();
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+
+    await markSqlCmsDirty(pool);
+    return this.getCmsTeachers('Draft', true);
+  },
+
+  async getCmsSettings(stage: CmsStage): Promise<CmsSiteSettingsMap> {
+    const defaults = buildDefaultSiteSettingsMap();
+    if (!isSqlConfigured()) {
+      for (const s of store.cmsSettings) {
+        defaults[s.key] = stage === 'Draft' ? s.draftValue : s.publishedValue;
+      }
+      return defaults;
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool.request().query('SELECT SettingKey, DraftValue, PublishedValue FROM dbo.CmsSettings');
+    for (const r of res.recordset) {
+      const k = String(r.SettingKey);
+      defaults[k] = stage === 'Draft' ? String(r.DraftValue ?? '') : String(r.PublishedValue ?? '');
+    }
+    return defaults;
+  },
+
+  async getCmsSettingEntries(): Promise<CmsSettingEntry[]> {
+    if (!isSqlConfigured()) {
+      return store.cmsSettings.map((s) => ({ ...s }));
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool.request().query('SELECT * FROM dbo.CmsSettings');
+    return res.recordset.map((r) => ({
+      key: String(r.SettingKey),
+      category: String(r.Category) as CmsSettingEntry['category'],
+      label: String(r.Label),
+      draftValue: String(r.DraftValue ?? ''),
+      publishedValue: String(r.PublishedValue ?? ''),
+      updatedAt: r.UpdatedAt ? new Date(r.UpdatedAt).toISOString() : new Date().toISOString(),
+    }));
+  },
+
+  async saveCmsSettings(updates: Record<string, string>): Promise<void> {
+    const nowIso = new Date().toISOString();
+    const sanitizeSetting = (key: string, val: string): string => {
+      if (key.endsWith('_logo_url') || key.endsWith('_image_url')) {
+        return sanitizeCmsImageUrl(val) || buildDefaultSiteSettingsMap()[key] || '';
+      }
+      if (key.endsWith('_url')) {
+        return sanitizeCmsLinkUrl(val);
+      }
+      return cleanCmsText(val, 1500);
+    };
+
+    if (!isSqlConfigured()) {
+      let changed = false;
+      for (const entry of store.cmsSettings) {
+        if (Object.prototype.hasOwnProperty.call(updates, entry.key)) {
+          entry.draftValue = sanitizeSetting(entry.key, updates[entry.key]);
+          entry.updatedAt = nowIso;
+          changed = true;
+        }
+      }
+      if (changed) markStoreCmsDirty(nowIso);
+      return;
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const validEntries = await this.getCmsSettingEntries();
+    const validKeys = new Set(validEntries.map((e) => e.key));
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      for (const [key, rawVal] of Object.entries(updates)) {
+        if (!validKeys.has(key)) continue;
+        const cleanVal = sanitizeSetting(key, rawVal);
+        await new sql.Request(tx)
+          .input('SettingKey', sql.NVarChar(100), key)
+          .input('DraftValue', sql.NVarChar(sql.MAX), cleanVal)
+          .query(`
+            UPDATE dbo.CmsSettings
+            SET DraftValue = @DraftValue, UpdatedAt = SYSUTCDATETIME()
+            WHERE SettingKey = @SettingKey
+          `);
+      }
+      await tx.commit();
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+    await markSqlCmsDirty(pool);
+  },
+
+  async getCmsMedia(category?: CmsMediaCategory | 'all'): Promise<CmsMediaItem[]> {
+    const catFilter = category && category !== 'all' ? category : null;
+    if (!isSqlConfigured()) {
+      return store.cmsMedia
+        .filter((m) => !catFilter || m.category === catFilter)
+        .slice()
+        .sort((a, b) => Number(a.isSeedAsset) - Number(b.isSeedAsset) || b.id - a.id)
+        .map((m) => ({ ...m }));
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const req = pool.request();
+    let whereSql = '';
+    if (catFilter) {
+      req.input('Category', sql.NVarChar(40), catFilter);
+      whereSql = 'WHERE Category = @Category';
+    }
+    const res = await req.query(`
+      SELECT *
+      FROM dbo.CmsMedia
+      ${whereSql}
+      ORDER BY IsSeedAsset ASC, Id DESC
+    `);
+    return res.recordset.map(mapCmsMediaRow);
+  },
+
+  async getCmsMediaById(id: number): Promise<CmsMediaItem | null> {
+    if (!isSqlConfigured()) {
+      const m = store.cmsMedia.find((x) => x.id === id);
+      return m ? { ...m } : null;
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .query('SELECT TOP 1 * FROM dbo.CmsMedia WHERE Id = @Id');
+    return res.recordset[0] ? mapCmsMediaRow(res.recordset[0]) : null;
+  },
+
+  async createCmsMedia(input: {
+    title: string;
+    category: CmsMediaCategory;
+    filename: string;
+    thumbFilename: string | null;
+    url: string;
+    thumbUrl: string;
+    mimeType: string;
+    sizeBytes: number;
+  }): Promise<CmsMediaItem> {
+    const nowIso = new Date().toISOString();
+    const cleanTitle = cleanCmsText(input.title, 200) || 'صورة جديدة';
+    if (!isSqlConfigured()) {
+      const item: CmsMediaItem = {
+        id: store.nextId('cmsMedia'),
+        title: cleanTitle,
+        category: input.category,
+        filename: input.filename,
+        thumbFilename: input.thumbFilename,
+        url: input.url,
+        thumbUrl: input.thumbUrl,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        isSeedAsset: false,
+        createdAt: nowIso,
+      };
+      store.cmsMedia.push(item);
+      return { ...item };
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Title', sql.NVarChar(250), cleanTitle)
+      .input('Category', sql.NVarChar(40), input.category)
+      .input('Filename', sql.NVarChar(260), input.filename)
+      .input('ThumbFilename', sql.NVarChar(260), input.thumbFilename)
+      .input('Url', sql.NVarChar(500), input.url)
+      .input('ThumbUrl', sql.NVarChar(500), input.thumbUrl)
+      .input('MimeType', sql.NVarChar(100), input.mimeType)
+      .input('SizeBytes', sql.Int, input.sizeBytes)
+      .query(`
+        INSERT INTO dbo.CmsMedia (Title, Category, Filename, ThumbFilename, Url, ThumbUrl, MimeType, SizeBytes, IsSeedAsset, CreatedAt)
+        OUTPUT INSERTED.*
+        VALUES (@Title, @Category, @Filename, @ThumbFilename, @Url, @ThumbUrl, @MimeType, @SizeBytes, 0, SYSUTCDATETIME())
+      `);
+    return mapCmsMediaRow(res.recordset[0]);
+  },
+
+  async replaceCmsMedia(
+    id: number,
+    input: {
+      title?: string;
+      category?: CmsMediaCategory;
+      filename: string;
+      thumbFilename: string | null;
+      url: string;
+      thumbUrl: string;
+      mimeType: string;
+      sizeBytes: number;
+    }
+  ): Promise<{
+    updated: CmsMediaItem;
+    oldUrl: string;
+    oldFilename: string;
+    oldThumbFilename: string | null;
+    oldWasSeedAsset: boolean;
+    oldStillReferencedInPublished: boolean;
+  } | null> {
+    const existing = await this.getCmsMediaById(id);
+    if (!existing) return null;
+
+    const oldUrl = existing.url;
+    const oldFilename = existing.filename;
+    const oldThumbFilename = existing.thumbFilename;
+    const oldWasSeedAsset = existing.isSeedAsset;
+    const nextTitle = input.title ? cleanCmsText(input.title, 200) : existing.title;
+    const nextCategory = input.category ?? existing.category;
+    const nowIso = new Date().toISOString();
+
+    if (!isSqlConfigured()) {
+      const target = store.cmsMedia.find((m) => m.id === id)!;
+      target.title = nextTitle;
+      target.category = nextCategory;
+      target.filename = input.filename;
+      target.thumbFilename = input.thumbFilename;
+      target.url = input.url;
+      target.thumbUrl = input.thumbUrl;
+      target.mimeType = input.mimeType;
+      target.sizeBytes = input.sizeBytes;
+      target.isSeedAsset = false;
+
+      // Update Draft references only so Published remains intact until Admin clicks Publish
+      for (const s of store.cmsSections) {
+        if (s.stage === 'Draft') {
+          if (s.imageUrl === oldUrl) s.imageUrl = input.url;
+          if (s.secondaryImageUrl === oldUrl) s.secondaryImageUrl = input.url;
+        }
+      }
+      for (const t of store.cmsTeachers) {
+        if (t.stage === 'Draft' && t.imageUrl === oldUrl) {
+          t.imageUrl = input.url;
+          t.thumbUrl = input.thumbUrl;
+        }
+      }
+      for (const st of store.cmsSettings) {
+        if (st.draftValue === oldUrl) {
+          st.draftValue = input.url;
+        }
+      }
+      markStoreCmsDirty(nowIso);
+
+      const oldStillReferencedInPublished =
+        store.cmsSections.some(
+          (s) => s.stage === 'Published' && (s.imageUrl === oldUrl || s.secondaryImageUrl === oldUrl)
+        ) ||
+        store.cmsTeachers.some((t) => t.stage === 'Published' && t.imageUrl === oldUrl) ||
+        store.cmsSettings.some((st) => st.publishedValue === oldUrl);
+
+      return {
+        updated: { ...target },
+        oldUrl,
+        oldFilename,
+        oldThumbFilename,
+        oldWasSeedAsset,
+        oldStillReferencedInPublished,
+      };
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      const updRes = await new sql.Request(tx)
+        .input('Id', sql.Int, id)
+        .input('Title', sql.NVarChar(250), nextTitle)
+        .input('Category', sql.NVarChar(40), nextCategory)
+        .input('Filename', sql.NVarChar(260), input.filename)
+        .input('ThumbFilename', sql.NVarChar(260), input.thumbFilename)
+        .input('Url', sql.NVarChar(500), input.url)
+        .input('ThumbUrl', sql.NVarChar(500), input.thumbUrl)
+        .input('MimeType', sql.NVarChar(100), input.mimeType)
+        .input('SizeBytes', sql.Int, input.sizeBytes)
+        .query(`
+          UPDATE dbo.CmsMedia
+          SET Title = @Title,
+              Category = @Category,
+              Filename = @Filename,
+              ThumbFilename = @ThumbFilename,
+              Url = @Url,
+              ThumbUrl = @ThumbUrl,
+              MimeType = @MimeType,
+              SizeBytes = @SizeBytes,
+              IsSeedAsset = 0
+          OUTPUT INSERTED.*
+          WHERE Id = @Id
+        `);
+
+      // Update Draft references only
+      await new sql.Request(tx)
+        .input('OldUrl', sql.NVarChar(500), oldUrl)
+        .input('NewUrl', sql.NVarChar(500), input.url)
+        .query(`
+          UPDATE dbo.CmsSections
+          SET ImageUrl = CASE WHEN ImageUrl = @OldUrl THEN @NewUrl ELSE ImageUrl END,
+              SecondaryImageUrl = CASE WHEN SecondaryImageUrl = @OldUrl THEN @NewUrl ELSE SecondaryImageUrl END,
+              UpdatedAt = SYSUTCDATETIME()
+          WHERE Stage = N'Draft' AND (ImageUrl = @OldUrl OR SecondaryImageUrl = @OldUrl)
+        `);
+
+      await new sql.Request(tx)
+        .input('OldUrl', sql.NVarChar(500), oldUrl)
+        .input('NewUrl', sql.NVarChar(500), input.url)
+        .input('NewThumbUrl', sql.NVarChar(500), input.thumbUrl)
+        .query(`
+          UPDATE dbo.CmsTeachers
+          SET ImageUrl = @NewUrl, ThumbUrl = @NewThumbUrl, UpdatedAt = SYSUTCDATETIME()
+          WHERE Stage = N'Draft' AND ImageUrl = @OldUrl
+        `);
+
+      await new sql.Request(tx)
+        .input('OldUrl', sql.NVarChar(500), oldUrl)
+        .input('NewUrl', sql.NVarChar(500), input.url)
+        .query(`
+          UPDATE dbo.CmsSettings
+          SET DraftValue = @NewUrl, UpdatedAt = SYSUTCDATETIME()
+          WHERE DraftValue = @OldUrl
+        `);
+
+      const refCheck = await new sql.Request(tx)
+        .input('OldUrl', sql.NVarChar(500), oldUrl)
+        .query(`
+          SELECT
+            (SELECT COUNT(*) FROM dbo.CmsSections WHERE Stage = N'Published' AND (ImageUrl = @OldUrl OR SecondaryImageUrl = @OldUrl))
+            + (SELECT COUNT(*) FROM dbo.CmsTeachers WHERE Stage = N'Published' AND ImageUrl = @OldUrl)
+            + (SELECT COUNT(*) FROM dbo.CmsSettings WHERE PublishedValue = @OldUrl) AS RefCount
+        `);
+
+      await tx.commit();
+      await markSqlCmsDirty(pool);
+      return {
+        updated: mapCmsMediaRow(updRes.recordset[0]),
+        oldUrl,
+        oldFilename,
+        oldThumbFilename,
+        oldWasSeedAsset,
+        oldStillReferencedInPublished: Number(refCheck.recordset[0]?.RefCount ?? 0) > 0,
+      };
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  async findCmsMediaUsage(url: string): Promise<string[]> {
+    const usages: string[] = [];
+    if (!url) return usages;
+    if (!isSqlConfigured()) {
+      for (const s of store.cmsSections) {
+        if (s.imageUrl === url || s.secondaryImageUrl === url) {
+          usages.push(`قسم: ${s.title || s.sectionKey} (${s.stage === 'Draft' ? 'مسودة' : 'منشور'})`);
+        }
+      }
+      for (const t of store.cmsTeachers) {
+        if (t.imageUrl === url || t.thumbUrl === url) {
+          usages.push(`معلم: ${t.name} (${t.stage === 'Draft' ? 'مسودة' : 'منشور'})`);
+        }
+      }
+      for (const st of store.cmsSettings) {
+        if (st.draftValue === url || st.publishedValue === url) {
+          usages.push(`إعدادات الموقع: ${st.label}`);
+        }
+      }
+      return Array.from(new Set(usages));
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Url', sql.NVarChar(500), url)
+      .query(`
+        SELECT N'قسم: ' + Title + N' (' + Stage + N')' AS UsageLabel
+        FROM dbo.CmsSections
+        WHERE ImageUrl = @Url OR SecondaryImageUrl = @Url
+        UNION
+        SELECT N'معلم: ' + Name + N' (' + Stage + N')' AS UsageLabel
+        FROM dbo.CmsTeachers
+        WHERE ImageUrl = @Url OR ThumbUrl = @Url
+        UNION
+        SELECT N'إعدادات: ' + Label AS UsageLabel
+        FROM dbo.CmsSettings
+        WHERE DraftValue = @Url OR PublishedValue = @Url
+      `);
+    return res.recordset.map((r) => String(r.UsageLabel));
+  },
+
+  async deleteCmsMedia(
+    id: number
+  ): Promise<{ deleted: boolean; reason?: string; item?: CmsMediaItem }> {
+    const item = await this.getCmsMediaById(id);
+    if (!item) return { deleted: false, reason: 'الملف غير موجود.' };
+    if (item.isSeedAsset) {
+      return {
+        deleted: false,
+        reason: 'لا يمكن حذف الأصول الأساسية المضمنة للنظام، يمكنك رفع صورة بديلة أو استبدالها.',
+      };
+    }
+    const usages = await this.findCmsMediaUsage(item.url);
+    if (usages.length > 0) {
+      return {
+        deleted: false,
+        reason: `لا يمكن حذف الصورة لأنها مستخدمة حالياً في (${usages.slice(0, 3).join('، ')}).`,
+      };
+    }
+
+    if (!isSqlConfigured()) {
+      const idx = store.cmsMedia.findIndex((m) => m.id === id);
+      if (idx === -1) return { deleted: false, reason: 'الملف غير موجود.' };
+      store.cmsMedia.splice(idx, 1);
+      return { deleted: true, item };
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    await pool.request().input('Id', sql.Int, id).query('DELETE FROM dbo.CmsMedia WHERE Id = @Id');
+    return { deleted: true, item };
+  },
+
+  async publishAllCmsDrafts(actorName: string): Promise<CmsPublishState> {
+    const nowIso = new Date().toISOString();
+    if (!isSqlConfigured()) {
+      const draftSections = store.cmsSections
+        .filter((s) => s.stage === 'Draft')
+        .map((s) => ({ ...s, items: [...s.items], stage: 'Published' as const, updatedAt: nowIso }));
+      store.cmsSections.splice(
+        0,
+        store.cmsSections.length,
+        ...store.cmsSections.filter((s) => s.stage === 'Draft'),
+        ...draftSections
+      );
+
+      const draftTeachers = store.cmsTeachers
+        .filter((t) => t.stage === 'Draft')
+        .map((t) => ({ ...t, stage: 'Published' as const, updatedAt: nowIso }));
+      store.cmsTeachers.splice(
+        0,
+        store.cmsTeachers.length,
+        ...store.cmsTeachers.filter((t) => t.stage === 'Draft'),
+        ...draftTeachers
+      );
+
+      for (const s of store.cmsSettings) {
+        s.publishedValue = s.draftValue;
+        s.updatedAt = nowIso;
+      }
+
+      store.cmsPublishState.hasUnpublishedChanges = false;
+      store.cmsPublishState.lastPublishedAt = nowIso;
+      store.cmsPublishState.lastPublishedBy = actorName;
+      return { ...store.cmsPublishState };
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      await new sql.Request(tx).query(`DELETE FROM dbo.CmsSections WHERE Stage = N'Published'`);
+      await new sql.Request(tx).query(`
+        INSERT INTO dbo.CmsSections (
+          UID, Stage, PageKey, SectionKey, SectionType, Title, Subtitle, Body, ItemsJson,
+          ImageUrl, SecondaryImageUrl, VideoUrl, CtaText, CtaUrl, DisplayOrder, IsEnabled, UpdatedAt
+        )
+        SELECT
+          UID, N'Published', PageKey, SectionKey, SectionType, Title, Subtitle, Body, ItemsJson,
+          ImageUrl, SecondaryImageUrl, VideoUrl, CtaText, CtaUrl, DisplayOrder, IsEnabled, SYSUTCDATETIME()
+        FROM dbo.CmsSections
+        WHERE Stage = N'Draft'
+      `);
+
+      await new sql.Request(tx).query(`DELETE FROM dbo.CmsTeachers WHERE Stage = N'Published'`);
+      await new sql.Request(tx).query(`
+        INSERT INTO dbo.CmsTeachers (
+          UID, Stage, Name, AcademicTitle, Bio, ImageUrl, ThumbUrl, DisplayOrder, IsVisible, UpdatedAt
+        )
+        SELECT
+          UID, N'Published', Name, AcademicTitle, Bio, ImageUrl, ThumbUrl, DisplayOrder, IsVisible, SYSUTCDATETIME()
+        FROM dbo.CmsTeachers
+        WHERE Stage = N'Draft'
+      `);
+
+      await new sql.Request(tx).query(`
+        UPDATE dbo.CmsSettings
+        SET PublishedValue = DraftValue, UpdatedAt = SYSUTCDATETIME()
+      `);
+
+      await new sql.Request(tx)
+        .input('Actor', sql.NVarChar(200), actorName)
+        .query(`
+          UPDATE dbo.CmsPublishState
+          SET HasUnpublishedChanges = 0,
+              LastPublishedAt = SYSUTCDATETIME(),
+              LastPublishedBy = @Actor
+          WHERE Id = 1
+        `);
+
+      await tx.commit();
+      return this.getCmsPublishState();
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  async discardCmsDrafts(): Promise<CmsPublishState> {
+    const nowIso = new Date().toISOString();
+    if (!isSqlConfigured()) {
+      const publishedSections = store.cmsSections
+        .filter((s) => s.stage === 'Published')
+        .map((s) => ({ ...s, items: [...s.items], stage: 'Draft' as const, updatedAt: nowIso }));
+      store.cmsSections.splice(
+        0,
+        store.cmsSections.length,
+        ...publishedSections,
+        ...store.cmsSections.filter((s) => s.stage === 'Published')
+      );
+
+      const publishedTeachers = store.cmsTeachers
+        .filter((t) => t.stage === 'Published')
+        .map((t) => ({ ...t, stage: 'Draft' as const, updatedAt: nowIso }));
+      store.cmsTeachers.splice(
+        0,
+        store.cmsTeachers.length,
+        ...publishedTeachers,
+        ...store.cmsTeachers.filter((t) => t.stage === 'Published')
+      );
+
+      for (const s of store.cmsSettings) {
+        s.draftValue = s.publishedValue;
+        s.updatedAt = nowIso;
+      }
+
+      store.cmsPublishState.hasUnpublishedChanges = false;
+      store.cmsPublishState.lastDraftUpdatedAt = null;
+      return { ...store.cmsPublishState };
+    }
+
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      await new sql.Request(tx).query(`DELETE FROM dbo.CmsSections WHERE Stage = N'Draft'`);
+      await new sql.Request(tx).query(`
+        INSERT INTO dbo.CmsSections (
+          UID, Stage, PageKey, SectionKey, SectionType, Title, Subtitle, Body, ItemsJson,
+          ImageUrl, SecondaryImageUrl, VideoUrl, CtaText, CtaUrl, DisplayOrder, IsEnabled, UpdatedAt
+        )
+        SELECT
+          UID, N'Draft', PageKey, SectionKey, SectionType, Title, Subtitle, Body, ItemsJson,
+          ImageUrl, SecondaryImageUrl, VideoUrl, CtaText, CtaUrl, DisplayOrder, IsEnabled, SYSUTCDATETIME()
+        FROM dbo.CmsSections
+        WHERE Stage = N'Published'
+      `);
+
+      await new sql.Request(tx).query(`DELETE FROM dbo.CmsTeachers WHERE Stage = N'Draft'`);
+      await new sql.Request(tx).query(`
+        INSERT INTO dbo.CmsTeachers (
+          UID, Stage, Name, AcademicTitle, Bio, ImageUrl, ThumbUrl, DisplayOrder, IsVisible, UpdatedAt
+        )
+        SELECT
+          UID, N'Draft', Name, AcademicTitle, Bio, ImageUrl, ThumbUrl, DisplayOrder, IsVisible, SYSUTCDATETIME()
+        FROM dbo.CmsTeachers
+        WHERE Stage = N'Published'
+      `);
+
+      await new sql.Request(tx).query(`
+        UPDATE dbo.CmsSettings
+        SET DraftValue = PublishedValue, UpdatedAt = SYSUTCDATETIME()
+      `);
+
+      await new sql.Request(tx).query(`
+        UPDATE dbo.CmsPublishState
+        SET HasUnpublishedChanges = 0,
+            LastDraftUpdatedAt = NULL
+        WHERE Id = 1
+      `);
+
+      await tx.commit();
+      return this.getCmsPublishState();
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
 };
 
 let userProfileSchemaEnsured = false;
@@ -1904,3 +3101,288 @@ async function fetchAdmissionHistorySql(
     changedAt: h.ChangedAt ? new Date(h.ChangedAt).toISOString() : new Date().toISOString(),
   }));
 }
+
+function markStoreCmsDirty(nowIso: string) {
+  store.cmsPublishState.hasUnpublishedChanges = true;
+  store.cmsPublishState.lastDraftUpdatedAt = nowIso;
+}
+
+async function markSqlCmsDirty(pool: sql.ConnectionPool): Promise<void> {
+  await pool.request().query(`
+    UPDATE dbo.CmsPublishState
+    SET HasUnpublishedChanges = 1,
+        LastDraftUpdatedAt = SYSUTCDATETIME()
+    WHERE Id = 1
+  `);
+}
+
+function mapCmsSectionRow(r: any): CmsSection {
+  let items: string[] = [];
+  try {
+    const parsed = JSON.parse(String(r.ItemsJson ?? '[]'));
+    if (Array.isArray(parsed)) {
+      items = parsed.map((x) => String(x));
+    }
+  } catch {
+    items = [];
+  }
+  return {
+    uid: String(r.UID ?? ''),
+    stage: (String(r.Stage ?? 'Published') as CmsStage),
+    pageKey: (String(r.PageKey ?? 'home') as CmsPageKey),
+    sectionKey: String(r.SectionKey ?? ''),
+    sectionType: (String(r.SectionType ?? 'custom_card') as CmsSectionType),
+    title: String(r.Title ?? ''),
+    subtitle: String(r.Subtitle ?? ''),
+    body: String(r.Body ?? ''),
+    items,
+    imageUrl: String(r.ImageUrl ?? ''),
+    secondaryImageUrl: String(r.SecondaryImageUrl ?? ''),
+    videoUrl: String(r.VideoUrl ?? ''),
+    ctaText: String(r.CtaText ?? ''),
+    ctaUrl: String(r.CtaUrl ?? ''),
+    displayOrder: Number(r.DisplayOrder ?? 1),
+    isEnabled: Boolean(r.IsEnabled ?? true),
+    updatedAt: r.UpdatedAt ? new Date(r.UpdatedAt).toISOString() : new Date().toISOString(),
+  };
+}
+
+function mapCmsTeacherRow(r: any): CmsTeacher {
+  return {
+    uid: String(r.UID ?? ''),
+    stage: (String(r.Stage ?? 'Published') as CmsStage),
+    name: String(r.Name ?? ''),
+    academicTitle: String(r.AcademicTitle ?? ''),
+    bio: String(r.Bio ?? ''),
+    imageUrl: String(r.ImageUrl ?? ''),
+    thumbUrl: String(r.ThumbUrl ?? r.ImageUrl ?? ''),
+    displayOrder: Number(r.DisplayOrder ?? 1),
+    isVisible: Boolean(r.IsVisible ?? true),
+    updatedAt: r.UpdatedAt ? new Date(r.UpdatedAt).toISOString() : new Date().toISOString(),
+  };
+}
+
+function mapCmsMediaRow(r: any): CmsMediaItem {
+  return {
+    id: Number(r.Id),
+    title: String(r.Title ?? ''),
+    category: (String(r.Category ?? 'general') as CmsMediaCategory),
+    filename: String(r.Filename ?? ''),
+    thumbFilename: r.ThumbFilename ? String(r.ThumbFilename) : null,
+    url: String(r.Url ?? ''),
+    thumbUrl: String(r.ThumbUrl ?? r.Url ?? ''),
+    mimeType: String(r.MimeType ?? 'image/jpeg'),
+    sizeBytes: Number(r.SizeBytes ?? 0),
+    isSeedAsset: Boolean(r.IsSeedAsset),
+    createdAt: r.CreatedAt ? new Date(r.CreatedAt).toISOString() : new Date().toISOString(),
+  };
+}
+
+let cmsSchemaEnsured = false;
+let cmsSchemaPromise: Promise<void> | null = null;
+
+async function ensureCmsTables(): Promise<void> {
+  if (cmsSchemaEnsured) return;
+  if (!cmsSchemaPromise) {
+    cmsSchemaPromise = (async () => {
+      const pool = await getSqlPool();
+      await pool.request().query(`
+        IF OBJECT_ID('dbo.CmsSections', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.CmsSections (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CmsSections PRIMARY KEY,
+                UID NVARCHAR(100) NOT NULL,
+                Stage NVARCHAR(20) NOT NULL,
+                PageKey NVARCHAR(40) NOT NULL,
+                SectionKey NVARCHAR(100) NOT NULL,
+                SectionType NVARCHAR(50) NOT NULL,
+                Title NVARCHAR(400) NOT NULL CONSTRAINT DF_CmsSections_Title DEFAULT (N''),
+                Subtitle NVARCHAR(400) NOT NULL CONSTRAINT DF_CmsSections_Subtitle DEFAULT (N''),
+                Body NVARCHAR(MAX) NOT NULL CONSTRAINT DF_CmsSections_Body DEFAULT (N''),
+                ItemsJson NVARCHAR(MAX) NOT NULL CONSTRAINT DF_CmsSections_ItemsJson DEFAULT (N'[]'),
+                ImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CmsSections_ImageUrl DEFAULT (N''),
+                SecondaryImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CmsSections_SecondaryImageUrl DEFAULT (N''),
+                VideoUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CmsSections_VideoUrl DEFAULT (N''),
+                CtaText NVARCHAR(200) NOT NULL CONSTRAINT DF_CmsSections_CtaText DEFAULT (N''),
+                CtaUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CmsSections_CtaUrl DEFAULT (N''),
+                DisplayOrder INT NOT NULL CONSTRAINT DF_CmsSections_DisplayOrder DEFAULT (1),
+                IsEnabled BIT NOT NULL CONSTRAINT DF_CmsSections_IsEnabled DEFAULT (1),
+                UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_CmsSections_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+                CONSTRAINT CK_CmsSections_Stage CHECK (Stage IN (N'Draft', N'Published'))
+            );
+            CREATE UNIQUE NONCLUSTERED INDEX UX_CmsSections_UID_Stage ON dbo.CmsSections (UID, Stage);
+        END;
+
+        IF OBJECT_ID('dbo.CmsTeachers', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.CmsTeachers (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CmsTeachers PRIMARY KEY,
+                UID NVARCHAR(100) NOT NULL,
+                Stage NVARCHAR(20) NOT NULL,
+                Name NVARCHAR(250) NOT NULL,
+                AcademicTitle NVARCHAR(250) NOT NULL CONSTRAINT DF_CmsTeachers_AcademicTitle DEFAULT (N''),
+                Bio NVARCHAR(MAX) NOT NULL CONSTRAINT DF_CmsTeachers_Bio DEFAULT (N''),
+                ImageUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CmsTeachers_ImageUrl DEFAULT (N''),
+                ThumbUrl NVARCHAR(500) NOT NULL CONSTRAINT DF_CmsTeachers_ThumbUrl DEFAULT (N''),
+                DisplayOrder INT NOT NULL CONSTRAINT DF_CmsTeachers_DisplayOrder DEFAULT (1),
+                IsVisible BIT NOT NULL CONSTRAINT DF_CmsTeachers_IsVisible DEFAULT (1),
+                UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_CmsTeachers_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+                CONSTRAINT CK_CmsTeachers_Stage CHECK (Stage IN (N'Draft', N'Published'))
+            );
+            CREATE UNIQUE NONCLUSTERED INDEX UX_CmsTeachers_UID_Stage ON dbo.CmsTeachers (UID, Stage);
+        END;
+
+        IF OBJECT_ID('dbo.CmsSettings', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.CmsSettings (
+                SettingKey NVARCHAR(100) NOT NULL CONSTRAINT PK_CmsSettings PRIMARY KEY,
+                Category NVARCHAR(40) NOT NULL,
+                Label NVARCHAR(200) NOT NULL,
+                DraftValue NVARCHAR(MAX) NOT NULL CONSTRAINT DF_CmsSettings_DraftValue DEFAULT (N''),
+                PublishedValue NVARCHAR(MAX) NOT NULL CONSTRAINT DF_CmsSettings_PublishedValue DEFAULT (N''),
+                UpdatedAt DATETIME2 NOT NULL CONSTRAINT DF_CmsSettings_UpdatedAt DEFAULT (SYSUTCDATETIME())
+            );
+        END;
+
+        IF OBJECT_ID('dbo.CmsMedia', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.CmsMedia (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CmsMedia PRIMARY KEY,
+                Title NVARCHAR(250) NOT NULL,
+                Category NVARCHAR(40) NOT NULL CONSTRAINT DF_CmsMedia_Category DEFAULT (N'general'),
+                Filename NVARCHAR(260) NOT NULL,
+                ThumbFilename NVARCHAR(260) NULL,
+                Url NVARCHAR(500) NOT NULL,
+                ThumbUrl NVARCHAR(500) NOT NULL,
+                MimeType NVARCHAR(100) NOT NULL,
+                SizeBytes INT NOT NULL CONSTRAINT DF_CmsMedia_SizeBytes DEFAULT (0),
+                IsSeedAsset BIT NOT NULL CONSTRAINT DF_CmsMedia_IsSeedAsset DEFAULT (0),
+                CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_CmsMedia_CreatedAt DEFAULT (SYSUTCDATETIME())
+            );
+        END;
+
+        IF OBJECT_ID('dbo.CmsPublishState', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.CmsPublishState (
+                Id INT NOT NULL CONSTRAINT PK_CmsPublishState PRIMARY KEY,
+                HasUnpublishedChanges BIT NOT NULL CONSTRAINT DF_CmsPublishState_Dirty DEFAULT (0),
+                LastPublishedAt DATETIME2 NULL,
+                LastPublishedBy NVARCHAR(200) NULL,
+                LastDraftUpdatedAt DATETIME2 NULL
+            );
+            INSERT INTO dbo.CmsPublishState (Id, HasUnpublishedChanges) VALUES (1, 0);
+        END;
+      `);
+
+      // Seed Sections if empty
+      const secCountRes = await pool.request().query('SELECT COUNT(*) AS Cnt FROM dbo.CmsSections');
+      if (Number(secCountRes.recordset[0]?.Cnt ?? 0) === 0) {
+        const allSeedSections = [...buildSeedSections('Draft'), ...buildSeedSections('Published')];
+        for (const s of allSeedSections) {
+          await pool
+            .request()
+            .input('UID', sql.NVarChar(100), s.uid)
+            .input('Stage', sql.NVarChar(20), s.stage)
+            .input('PageKey', sql.NVarChar(40), s.pageKey)
+            .input('SectionKey', sql.NVarChar(100), s.sectionKey)
+            .input('SectionType', sql.NVarChar(50), s.sectionType)
+            .input('Title', sql.NVarChar(400), s.title)
+            .input('Subtitle', sql.NVarChar(400), s.subtitle)
+            .input('Body', sql.NVarChar(sql.MAX), s.body)
+            .input('ItemsJson', sql.NVarChar(sql.MAX), JSON.stringify(s.items))
+            .input('ImageUrl', sql.NVarChar(500), s.imageUrl)
+            .input('SecondaryImageUrl', sql.NVarChar(500), s.secondaryImageUrl)
+            .input('VideoUrl', sql.NVarChar(500), s.videoUrl)
+            .input('CtaText', sql.NVarChar(200), s.ctaText)
+            .input('CtaUrl', sql.NVarChar(500), s.ctaUrl)
+            .input('DisplayOrder', sql.Int, s.displayOrder)
+            .input('IsEnabled', sql.Bit, s.isEnabled)
+            .query(`
+              INSERT INTO dbo.CmsSections (
+                UID, Stage, PageKey, SectionKey, SectionType, Title, Subtitle, Body, ItemsJson,
+                ImageUrl, SecondaryImageUrl, VideoUrl, CtaText, CtaUrl, DisplayOrder, IsEnabled, UpdatedAt
+              )
+              VALUES (
+                @UID, @Stage, @PageKey, @SectionKey, @SectionType, @Title, @Subtitle, @Body, @ItemsJson,
+                @ImageUrl, @SecondaryImageUrl, @VideoUrl, @CtaText, @CtaUrl, @DisplayOrder, @IsEnabled, SYSUTCDATETIME()
+              )
+            `);
+        }
+      }
+
+      // Seed Teachers if empty
+      const teachersCountRes = await pool.request().query('SELECT COUNT(*) AS Cnt FROM dbo.CmsTeachers');
+      if (Number(teachersCountRes.recordset[0]?.Cnt ?? 0) === 0) {
+        const allSeedTeachers = [...buildSeedTeachers('Draft'), ...buildSeedTeachers('Published')];
+        for (const t of allSeedTeachers) {
+          await pool
+            .request()
+            .input('UID', sql.NVarChar(100), t.uid)
+            .input('Stage', sql.NVarChar(20), t.stage)
+            .input('Name', sql.NVarChar(250), t.name)
+            .input('AcademicTitle', sql.NVarChar(250), t.academicTitle)
+            .input('Bio', sql.NVarChar(sql.MAX), t.bio)
+            .input('ImageUrl', sql.NVarChar(500), t.imageUrl)
+            .input('ThumbUrl', sql.NVarChar(500), t.thumbUrl)
+            .input('DisplayOrder', sql.Int, t.displayOrder)
+            .input('IsVisible', sql.Bit, t.isVisible)
+            .query(`
+              INSERT INTO dbo.CmsTeachers (
+                UID, Stage, Name, AcademicTitle, Bio, ImageUrl, ThumbUrl, DisplayOrder, IsVisible, UpdatedAt
+              )
+              VALUES (
+                @UID, @Stage, @Name, @AcademicTitle, @Bio, @ImageUrl, @ThumbUrl, @DisplayOrder, @IsVisible, SYSUTCDATETIME()
+              )
+            `);
+        }
+      }
+
+      // Seed Settings missing keys idempotently
+      for (const st of buildSeedSettingsEntries()) {
+        await pool
+          .request()
+          .input('SettingKey', sql.NVarChar(100), st.key)
+          .input('Category', sql.NVarChar(40), st.category)
+          .input('Label', sql.NVarChar(200), st.label)
+          .input('DraftValue', sql.NVarChar(sql.MAX), st.draftValue)
+          .input('PublishedValue', sql.NVarChar(sql.MAX), st.publishedValue)
+          .query(`
+            IF NOT EXISTS (SELECT 1 FROM dbo.CmsSettings WHERE SettingKey = @SettingKey)
+            BEGIN
+              INSERT INTO dbo.CmsSettings (SettingKey, Category, Label, DraftValue, PublishedValue, UpdatedAt)
+              VALUES (@SettingKey, @Category, @Label, @DraftValue, @PublishedValue, SYSUTCDATETIME());
+            END;
+          `);
+      }
+
+      // Seed Media catalog if empty
+      const mediaCountRes = await pool.request().query('SELECT COUNT(*) AS Cnt FROM dbo.CmsMedia');
+      if (Number(mediaCountRes.recordset[0]?.Cnt ?? 0) === 0) {
+        for (const m of buildSeedMediaItems()) {
+          await pool
+            .request()
+            .input('Title', sql.NVarChar(250), m.title)
+            .input('Category', sql.NVarChar(40), m.category)
+            .input('Filename', sql.NVarChar(260), m.filename)
+            .input('ThumbFilename', sql.NVarChar(260), m.thumbFilename)
+            .input('Url', sql.NVarChar(500), m.url)
+            .input('ThumbUrl', sql.NVarChar(500), m.thumbUrl)
+            .input('MimeType', sql.NVarChar(100), m.mimeType)
+            .input('SizeBytes', sql.Int, m.sizeBytes)
+            .input('IsSeedAsset', sql.Bit, m.isSeedAsset)
+            .query(`
+              INSERT INTO dbo.CmsMedia (Title, Category, Filename, ThumbFilename, Url, ThumbUrl, MimeType, SizeBytes, IsSeedAsset, CreatedAt)
+              VALUES (@Title, @Category, @Filename, @ThumbFilename, @Url, @ThumbUrl, @MimeType, @SizeBytes, @IsSeedAsset, SYSUTCDATETIME())
+            `);
+        }
+      }
+
+      cmsSchemaEnsured = true;
+    })().catch((err) => {
+      cmsSchemaPromise = null;
+      throw err;
+    });
+  }
+  await cmsSchemaPromise;
+}
+

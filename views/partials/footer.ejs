@@ -1,3 +1,17 @@
+<%
+    const _fcfg = (typeof siteSettings !== 'undefined' && siteSettings) ? siteSettings : {};
+    const _fTitle = _fcfg.footer_title || 'كلية البابا شنودة الثالث';
+    const _fLogo = _fcfg.footer_logo_url || '/images/logo.jpg';
+    const _fContactTitle = _fcfg.footer_contact_title || 'اتصل بنا';
+    const _fAddress = _fcfg.footer_address || 'مطرانية شبرا الخيمة وتوابعها بجوار المطافئ – محطة كلية الزراعة';
+    const _fWebUrl = _fcfg.footer_website_url || 'http://www.alanbamarcos.com';
+    const _fWebLabel = _fcfg.footer_website_label || 'http://www.alanbamarcos.com';
+    const _fCopyright = _fcfg.footer_copyright || 'جميع الحقوق محفوظة © 2026';
+    const _fb = _fcfg.social_facebook_url || '#';
+    const _tw = _fcfg.social_twitter_url || '#';
+    const _yt = _fcfg.social_youtube_url || '#';
+    const _ig = _fcfg.social_instagram_url || '#';
+%>
 <footer class="footer">
     <div class="container">
         <div class="row">
@@ -5,22 +19,22 @@
                 <div class="footer-right">
                     <div class="flex-shrink-0">
                         <a href="/">
-                            <img src="/images/logo.jpg" width="124" height="124" alt="logo">
+                            <img src="<%= _fLogo %>" width="124" height="124" alt="logo">
                         </a>
                     </div>
                     <div class="flex-grow-1">
-                        <h6>كلية البابا شنودة الثالث</h6>
+                        <h6><%= _fTitle %></h6>
                         <div class="socials">
-                            <a href="#" target="_blank" class="social-item facebook">
+                            <a href="<%= _fb %>" target="_blank" rel="noopener noreferrer" class="social-item facebook">
                                 <i class="bi bi-facebook"></i>
                             </a>
-                            <a href="#" target="_blank" class="social-item twitter">
+                            <a href="<%= _tw %>" target="_blank" rel="noopener noreferrer" class="social-item twitter">
                                 <i class="bi bi-twitter-x"></i>
                             </a>
-                            <a href="#" target="_blank" class="social-item youtube">
+                            <a href="<%= _yt %>" target="_blank" rel="noopener noreferrer" class="social-item youtube">
                                 <i class="bi bi-youtube"></i>
                             </a>
-                            <a href="#" target="_blank" class="social-item instagram">
+                            <a href="<%= _ig %>" target="_blank" rel="noopener noreferrer" class="social-item instagram">
                                 <i class="bi bi-instagram"></i>
                             </a>
                         </div>
@@ -30,15 +44,17 @@
 
             <div class="col-lg-5 offset-lg-3">
                 <div class="footer-left">
-                    <h6>اتصل بنا</h6>
-                    <p>مطرانية شبرا الخيمة وتوابعها بجوار المطافئ – محطة كلية الزراعة</p>
-                    <a href="http://www.alanbamarcos.com" target="_blank">http://www.alanbamarcos.com</a>
+                    <h6><%= _fContactTitle %></h6>
+                    <p><%= _fAddress %></p>
+                    <% if (_fWebUrl && _fWebUrl !== '#') { %>
+                        <a href="<%= _fWebUrl %>" target="_blank" rel="noopener noreferrer"><%= _fWebLabel %></a>
+                    <% } %>
                 </div>
             </div>
 
             <div class="col-lg-12">
                 <div class="copyright">
-                    <p> جميع الحقوق محفوظة © 2026</p>
+                    <p><%= _fCopyright %></p>
                 </div>
             </div>
         </div>

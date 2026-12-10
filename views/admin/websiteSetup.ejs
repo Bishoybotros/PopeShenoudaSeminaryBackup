@@ -1,0 +1,1542 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --cms-walnut: #4B3621;
+        --cms-espresso: #5C4033;
+        --cms-mocha: #6F4E37;
+        --cms-gold: #C69C6D;
+        --cms-sand: #D7B899;
+        --cms-parchment: #F7F1EA;
+        --cms-card: #FFFDF9;
+        --cms-border: #E6D8C9;
+        --cms-muted: #8B7355;
+        --sidebar-w: 240px;
+    }
+
+    .adm-shell {
+        position: relative;
+        min-height: 100vh;
+        background: var(--cms-parchment);
+    }
+
+    .adm-sidebar {
+        width: var(--sidebar-w);
+        min-height: 100vh;
+        background: linear-gradient(180deg, #4B3621 0%, #5C4033 40%, #6F4E37 100%);
+        display: flex;
+        flex-direction: column;
+        position: absolute;
+        top: 0;
+        right: 0;
+        z-index: 1040;
+        transition: transform .28s ease;
+        box-shadow: 0 0 25px rgba(75,54,33,.18);
+    }
+
+    .adm-brand {
+        padding: 1.5rem 1.25rem 1.25rem;
+        border-bottom: 1px solid rgba(255,255,255,.08);
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+    }
+
+    .adm-brand-icon {
+        width: 38px; height: 38px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #C69C6D, #D7B899);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 1.1rem; color: #fff; flex-shrink: 0;
+    }
+
+    .adm-brand-name { font-size: .82rem; font-weight: 700; color: #FFF8F0; line-height: 1.3; }
+    .adm-brand-sub { font-size: .7rem; color: #D7B899; margin-top: .1rem; }
+
+    .adm-section-lbl {
+        font-size: .62rem; font-weight: 700;
+        letter-spacing: .12em; text-transform: uppercase;
+        color: rgba(215,184,153,.55);
+        padding: 1.25rem 1.25rem .4rem;
+    }
+
+    .adm-nav { list-style: none; padding: 0; margin: 0; }
+    .adm-nav-item { margin: 2px 8px; }
+    .adm-nav-link {
+        display: flex; align-items: center; gap: .65rem;
+        padding: .62rem .85rem; border-radius: 10px;
+        color: rgba(255,248,240,.78); text-decoration: none;
+        font-size: .875rem; font-weight: 500; transition: all .15s ease;
+    }
+    .adm-nav-link:hover { background: rgba(198,156,109,.15); color: #FFF8F0; }
+    .adm-nav-link.active {
+        background: rgba(198,156,109,.18);
+        color: #FFF8F0; font-weight: 600;
+        border-right: 3px solid var(--cms-gold);
+    }
+    .nav-icon { width: 20px; text-align: center; font-size: 1rem; color: rgba(255,248,240,.45); flex-shrink: 0; }
+    .adm-nav-link.active .nav-icon, .adm-nav-link:hover .nav-icon { color: var(--cms-gold); }
+
+    .adm-sidebar-footer { margin-top: auto; padding: 1rem 1.25rem; border-top: 1px solid rgba(255,255,255,.08); }
+    .adm-logout {
+        display: flex; align-items: center; gap: .65rem;
+        padding: .55rem .85rem; border-radius: 9px;
+        color: rgba(255,248,240,.55); font-size: .83rem; transition: all .15s;
+    }
+    .adm-logout:hover { background: rgba(165,42,42,.18); color: #ffb4a2; }
+
+    .adm-main {
+        margin-right: var(--sidebar-w);
+        min-height: 100vh;
+        background: var(--cms-parchment);
+        padding: 1.75rem 2rem 3rem;
+    }
+
+    @media (max-width: 991px) {
+        .adm-sidebar {
+            position: fixed; top: 0; right: 0; bottom: 0; height: 100vh;
+            overflow-y: auto; transform: translateX(100%);
+        }
+        .adm-sidebar.open { transform: translateX(0); }
+        .adm-main { margin-right: 0; padding: 1.25rem 1rem 2.5rem; }
+        .adm-toggle { display: inline-flex !important; }
+        .adm-backdrop.show { display: block; }
+    }
+
+    .adm-toggle {
+        display: none; align-items: center; justify-content: center; gap: .45rem;
+        height: 42px; padding: 0 .9rem; border-radius: 10px;
+        background: #FFFDF9; border: 1.5px solid #D7B899; color: #5C4033;
+        font-size: .88rem; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    }
+    .adm-toggle:hover { background: #6F4E37; border-color: #6F4E37; color: #FFFDF9; }
+    .adm-backdrop { display: none; position: fixed; inset: 0; background: rgba(30,20,12,.45); z-index: 1035; }
+    .adm-sidebar-close {
+        margin-right: auto; width: 30px; height: 30px; border-radius: 8px;
+        border: 1px solid rgba(255,248,240,.2); background: rgba(255,248,240,.08);
+        color: #FFF8F0; display: inline-flex; align-items: center; justify-content: center;
+    }
+
+    .cms-topbar {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 1rem; margin-bottom: 1.25rem;
+    }
+    .cms-publish-bar {
+        background: var(--cms-card);
+        border: 1px solid var(--cms-border);
+        border-radius: 14px;
+        padding: 1rem 1.25rem;
+        box-shadow: 0 4px 16px rgba(92,64,51,.06);
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
+        margin-bottom: 1.35rem;
+    }
+    .cms-status-badge {
+        display: inline-flex; align-items: center; gap: .45rem;
+        padding: .38rem .85rem; border-radius: 8px; font-size: .85rem; font-weight: 700;
+    }
+    .cms-status-dirty { background: #FFF4DF; color: #8A5300; border: 1px solid #F0CFA0; }
+    .cms-status-synced { background: #E9F5EE; color: #1E6B43; border: 1px solid #BCE2CD; }
+
+    .cms-tabs {
+        display: flex; flex-wrap: wrap; gap: .5rem;
+        margin-bottom: 1.35rem;
+        border-bottom: 2px solid var(--cms-border);
+        padding-bottom: .75rem;
+    }
+    .cms-tab-link {
+        display: inline-flex; align-items: center; gap: .45rem;
+        padding: .6rem 1.05rem; border-radius: 10px;
+        background: var(--cms-card); border: 1px solid var(--cms-border);
+        color: var(--cms-espresso); font-weight: 600; font-size: .9rem;
+        text-decoration: none; transition: all .15s ease;
+    }
+    .cms-tab-link:hover { background: #EFE4D6; color: var(--cms-walnut); }
+    .cms-tab-link.active {
+        background: var(--cms-walnut); color: #FFFDF9; border-color: var(--cms-walnut);
+        box-shadow: 0 3px 10px rgba(75,54,33,.2);
+    }
+
+    .cms-card {
+        background: var(--cms-card);
+        border: 1px solid var(--cms-border);
+        border-radius: 14px;
+        padding: 1.25rem;
+        box-shadow: 0 3px 12px rgba(92,64,51,.05);
+    }
+
+    .cms-item-row {
+        background: #FFFDF9;
+        border: 1px solid #E6D8C9;
+        border-radius: 12px;
+        padding: 1rem 1.15rem;
+        margin-bottom: .85rem;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem;
+        transition: box-shadow .15s ease, border-color .15s ease;
+    }
+    .cms-item-row.dragging { opacity: .55; border-style: dashed; border-color: var(--cms-gold); }
+    .cms-item-row.drag-over { border-color: var(--cms-walnut); box-shadow: 0 0 0 2px rgba(198,156,109,.35); }
+    .cms-item-row.disabled-item { opacity: .72; background: #FAF5EE; }
+
+    .cms-drag-handle {
+        cursor: grab; color: var(--cms-muted); font-size: 1.2rem; padding: .25rem .4rem;
+        border-radius: 6px; user-select: none;
+    }
+    .cms-drag-handle:hover { background: #EFE4D6; color: var(--cms-walnut); }
+
+    .cms-thumb-box {
+        width: 72px; height: 54px; border-radius: 8px; overflow: hidden;
+        border: 1px solid var(--cms-border); background: #F2E8DC; flex-shrink: 0;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .cms-thumb-box img { width: 100%; height: 100%; object-fit: cover; }
+
+    .cms-teacher-thumb {
+        width: 60px; height: 60px; border-radius: 10px; overflow: hidden;
+        border: 1px solid var(--cms-border); background: #F2E8DC; flex-shrink: 0;
+    }
+    .cms-teacher-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+
+    .btn-cms-primary {
+        background: var(--cms-mocha); border: 1px solid var(--cms-mocha); color: #FFFDF9;
+        font-weight: 600; border-radius: 9px;
+    }
+    .btn-cms-primary:hover { background: var(--cms-walnut); border-color: var(--cms-walnut); color: #FFFDF9; }
+
+    .btn-cms-gold {
+        background: var(--cms-gold); border: 1px solid #B58754; color: #2B1C0E;
+        font-weight: 700; border-radius: 9px;
+    }
+    .btn-cms-gold:hover { background: #B88A58; color: #1E1308; }
+
+    .cms-media-card {
+        background: #FFFDF9; border: 1px solid var(--cms-border); border-radius: 12px;
+        overflow: hidden; height: 100%; display: flex; flex-direction: column;
+    }
+    .cms-media-preview {
+        height: 150px; background: #EFE6DA; overflow: hidden; position: relative;
+    }
+    .cms-media-preview img { width: 100%; height: 100%; object-fit: cover; }
+    .cms-picker-card {
+        cursor: pointer; border: 2px solid var(--cms-border); border-radius: 10px; overflow: hidden;
+        background: #FFFDF9; transition: all .15s ease;
+    }
+    .cms-picker-card:hover { border-color: var(--cms-walnut); transform: translateY(-2px); }
+</style>
+
+<div class="adm-shell">
+    <div class="adm-backdrop" id="admSidebarBackdrop"></div>
+
+    <aside class="adm-sidebar" id="admSidebar">
+        <div class="adm-brand">
+            <% if (sessionUser && sessionUser.profilePicture) { %>
+                <img src="/Account/Avatar/<%= sessionUser.id %>?v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
+                     alt="<%= sessionUser.fullName %>"
+                     class="adm-brand-icon"
+                     style="object-fit:cover; background:none; border:2px solid #C69C6D;" />
+            <% } else { %>
+                <div class="adm-brand-icon"><i class="bi bi-mortarboard-fill"></i></div>
+            <% } %>
+            <div style="min-width:0; flex:1;">
+                <div class="adm-brand-name"><%= sessionUser ? sessionUser.fullName : 'كلية البابا شنودة' %></div>
+                <div class="adm-brand-sub">لوحة الإدارة</div>
+            </div>
+            <button type="button" class="adm-sidebar-close d-lg-none" id="admSidebarCloseBtn" aria-label="إغلاق القائمة">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+
+        <div class="adm-section-lbl">القائمة الرئيسية</div>
+        <ul class="adm-nav">
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Admin/Dashboard">
+                    <i class="bi bi-speedometer2 nav-icon"></i>
+                    لوحة التحكم
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Students">
+                    <i class="bi bi-people-fill nav-icon"></i>
+                    إدارة الطلاب
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Subjects">
+                    <i class="bi bi-journal-bookmark-fill nav-icon"></i>
+                    إدارة المواد
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Admin/AllStudentsGrades">
+                    <i class="bi bi-bar-chart-fill nav-icon"></i>
+                    إدارة الدرجات
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Books">
+                    <i class="bi bi-book-fill nav-icon"></i>
+                    إدارة الكتب
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Admin/Admissions">
+                    <i class="bi bi-file-earmark-person-fill nav-icon"></i>
+                    طلبات الالتحاق
+                    <% if (stats && stats.pendingAdmissionsCount > 0) { %>
+                        <span class="ms-auto" style="font-size:.74rem; color:#F3D2A2; font-weight:700;">(<%= stats.pendingAdmissionsCount %>)</span>
+                    <% } %>
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link active" href="/Admin/WebsiteSetup">
+                    <i class="bi bi-layout-text-window-reverse nav-icon"></i>
+                    إعدادات الموقع والمحتوى
+                </a>
+            </li>
+        </ul>
+
+        <div class="adm-section-lbl">أدوات وحسابي</div>
+        <ul class="adm-nav">
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Import">
+                    <i class="bi bi-file-earmark-excel-fill nav-icon"></i>
+                    استيراد Excel
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Profile">
+                    <i class="bi bi-person-circle nav-icon"></i>
+                    الملف الشخصي
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Account/ChangePassword">
+                    <i class="bi bi-shield-lock-fill nav-icon"></i>
+                    تغيير كلمة المرور
+                </a>
+            </li>
+        </ul>
+
+        <div class="adm-sidebar-footer">
+            <form action="/Account/Logout" method="post" class="m-0">
+                <button type="submit" class="adm-logout w-100 border-0 bg-transparent text-end">
+                    <i class="bi bi-box-arrow-right"></i>
+                    تسجيل الخروج
+                </button>
+            </form>
+        </div>
+    </aside>
+
+    <div class="adm-main">
+        <div class="cms-topbar">
+            <div class="d-flex align-items-center gap-3">
+                <button type="button" class="adm-toggle" id="admSidebarToggleBtn" aria-label="فتح قائمة الإدارة">
+                    <i class="bi bi-list"></i>
+                    <span>القائمة</span>
+                </button>
+                <div>
+                    <h2 class="mb-1 fw-bold" style="color:#4B3621;">إعدادات الموقع وإدارة المحتوى (CMS)</h2>
+                    <p class="mb-0" style="color:#8B7355; font-size:.9rem;">
+                        إدارة نصوص وصور وترتيب الصفحة الرئيسية وهيئة التدريس ومكتبة الوسائط مع المعاينة قبل النشر
+                    </p>
+                </div>
+            </div>
+            <a href="/Admin/Dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+                <i class="bi bi-arrow-right"></i>
+                العودة للوحة الإدارة
+            </a>
+        </div>
+
+        <% if (tempData && tempData.alertMessage) { %>
+            <div class="alert alert-<%= tempData.alertType || 'info' %> alert-dismissible fade show" role="alert">
+                <%= tempData.alertMessage %>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+            </div>
+        <% } %>
+
+        <div id="cmsLiveAlert" class="alert d-none" role="alert"></div>
+
+        <!-- ===== DRAFT / PREVIEW / PUBLISH BAR ===== -->
+        <div class="cms-publish-bar">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <% if (publishState && publishState.hasUnpublishedChanges) { %>
+                    <span class="cms-status-badge cms-status-dirty" id="cmsDraftBadge">
+                        <i class="bi bi-pencil-square"></i>
+                        توجد تعديلات مسودة غير منشورة
+                    </span>
+                <% } else { %>
+                    <span class="cms-status-badge cms-status-synced" id="cmsDraftBadge">
+                        <i class="bi bi-check-circle-fill"></i>
+                        الموقع العام متطابق مع آخر نشر
+                    </span>
+                <% } %>
+                <% if (publishState && publishState.lastPublishedAt) { %>
+                    <span class="text-muted small">
+                        آخر نشر: <%= new Date(publishState.lastPublishedAt).toLocaleString('ar-EG') %>
+                        <% if (publishState.lastPublishedBy) { %>
+                            (<%= publishState.lastPublishedBy %>)
+                        <% } %>
+                    </span>
+                <% } %>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <a href="/?preview=1" class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-eye"></i>
+                    معاينة الرئيسية
+                </a>
+                <a href="/Home/Teachers?preview=1" class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-people"></i>
+                    معاينة المعلمين
+                </a>
+                <a href="/Home/About?preview=1" class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-info-circle"></i>
+                    معاينة عن الكلية
+                </a>
+
+                <% if (publishState && publishState.hasUnpublishedChanges) { %>
+                    <form action="/Admin/WebsiteSetup/Discard" method="post" class="m-0">
+                        <input type="hidden" name="returnTab" value="<%= activeTab %>" />
+                        <button type="submit" class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1"
+                                id="discardDraftBtn">
+                            <i class="bi bi-arrow-counterclockwise"></i>
+                            تجاهل المسودة
+                        </button>
+                    </form>
+                <% } %>
+
+                <form action="/Admin/WebsiteSetup/Publish" method="post" class="m-0">
+                    <input type="hidden" name="returnTab" value="<%= activeTab %>" />
+                    <button type="submit" class="btn btn-cms-gold btn-sm px-3 py-2 d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-cloud-upload-fill"></i>
+                        نشر التعديلات للموقع
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- ===== 5 MANAGEMENT TABS ===== -->
+        <div class="cms-tabs">
+            <a href="/Admin/WebsiteSetup?tab=home" class="cms-tab-link <%= activeTab === 'home' ? 'active' : '' %>">
+                <i class="bi bi-house-door-fill"></i>
+                إدارة الصفحة الرئيسية
+            </a>
+            <a href="/Admin/WebsiteSetup?tab=teachers" class="cms-tab-link <%= activeTab === 'teachers' ? 'active' : '' %>">
+                <i class="bi bi-person-badge-fill"></i>
+                إدارة صفحة المعلمين (<%= teachers.length %>)
+            </a>
+            <a href="/Admin/WebsiteSetup?tab=media" class="cms-tab-link <%= activeTab === 'media' ? 'active' : '' %>">
+                <i class="bi bi-images"></i>
+                إدارة الصور والوسائط
+            </a>
+            <a href="/Admin/WebsiteSetup?tab=texts" class="cms-tab-link <%= activeTab === 'texts' ? 'active' : '' %>">
+                <i class="bi bi-fonts"></i>
+                إدارة النصوص والمحتوى
+            </a>
+            <a href="/Admin/WebsiteSetup?tab=layout" class="cms-tab-link <%= activeTab === 'layout' ? 'active' : '' %>">
+                <i class="bi bi-arrows-move"></i>
+                إدارة ترتيب ومواقع العناصر
+            </a>
+        </div>
+
+        <!-- ==================== TAB 1: HOME PAGE MANAGEMENT ==================== -->
+        <% if (activeTab === 'home') { %>
+            <div class="cms-card mb-4">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-1" style="color:#4B3621;">أقسام الصفحة الرئيسية</h5>
+                        <p class="mb-0 text-muted small">
+                            يمكنك تعديل أي قسم أو تعطيله مؤقتاً دون حذف بياناته أو إضافة أقسام جديدة أو سحبها لتغيير الترتيب.
+                        </p>
+                    </div>
+                    <button type="button" class="btn btn-cms-primary btn-sm px-3 py-2 js-open-new-section" data-page-key="home">
+                        <i class="bi bi-plus-circle me-1"></i>
+                        إضافة قسم جديد للرئيسية
+                    </button>
+                </div>
+
+                <div id="homeSectionsList" class="cms-sortable-list" data-page-key="home">
+                    <% homeSections.forEach(function(sec, idx) { %>
+                        <div class="cms-item-row <%= sec.isEnabled ? '' : 'disabled-item' %>"
+                             draggable="true"
+                             data-uid="<%= sec.uid %>">
+                            <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width:250px;">
+                                <span class="cms-drag-handle" title="اسحب لتغيير الترتيب"><i class="bi bi-grip-vertical"></i></span>
+                                <% if (sec.imageUrl) { %>
+                                    <div class="cms-thumb-box">
+                                        <img src="<%= sec.imageUrl %>" alt="<%= sec.title %>">
+                                    </div>
+                                <% } else { %>
+                                    <div class="cms-thumb-box"><i class="bi bi-card-text fs-4" style="color:#8B7355;"></i></div>
+                                <% } %>
+                                <div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                        <span class="badge bg-secondary">#<%= idx + 1 %></span>
+                                        <strong style="color:#4B3621;"><%= sec.title || sec.sectionKey %></strong>
+                                        <span class="badge" style="background:#EFE4D6; color:#5C4033;"><%= formatSectionTypeLabel(sec.sectionType) %></span>
+                                        <% if (sec.isEnabled) { %>
+                                            <span class="badge bg-success">مفعّل</span>
+                                        <% } else { %>
+                                            <span class="badge bg-warning text-dark">مخفي مؤقتاً</span>
+                                        <% } %>
+                                    </div>
+                                    <div class="text-muted small">
+                                        <% if (sec.body) { %>
+                                            <%= sec.body.length > 110 ? sec.body.slice(0, 110) + '...' : sec.body %>
+                                        <% } else if (sec.items && sec.items.length > 0) { %>
+                                            <%= sec.items.length %> بنود نصية
+                                        <% } else if (sec.videoUrl) { %>
+                                            يحتوي على فيديو يوتيوب مدمج
+                                        <% } else { %>
+                                            قسم وسائط/صور
+                                        <% } %>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button" class="btn btn-outline-secondary btn-sm js-move-up" title="تحريك لأعلى"><i class="bi bi-arrow-up"></i></button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm js-move-down" title="تحريك لأسفل"><i class="bi bi-arrow-down"></i></button>
+                                <button type="button" class="btn btn-cms-primary btn-sm js-edit-section" data-uid="<%= sec.uid %>" data-page-key="home">
+                                    <i class="bi bi-pencil-square"></i>
+                                    تعديل
+                                </button>
+                                <form action="/Admin/WebsiteSetup/Sections/<%= encodeURIComponent(sec.uid) %>/Toggle" method="post" class="m-0">
+                                    <input type="hidden" name="returnTab" value="home" />
+                                    <button type="submit" class="btn btn-sm <%= sec.isEnabled ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                        <i class="bi <%= sec.isEnabled ? 'bi-eye-slash' : 'bi-eye' %>"></i>
+                                        <%= sec.isEnabled ? 'تعطيل' : 'تفعيل' %>
+                                    </button>
+                                </form>
+                                <form action="/Admin/WebsiteSetup/Sections/<%= encodeURIComponent(sec.uid) %>/Delete" method="post" class="m-0 js-confirm-delete-form"
+                                      data-confirm-msg="هل أنت متأكد من حذف هذا القسم نهائياً من المسودة؟">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            </div>
+
+            <!-- About Page Sections Sub-Panel -->
+            <div class="cms-card">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-1" style="color:#4B3621;">أقسام صفحة "عن الكلية"</h5>
+                        <p class="mb-0 text-muted small">تعديل نصوص وبانرات صفحة عن الكلية.</p>
+                    </div>
+                    <button type="button" class="btn btn-outline-dark btn-sm js-open-new-section" data-page-key="about">
+                        <i class="bi bi-plus-circle me-1"></i>
+                        إضافة قسم لصفحة عن الكلية
+                    </button>
+                </div>
+                <div id="aboutSectionsList" class="cms-sortable-list" data-page-key="about">
+                    <% aboutSections.forEach(function(sec, idx) { %>
+                        <div class="cms-item-row <%= sec.isEnabled ? '' : 'disabled-item' %>"
+                             draggable="true"
+                             data-uid="<%= sec.uid %>">
+                            <div class="d-flex align-items-center gap-3 flex-grow-1">
+                                <span class="cms-drag-handle"><i class="bi bi-grip-vertical"></i></span>
+                                <% if (sec.imageUrl) { %>
+                                    <div class="cms-thumb-box"><img src="<%= sec.imageUrl %>" alt="<%= sec.title %>"></div>
+                                <% } %>
+                                <div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="badge bg-secondary">#<%= idx + 1 %></span>
+                                        <strong style="color:#4B3621;"><%= sec.title || sec.sectionKey %></strong>
+                                        <% if (sec.isEnabled) { %>
+                                            <span class="badge bg-success">مفعّل</span>
+                                        <% } else { %>
+                                            <span class="badge bg-warning text-dark">مخفي</span>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button" class="btn btn-cms-primary btn-sm js-edit-section" data-uid="<%= sec.uid %>" data-page-key="about">
+                                    <i class="bi bi-pencil-square"></i>
+                                    تعديل
+                                </button>
+                                <form action="/Admin/WebsiteSetup/Sections/<%= encodeURIComponent(sec.uid) %>/Toggle" method="post" class="m-0">
+                                    <input type="hidden" name="returnTab" value="home" />
+                                    <button type="submit" class="btn btn-sm <%= sec.isEnabled ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                        <%= sec.isEnabled ? 'تعطيل' : 'تفعيل' %>
+                                    </button>
+                                </form>
+                                <form action="/Admin/WebsiteSetup/Sections/<%= encodeURIComponent(sec.uid) %>/Delete" method="post" class="m-0 js-confirm-delete-form"
+                                      data-confirm-msg="هل أنت متأكد من حذف هذا القسم من صفحة عن الكلية؟">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            </div>
+        <% } %>
+
+        <!-- ==================== TAB 2: TEACHERS MANAGEMENT ==================== -->
+        <% if (activeTab === 'teachers') { %>
+            <%
+                const teacherTextMap = {};
+                (settingEntries || []).forEach(function (st) {
+                    teacherTextMap[st.key] = st.draftValue;
+                });
+            %>
+            <div class="cms-card mb-4">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-1" style="color:#4B3621;">
+                            <i class="bi bi-fonts me-1" style="color:#C69C6D;"></i>
+                            التحكم في النصوص المكتوبة لصفحة المعلمين
+                        </h5>
+                        <p class="mb-0 text-muted small">
+                            تعديل عنوان الصفحة والنص التعريفي الظاهر أعلى صفحة أعضاء هيئة التدريس.
+                        </p>
+                    </div>
+                </div>
+                <form action="/Admin/WebsiteSetup/Settings/Save" method="post" class="row g-3">
+                    <input type="hidden" name="returnTab" value="teachers" />
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold" for="teachersTabTitleInput">عنوان صفحة أعضاء هيئة التدريس</label>
+                        <input type="text"
+                               id="teachersTabTitleInput"
+                               name="teachers_page_title"
+                               class="form-control"
+                               value="<%= teacherTextMap.teachers_page_title || 'أعضاء هيئة التدريس' %>" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold" for="teachersTabSubtitleInput">النص التمهيدي المكتوب أسفل العنوان</label>
+                        <input type="text"
+                               id="teachersTabSubtitleInput"
+                               name="teachers_page_subtitle"
+                               class="form-control"
+                               placeholder="مثال: نخبة من الآباء والأساتذة المتخصصين في العلوم اللاهوتية والكنسية"
+                               value="<%= teacherTextMap.teachers_page_subtitle || '' %>" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-semibold" for="teachersTabDescInput">الوصف التعريفي لصفحة المعلمين (SEO Description)</label>
+                        <textarea id="teachersTabDescInput"
+                                  name="teachers_meta_description"
+                                  rows="2"
+                                  class="form-control"><%= teacherTextMap.teachers_meta_description || '' %></textarea>
+                    </div>
+                    <div class="col-12 d-flex justify-content-end">
+                        <button type="submit" class="btn btn-cms-primary btn-sm px-4 py-2">
+                            <i class="bi bi-save-fill me-1"></i>
+                            حفظ نصوص صفحة المعلمين في المسودة
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="cms-card">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-1" style="color:#4B3621;">إدارة أعضاء هيئة التدريس (<%= teachers.length %>)</h5>
+                        <p class="mb-0 text-muted small">
+                            يمكنك إضافة معلم جديد أو تعديل بياناته وصورته أو إخفائه مؤقتاً أو تغيير ترتيبه بالسحب والإفلات.
+                        </p>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <input type="search" id="teacherSearchInput" class="form-control form-control-sm"
+                               style="width:220px;" placeholder="بحث باسم المعلم أو المادة..." />
+                        <button type="button" class="btn btn-cms-primary btn-sm px-3 py-2" id="openNewTeacherBtn">
+                            <i class="bi bi-person-plus-fill me-1"></i>
+                            إضافة معلم جديد
+                        </button>
+                    </div>
+                </div>
+
+                <div id="teachersSortableList">
+                    <% teachers.forEach(function(t, idx) { %>
+                        <div class="cms-item-row <%= t.isVisible ? '' : 'disabled-item' %>"
+                             draggable="true"
+                             data-uid="<%= t.uid %>"
+                             data-search="<%= (t.name + ' ' + t.academicTitle + ' ' + t.bio).toLowerCase() %>">
+                            <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width:250px;">
+                                <span class="cms-drag-handle" title="اسحب لتغيير الترتيب"><i class="bi bi-grip-vertical"></i></span>
+                                <div class="cms-teacher-thumb">
+                                    <img src="<%= t.thumbUrl || t.imageUrl || '/images/teachers/crossiconesec.png' %>" alt="<%= t.name %>">
+                                </div>
+                                <div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                        <span class="badge bg-secondary">#<%= idx + 1 %></span>
+                                        <strong style="color:#4B3621;"><%= t.name %></strong>
+                                        <% if (t.academicTitle) { %>
+                                            <span class="badge" style="background:#EFE4D6; color:#5C4033;"><%= t.academicTitle %></span>
+                                        <% } %>
+                                        <% if (t.isVisible) { %>
+                                            <span class="badge bg-success">ظاهر</span>
+                                        <% } else { %>
+                                            <span class="badge bg-warning text-dark">مخفي</span>
+                                        <% } %>
+                                    </div>
+                                    <div class="text-muted small"><%= t.bio.replace(/\n/g, ' • ') %></div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button" class="btn btn-outline-secondary btn-sm js-teacher-up" title="تحريك لأعلى"><i class="bi bi-arrow-up"></i></button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm js-teacher-down" title="تحريك لأسفل"><i class="bi bi-arrow-down"></i></button>
+                                <button type="button" class="btn btn-cms-primary btn-sm js-edit-teacher" data-uid="<%= t.uid %>">
+                                    <i class="bi bi-pencil-square"></i>
+                                    تعديل
+                                </button>
+                                <form action="/Admin/WebsiteSetup/Teachers/<%= encodeURIComponent(t.uid) %>/Toggle" method="post" class="m-0">
+                                    <button type="submit" class="btn btn-sm <%= t.isVisible ? 'btn-outline-warning' : 'btn-outline-success' %>">
+                                        <i class="bi <%= t.isVisible ? 'bi-eye-slash' : 'bi-eye' %>"></i>
+                                        <%= t.isVisible ? 'إخفاء' : 'إظهار' %>
+                                    </button>
+                                </form>
+                                <form action="/Admin/WebsiteSetup/Teachers/<%= encodeURIComponent(t.uid) %>/Delete" method="post" class="m-0 js-confirm-delete-form"
+                                      data-confirm-msg="هل أنت متأكد من حذف هذا المعلم من المسودة؟">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            </div>
+        <% } %>
+
+        <!-- ==================== TAB 3: MEDIA LIBRARY ==================== -->
+        <% if (activeTab === 'media') { %>
+            <div class="cms-card mb-4">
+                <h5 class="fw-bold mb-3" style="color:#4B3621;">رفع صورة جديدة للمكتبة</h5>
+                <form action="/Admin/WebsiteSetup/Media/Upload" method="post" enctype="multipart/form-data" id="mediaUploadForm" class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">عنوان / وصف الصورة</label>
+                        <input type="text" name="title" class="form-control" placeholder="مثال: صورة حفل التخرج" required />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">القسم / التصنيف</label>
+                        <select name="category" class="form-select">
+                            <option value="home">الصفحة الرئيسية</option>
+                            <option value="teachers">هيئة التدريس</option>
+                            <option value="about">عن الكلية</option>
+                            <option value="general">عام وشعارات</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">ملف الصورة (JPG / PNG / WEBP)</label>
+                        <input type="file" name="file" id="mediaUploadInput" class="form-control" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required />
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-cms-primary w-100 py-2">
+                            <i class="bi bi-cloud-arrow-up-fill me-1"></i>
+                            رفع وضغط
+                        </button>
+                    </div>
+                </form>
+                <div class="form-text mt-2">
+                    يتم تحسين حجم الصور تلقائياً وإنشاء نسخة مصغرة سريعة التحميل للعرض المتجاوب.
+                </div>
+            </div>
+
+            <div class="cms-card">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <h5 class="fw-bold mb-0" style="color:#4B3621;">مكتبة الصور والوسائط (<%= mediaItems.length %>)</h5>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="/Admin/WebsiteSetup?tab=media&cat=all" class="btn btn-sm <%= mediaFilter === 'all' ? 'btn-cms-primary' : 'btn-outline-secondary' %>">الكل</a>
+                        <a href="/Admin/WebsiteSetup?tab=media&cat=home" class="btn btn-sm <%= mediaFilter === 'home' ? 'btn-cms-primary' : 'btn-outline-secondary' %>">الرئيسية</a>
+                        <a href="/Admin/WebsiteSetup?tab=media&cat=teachers" class="btn btn-sm <%= mediaFilter === 'teachers' ? 'btn-cms-primary' : 'btn-outline-secondary' %>">المعلمون</a>
+                        <a href="/Admin/WebsiteSetup?tab=media&cat=about" class="btn btn-sm <%= mediaFilter === 'about' ? 'btn-cms-primary' : 'btn-outline-secondary' %>">عن الكلية</a>
+                        <a href="/Admin/WebsiteSetup?tab=media&cat=general" class="btn btn-sm <%= mediaFilter === 'general' ? 'btn-cms-primary' : 'btn-outline-secondary' %>">عام</a>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <% mediaItems.forEach(function(m) { %>
+                        <div class="col-6 col-md-4 col-lg-3">
+                            <div class="cms-media-card">
+                                <div class="cms-media-preview">
+                                    <img src="<%= m.thumbUrl || m.url %>" alt="<%= m.title %>" loading="lazy">
+                                </div>
+                                <div class="p-2 d-flex flex-column flex-grow-1">
+                                    <div class="fw-bold small mb-1" style="color:#4B3621;"><%= m.title %></div>
+                                    <div class="d-flex flex-wrap gap-1 mb-2">
+                                        <span class="badge bg-light text-dark border"><%= m.category %></span>
+                                        <% if (m.isSeedAsset) { %>
+                                            <span class="badge bg-secondary">أصل أساسي</span>
+                                        <% } else { %>
+                                            <span class="badge bg-info text-dark">مرفوع</span>
+                                        <% } %>
+                                    </div>
+                                    <div class="text-muted mb-2" style="font-size:.72rem; word-break:break-all;"><%= m.url %></div>
+                                    <div class="mt-auto d-flex flex-wrap gap-1">
+                                        <button type="button"
+                                                class="btn btn-outline-primary btn-sm flex-grow-1 js-open-replace-media"
+                                                data-media-id="<%= m.id %>"
+                                                data-media-title="<%= m.title %>">
+                                            <i class="bi bi-arrow-repeat"></i>
+                                            استبدال
+                                        </button>
+                                        <% if (!m.isSeedAsset) { %>
+                                            <form action="/Admin/WebsiteSetup/Media/<%= m.id %>/Delete" method="post" class="m-0 js-confirm-delete-form"
+                                                  data-confirm-msg="هل تريد حذف هذه الصورة من المكتبة؟ (لن تُحذف إذا كانت مستخدمة في أقسام الموقع)">
+                                                <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
+                                            </form>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            </div>
+        <% } %>
+
+        <!-- ==================== TAB 4: WEBSITE TEXT & CONTENT ==================== -->
+        <% if (activeTab === 'texts') { %>
+            <form action="/Admin/WebsiteSetup/Settings/Save" method="post">
+                <%
+                    const groupInfo = [
+                        { cat: 'header', title: 'الهيدر والشعار العلوي', icon: 'bi-window-desktop' },
+                        { cat: 'pages', title: 'عناوين الصفحات وأوصاف البحث (SEO)', icon: 'bi-file-earmark-richtext' },
+                        { cat: 'footer', title: 'التذييل وبيانات الاتصال', icon: 'bi-layout-text-sidebar-reverse' },
+                        { cat: 'social', title: 'روابط التواصل الاجتماعي', icon: 'bi-share-fill' }
+                    ];
+                %>
+                <% groupInfo.forEach(function(grp) { %>
+                    <% const items = settingEntries.filter(function(s){ return s.category === grp.cat; }); %>
+                    <div class="cms-card mb-4">
+                        <h5 class="fw-bold mb-3" style="color:#4B3621;">
+                            <i class="bi <%= grp.icon %> me-1" style="color:#C69C6D;"></i>
+                            <%= grp.title %>
+                        </h5>
+                        <div class="row g-3">
+                            <% items.forEach(function(st) { %>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold" for="setting-<%= st.key %>"><%= st.label %></label>
+                                    <% if (st.key.endsWith('_logo_url') || st.key.endsWith('_image_url')) { %>
+                                        <div class="input-group">
+                                            <input type="text" id="setting-<%= st.key %>" name="<%= st.key %>" class="form-control" value="<%= st.draftValue %>" />
+                                            <button type="button" class="btn btn-outline-secondary js-open-media-picker" data-target-input="setting-<%= st.key %>">
+                                                <i class="bi bi-images"></i>
+                                                اختيار
+                                            </button>
+                                        </div>
+                                    <% } else if (st.key.includes('description') || st.key.includes('address')) { %>
+                                        <textarea id="setting-<%= st.key %>" name="<%= st.key %>" rows="2" class="form-control"><%= st.draftValue %></textarea>
+                                    <% } else { %>
+                                        <input type="text" id="setting-<%= st.key %>" name="<%= st.key %>" class="form-control" value="<%= st.draftValue %>" />
+                                    <% } %>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+                <% }); %>
+
+                <div class="d-flex justify-content-end">
+                    <button type="submit" class="btn btn-cms-primary px-4 py-2">
+                        <i class="bi bi-save-fill me-1"></i>
+                        حفظ النصوص والإعدادات في المسودة
+                    </button>
+                </div>
+            </form>
+        <% } %>
+
+        <!-- ==================== TAB 5: PAGE LAYOUT & ORDERING ==================== -->
+        <% if (activeTab === 'layout') { %>
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="cms-card h-100">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <div>
+                                <h5 class="fw-bold mb-1" style="color:#4B3621;">ترتيب عناصر الصفحة الرئيسية</h5>
+                                <p class="text-muted small mb-0">اسحب الأقسام أو استخدم أسهم التحريك لإعادة ترتيب ظهورها.</p>
+                            </div>
+                        </div>
+                        <div id="layoutHomeList" class="cms-sortable-list" data-page-key="home">
+                            <% homeSections.forEach(function(sec, idx) { %>
+                                <div class="cms-item-row <%= sec.isEnabled ? '' : 'disabled-item' %>" draggable="true" data-uid="<%= sec.uid %>">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="cms-drag-handle"><i class="bi bi-grip-vertical"></i></span>
+                                        <span class="badge bg-secondary">#<%= idx + 1 %></span>
+                                        <strong style="color:#4B3621;"><%= sec.title || sec.sectionKey %></strong>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm js-move-up"><i class="bi bi-arrow-up"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm js-move-down"><i class="bi bi-arrow-down"></i></button>
+                                        <form action="/Admin/WebsiteSetup/Sections/<%= encodeURIComponent(sec.uid) %>/Toggle" method="post" class="m-0">
+                                            <input type="hidden" name="returnTab" value="layout" />
+                                            <button type="submit" class="btn btn-sm <%= sec.isEnabled ? 'btn-outline-success' : 'btn-outline-warning' %>">
+                                                <%= sec.isEnabled ? 'مفعّل' : 'مخفي' %>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-6">
+                    <div class="cms-card h-100">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <div>
+                                <h5 class="fw-bold mb-1" style="color:#4B3621;">ترتيب عناصر صفحة "عن الكلية"</h5>
+                                <p class="text-muted small mb-0">اسحب الأقسام لإعادة ترتيب محتوى صفحة عن الكلية.</p>
+                            </div>
+                        </div>
+                        <div id="layoutAboutList" class="cms-sortable-list" data-page-key="about">
+                            <% aboutSections.forEach(function(sec, idx) { %>
+                                <div class="cms-item-row <%= sec.isEnabled ? '' : 'disabled-item' %>" draggable="true" data-uid="<%= sec.uid %>">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="cms-drag-handle"><i class="bi bi-grip-vertical"></i></span>
+                                        <span class="badge bg-secondary">#<%= idx + 1 %></span>
+                                        <strong style="color:#4B3621;"><%= sec.title || sec.sectionKey %></strong>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm js-move-up"><i class="bi bi-arrow-up"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm js-move-down"><i class="bi bi-arrow-down"></i></button>
+                                        <form action="/Admin/WebsiteSetup/Sections/<%= encodeURIComponent(sec.uid) %>/Toggle" method="post" class="m-0">
+                                            <input type="hidden" name="returnTab" value="layout" />
+                                            <button type="submit" class="btn btn-sm <%= sec.isEnabled ? 'btn-outline-success' : 'btn-outline-warning' %>">
+                                                <%= sec.isEnabled ? 'مفعّل' : 'مخفي' %>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+
+                        <hr class="my-4" />
+                        <div class="d-flex align-items-center justify-content-between">
+                            <div>
+                                <h6 class="fw-bold mb-1" style="color:#4B3621;">ترتيب أعضاء هيئة التدريس</h6>
+                                <p class="text-muted small mb-0">إدارة الترتيب الكامل للـ <%= teachers.length %> أستاذاً ومعلماً.</p>
+                            </div>
+                            <a href="/Admin/WebsiteSetup?tab=teachers" class="btn btn-cms-primary btn-sm">
+                                فتح ترتيب المعلمين
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <% } %>
+    </div>
+</div>
+
+<!-- ==================== SECTION EDITOR MODAL ==================== -->
+<div class="modal fade" id="sectionEditorModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form action="/Admin/WebsiteSetup/Sections/Save" method="post" enctype="multipart/form-data" class="modal-content">
+            <div class="modal-header" style="background:#FBF7F2;">
+                <h5 class="modal-title fw-bold" id="sectionModalTitle" style="color:#4B3621;">تعديل القسم</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="uid" id="secUid" />
+                <input type="hidden" name="pageKey" id="secPageKey" value="home" />
+                <input type="hidden" name="sectionKey" id="secKey" />
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">نوع القسم</label>
+                        <select name="sectionType" id="secType" class="form-select">
+                            <option value="custom_card">قسم محتوى إضافي</option>
+                            <option value="hero">صورة الواجهة الرئيسية (Hero)</option>
+                            <option value="about_intro">نبذة تعريفية + فيديو</option>
+                            <option value="media_pair">بطاقتا صور مزدوجة</option>
+                            <option value="schedule_list">قائمة نقاط + صورة جانبية</option>
+                            <option value="alert_banner">تنبيه أو شريط معلومات</option>
+                            <option value="admission_cta">دعوة التقديم الإلكتروني</option>
+                            <option value="rich_banner">قسم نصي بصورة عريضة</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6 d-flex align-items-end">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" name="isEnabled" id="secEnabled" value="true" checked>
+                            <label class="form-check-label fw-semibold" for="secEnabled">تفعيل عرض القسم في الموقع</label>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">العنوان الرئيسي</label>
+                        <input type="text" name="title" id="secTitle" class="form-control" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">العنوان الفرعي (اختياري)</label>
+                        <input type="text" name="subtitle" id="secSubtitle" class="form-control" />
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label fw-semibold">النص / الوصف</label>
+                        <textarea name="body" id="secBody" rows="4" class="form-control"></textarea>
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label fw-semibold">قائمة البنود (بند في كل سطر لقسم المواعيد أو القوائم)</label>
+                        <textarea name="itemsText" id="secItems" rows="4" class="form-control"></textarea>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">الصورة الرئيسية</label>
+                        <div class="input-group mb-2">
+                            <input type="text" name="imageUrl" id="secImageUrl" class="form-control" placeholder="/images/..." />
+                            <button type="button" class="btn btn-outline-secondary js-open-media-picker" data-target-input="secImageUrl">
+                                <i class="bi bi-images"></i>
+                                المكتبة
+                            </button>
+                        </div>
+                        <input type="file" name="imageFile" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.webp" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">الصورة الثانوية (لبطاقتي الصور)</label>
+                        <div class="input-group mb-2">
+                            <input type="text" name="secondaryImageUrl" id="secSecondaryImageUrl" class="form-control" placeholder="/images/..." />
+                            <button type="button" class="btn btn-outline-secondary js-open-media-picker" data-target-input="secSecondaryImageUrl">
+                                <i class="bi bi-images"></i>
+                                المكتبة
+                            </button>
+                        </div>
+                        <input type="file" name="secondaryImageFile" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.webp" />
+                    </div>
+
+                    <div class="col-md-12">
+                        <label class="form-label fw-semibold">رابط فيديو يوتيوب (اختياري)</label>
+                        <input type="url" name="videoUrl" id="secVideoUrl" class="form-control" placeholder="https://www.youtube.com/watch?v=..." />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">نص الزر (CTA - اختياري)</label>
+                        <input type="text" name="ctaText" id="secCtaText" class="form-control" placeholder="مثال: تقديم طلب الالتحاق الآن" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">رابط الزر</label>
+                        <input type="text" name="ctaUrl" id="secCtaUrl" class="form-control" placeholder="/Admission" />
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">إلغاء</button>
+                <button type="submit" class="btn btn-cms-primary px-4">حفظ في المسودة</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ==================== TEACHER EDITOR MODAL ==================== -->
+<div class="modal fade" id="teacherEditorModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
+    <div class="modal-dialog modal-lg">
+        <form action="/Admin/WebsiteSetup/Teachers/Save" method="post" enctype="multipart/form-data" id="teacherEditorForm" class="modal-content">
+            <div class="modal-header" style="background:#FBF7F2;">
+                <h5 class="modal-title fw-bold" id="teacherModalTitle" style="color:#4B3621;">بيانات عضو هيئة التدريس</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="uid" id="teacherUid" />
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">الاسم الكامل <span class="text-danger">*</span></label>
+                        <input type="text" name="name" id="teacherName" class="form-control" required />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">اللقب أو الدرجة العلمية</label>
+                        <input type="text" name="academicTitle" id="teacherTitle" class="form-control" placeholder="مثال: مدرس مادة اللاهوت العقيدي" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-semibold">النبذة التعريفية والمواد الدراسية (سطر لكل معلومة)</label>
+                        <textarea name="bio" id="teacherBio" rows="4" class="form-control"></textarea>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label fw-semibold">رابط الصورة الحالية أو اختيار من المكتبة</label>
+                        <div class="input-group mb-2">
+                            <input type="text" name="imageUrl" id="teacherImageUrl" class="form-control" placeholder="/images/teachers/..." />
+                            <button type="button" class="btn btn-outline-secondary js-open-media-picker" data-target-input="teacherImageUrl">
+                                <i class="bi bi-images"></i>
+                                المكتبة
+                            </button>
+                        </div>
+                        <label class="form-label small text-muted">أو رفع صورة شخصية جديدة (JPG / PNG / WEBP):</label>
+                        <input type="file" name="imageFile" id="teacherFileInput" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.webp" />
+                    </div>
+                    <div class="col-md-4 text-center">
+                        <label class="form-label fw-semibold d-block">معاينة الصورة</label>
+                        <img id="teacherImagePreview" src="/images/teachers/crossiconesec.png" alt="معاينة"
+                             style="width:110px; height:110px; object-fit:cover; border-radius:12px; border:1px solid #E6D8C9;">
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="isVisible" id="teacherVisible" value="true" checked>
+                            <label class="form-check-label fw-semibold" for="teacherVisible">إظهار في صفحة أعضاء هيئة التدريس</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">إلغاء</button>
+                <button type="submit" class="btn btn-cms-primary px-4">حفظ في المسودة</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ==================== REPLACE MEDIA MODAL ==================== -->
+<div class="modal fade" id="replaceMediaModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
+    <div class="modal-dialog">
+        <form action="" method="post" enctype="multipart/form-data" id="replaceMediaForm" class="modal-content">
+            <div class="modal-header" style="background:#FBF7F2;">
+                <h5 class="modal-title fw-bold" style="color:#4B3621;">استبدال الصورة</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-3">سيتم تحديث الصورة في المسودة لكل الأقسام أو المعلمين المرتبطين بها.</p>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">عنوان الصورة</label>
+                    <input type="text" name="title" id="replaceMediaTitleInput" class="form-control" />
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-semibold">اختر الملف البديل (JPG / PNG / WEBP)</label>
+                    <input type="file" name="file" class="form-control" accept=".jpg,.jpeg,.png,.webp" required />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">إلغاء</button>
+                <button type="submit" class="btn btn-cms-primary">استبدال الآن</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ==================== MEDIA PICKER MODAL ==================== -->
+<div class="modal fade" id="mediaPickerModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header" style="background:#FBF7F2;">
+                <h5 class="modal-title fw-bold" style="color:#4B3621;">اختيار صورة من مكتبة الوسائط</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3" id="mediaPickerGrid">
+                    <% allMediaItems.forEach(function(m) { %>
+                        <div class="col-6 col-md-3">
+                            <div class="cms-picker-card js-pick-media-item" data-url="<%= m.url %>">
+                                <div style="height:110px; overflow:hidden; background:#EFE6DA;">
+                                    <img src="<%= m.thumbUrl || m.url %>" alt="<%= m.title %>" class="w-100 h-100" style="object-fit:cover;">
+                                </div>
+                                <div class="p-2 small fw-semibold text-truncate" style="color:#4B3621;"><%= m.title %></div>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ==================== CONFIRM DELETE MODAL ==================== -->
+<div class="modal fade" id="confirmDeleteModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
+    <div class="modal-dialog modal-sm modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold text-danger">تأكيد الحذف</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body small" id="confirmDeleteMsg">هل أنت متأكد من الحذف؟</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">إلغاء</button>
+                <button type="button" class="btn btn-danger btn-sm" id="confirmDeleteProceedBtn">تأكيد الحذف</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="cmsPayloadData"><%- JSON.stringify({ homeSections, aboutSections, teachers }).replace(/</g, '\\u003c') %></script>
+
+<script>
+(function () {
+    function initCmsWorkspace() {
+        // Sidebar toggle
+        var sidebar = document.getElementById('admSidebar');
+        var backdrop = document.getElementById('admSidebarBackdrop');
+        var toggleBtn = document.getElementById('admSidebarToggleBtn');
+        var closeBtn = document.getElementById('admSidebarCloseBtn');
+        function closeMenu() {
+            if (sidebar) sidebar.classList.remove('open');
+            if (backdrop) backdrop.classList.remove('show');
+        }
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', function () {
+                if (!sidebar) return;
+                var open = !sidebar.classList.contains('open');
+                sidebar.classList.toggle('open', open);
+                if (backdrop) backdrop.classList.toggle('show', open);
+            });
+        }
+        if (closeBtn) closeBtn.addEventListener('click', closeMenu);
+        if (backdrop) backdrop.addEventListener('click', closeMenu);
+
+        // Safe JSON payload parsing
+        var payloadEl = document.getElementById('cmsPayloadData');
+        var cmsData = {};
+        if (payloadEl && payloadEl.textContent) {
+            try {
+                cmsData = JSON.parse(payloadEl.textContent);
+            } catch (e) {
+                cmsData = {};
+            }
+        }
+        var allSections = [].concat(cmsData.homeSections || [], cmsData.aboutSections || []);
+        var allTeachers = cmsData.teachers || [];
+
+        // Lazy Bootstrap Modal getter (works reliably after layoutBottom loads bootstrap.bundle)
+        function getBsModal(id) {
+            var el = document.getElementById(id);
+            if (el && window.bootstrap && window.bootstrap.Modal) {
+                return window.bootstrap.Modal.getOrCreateInstance(el);
+            }
+            return null;
+        }
+
+        function setVal(id, value) {
+            var el = document.getElementById(id);
+            if (el) el.value = value;
+        }
+
+        function showLiveStatus(msg, isError) {
+            var box = document.getElementById('cmsLiveAlert');
+            if (!box) return;
+            box.className = 'alert ' + (isError ? 'alert-danger' : 'alert-success');
+            box.textContent = msg;
+            box.classList.remove('d-none');
+            var badge = document.getElementById('cmsDraftBadge');
+            if (badge && !isError) {
+                badge.className = 'cms-status-badge cms-status-dirty';
+                badge.textContent = 'توجد تعديلات مسودة غير منشورة';
+            }
+        }
+
+        // Confirm Delete Modal binding
+        var pendingDeleteForm = null;
+        document.querySelectorAll('.js-confirm-delete-form').forEach(function (frm) {
+            frm.addEventListener('submit', function (e) {
+                if (frm.dataset.confirmed === '1') return;
+                var modal = getBsModal('confirmDeleteModal');
+                if (!modal) return;
+                e.preventDefault();
+                pendingDeleteForm = frm;
+                var msgEl = document.getElementById('confirmDeleteMsg');
+                if (msgEl) msgEl.textContent = frm.dataset.confirmMsg || 'هل أنت متأكد من الحذف؟';
+                modal.show();
+            });
+        });
+        var proceedBtn = document.getElementById('confirmDeleteProceedBtn');
+        if (proceedBtn) {
+            proceedBtn.addEventListener('click', function () {
+                if (pendingDeleteForm) {
+                    pendingDeleteForm.dataset.confirmed = '1';
+                    pendingDeleteForm.submit();
+                }
+            });
+        }
+
+        // Section Modal Handlers
+        function openSectionModal(sec, pageKey) {
+            var titleEl = document.getElementById('sectionModalTitle');
+            if (titleEl) titleEl.textContent = sec ? 'تعديل القسم' : 'إضافة قسم جديد';
+            setVal('secUid', sec ? (sec.uid || '') : '');
+            setVal('secPageKey', sec ? (sec.pageKey || 'home') : (pageKey || 'home'));
+            setVal('secKey', sec ? (sec.sectionKey || '') : '');
+            setVal('secType', sec ? (sec.sectionType || 'custom_card') : 'custom_card');
+            setVal('secTitle', sec ? (sec.title || '') : '');
+            setVal('secSubtitle', sec ? (sec.subtitle || '') : '');
+            setVal('secBody', sec ? (sec.body || '') : '');
+            setVal('secItems', sec && Array.isArray(sec.items) ? sec.items.join('\n') : '');
+            setVal('secImageUrl', sec ? (sec.imageUrl || '') : '');
+            setVal('secSecondaryImageUrl', sec ? (sec.secondaryImageUrl || '') : '');
+            setVal('secVideoUrl', sec ? (sec.videoUrl || '') : '');
+            setVal('secCtaText', sec ? (sec.ctaText || '') : '');
+            setVal('secCtaUrl', sec ? (sec.ctaUrl || '') : '');
+            var enabledEl = document.getElementById('secEnabled');
+            if (enabledEl) enabledEl.checked = sec ? !!sec.isEnabled : true;
+            var modal = getBsModal('sectionEditorModal');
+            if (modal) modal.show();
+        }
+
+        // Teacher Modal Handlers
+        function openTeacherModal(t) {
+            var titleEl = document.getElementById('teacherModalTitle');
+            if (titleEl) titleEl.textContent = t ? 'تعديل بيانات المعلم' : 'إضافة معلم جديد';
+            setVal('teacherUid', t ? (t.uid || '') : '');
+            setVal('teacherName', t ? (t.name || '') : '');
+            setVal('teacherTitle', t ? (t.academicTitle || '') : '');
+            setVal('teacherBio', t ? (t.bio || '') : '');
+            var img = t && t.imageUrl ? t.imageUrl : '/images/teachers/crossiconesec.png';
+            setVal('teacherImageUrl', img);
+            var previewEl = document.getElementById('teacherImagePreview');
+            if (previewEl) previewEl.src = img;
+            var fileEl = document.getElementById('teacherFileInput');
+            if (fileEl) fileEl.value = '';
+            var visEl = document.getElementById('teacherVisible');
+            if (visEl) visEl.checked = t ? !!t.isVisible : true;
+            var modal = getBsModal('teacherEditorModal');
+            if (modal) modal.show();
+        }
+
+        // Event delegation for Edit / Add / Media Pick / Replace actions
+        var activePickerTargetId = null;
+        document.addEventListener('click', function (e) {
+            var newSecBtn = e.target.closest('.js-open-new-section');
+            if (newSecBtn) {
+                openSectionModal(null, newSecBtn.dataset.pageKey || 'home');
+                return;
+            }
+
+            var editSecBtn = e.target.closest('.js-edit-section');
+            if (editSecBtn) {
+                var secUid = editSecBtn.dataset.uid;
+                var foundSec = allSections.find(function (s) { return s.uid === secUid; });
+                if (foundSec) openSectionModal(foundSec, foundSec.pageKey);
+                return;
+            }
+
+            var newTeacherTrigger = e.target.closest('#openNewTeacherBtn');
+            if (newTeacherTrigger) {
+                openTeacherModal(null);
+                return;
+            }
+
+            var editTeacherBtn = e.target.closest('.js-edit-teacher');
+            if (editTeacherBtn) {
+                var tUid = editTeacherBtn.dataset.uid;
+                var foundTeacher = allTeachers.find(function (t) { return t.uid === tUid; });
+                if (foundTeacher) openTeacherModal(foundTeacher);
+                return;
+            }
+
+            var replaceBtn = e.target.closest('.js-open-replace-media');
+            if (replaceBtn) {
+                var id = replaceBtn.dataset.mediaId;
+                var rForm = document.getElementById('replaceMediaForm');
+                if (rForm) rForm.action = '/Admin/WebsiteSetup/Media/' + encodeURIComponent(id) + '/Replace';
+                setVal('replaceMediaTitleInput', replaceBtn.dataset.mediaTitle || '');
+                var rModal = getBsModal('replaceMediaModal');
+                if (rModal) rModal.show();
+                return;
+            }
+
+            var pickerBtn = e.target.closest('.js-open-media-picker');
+            if (pickerBtn) {
+                activePickerTargetId = pickerBtn.dataset.targetInput;
+                var pModal = getBsModal('mediaPickerModal');
+                if (pModal) pModal.show();
+                return;
+            }
+
+            var pickCard = e.target.closest('.js-pick-media-item');
+            if (pickCard) {
+                if (activePickerTargetId) {
+                    var target = document.getElementById(activePickerTargetId);
+                    if (target) {
+                        target.value = pickCard.dataset.url || '';
+                        target.dispatchEvent(new Event('input'));
+                    }
+                }
+                var pModalHide = getBsModal('mediaPickerModal');
+                if (pModalHide) pModalHide.hide();
+            }
+        });
+
+        var teacherUrlInput = document.getElementById('teacherImageUrl');
+        if (teacherUrlInput) {
+            teacherUrlInput.addEventListener('input', function () {
+                if (teacherUrlInput.value.trim()) {
+                    var prev = document.getElementById('teacherImagePreview');
+                    if (prev) prev.src = teacherUrlInput.value.trim();
+                }
+            });
+        }
+
+        var teacherFileInput = document.getElementById('teacherFileInput');
+        if (teacherFileInput) {
+            teacherFileInput.addEventListener('change', function () {
+                var f = teacherFileInput.files && teacherFileInput.files[0];
+                if (f && f.type && f.type.startsWith('image/')) {
+                    var prev = document.getElementById('teacherImagePreview');
+                    if (prev) prev.src = URL.createObjectURL(f);
+                }
+            });
+        }
+
+        // Teacher live search filter
+        var teacherSearch = document.getElementById('teacherSearchInput');
+        if (teacherSearch) {
+            teacherSearch.addEventListener('input', function () {
+                var q = teacherSearch.value.trim().toLowerCase();
+                document.querySelectorAll('#teachersSortableList .cms-item-row').forEach(function (row) {
+                    var hay = row.dataset.search || '';
+                    row.style.display = (!q || hay.indexOf(q) !== -1) ? '' : 'none';
+                });
+            });
+        }
+
+        // Drag-and-Drop + Up/Down Ordering (Sections & Teachers)
+        function initSortableContainer(container, endpoint, extraPayloadFn) {
+            if (!container) return;
+            var dragged = null;
+
+            function persistOrder() {
+                var orderedUids = Array.from(container.querySelectorAll(':scope > .cms-item-row'))
+                    .map(function (el) { return el.dataset.uid; })
+                    .filter(Boolean);
+                var body = Object.assign({ orderedUids: orderedUids }, extraPayloadFn ? extraPayloadFn() : {});
+                fetch(endpoint + '?format=json', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify(body)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (data && data.ok) {
+                        showLiveStatus('تم تحديث الترتيب وحفظه في المسودة.', false);
+                    } else {
+                        showLiveStatus('تعذر حفظ الترتيب الجديد.', true);
+                    }
+                })
+                .catch(function () {
+                    showLiveStatus('حدث خطأ أثناء حفظ الترتيب.', true);
+                });
+            }
+
+            container.addEventListener('dragstart', function (e) {
+                var row = e.target.closest('.cms-item-row');
+                if (!row || row.parentElement !== container) return;
+                dragged = row;
+                row.classList.add('dragging');
+                e.dataTransfer.effectAllowed = 'move';
+            });
+            container.addEventListener('dragend', function () {
+                if (dragged) dragged.classList.remove('dragging');
+                container.querySelectorAll('.drag-over').forEach(function (el) { el.classList.remove('drag-over'); });
+                dragged = null;
+            });
+            container.addEventListener('dragover', function (e) {
+                e.preventDefault();
+                var target = e.target.closest('.cms-item-row');
+                if (!target || !dragged || target === dragged || target.parentElement !== container) return;
+                target.classList.add('drag-over');
+            });
+            container.addEventListener('dragleave', function (e) {
+                var target = e.target.closest('.cms-item-row');
+                if (target) target.classList.remove('drag-over');
+            });
+            container.addEventListener('drop', function (e) {
+                e.preventDefault();
+                var target = e.target.closest('.cms-item-row');
+                if (!target || !dragged || target === dragged || target.parentElement !== container) return;
+                target.classList.remove('drag-over');
+                var rect = target.getBoundingClientRect();
+                var after = (e.clientY - rect.top) > (rect.height / 2);
+                container.insertBefore(dragged, after ? target.nextSibling : target);
+                persistOrder();
+            });
+
+            container.addEventListener('click', function (e) {
+                var upBtn = e.target.closest('.js-move-up, .js-teacher-up');
+                var downBtn = e.target.closest('.js-move-down, .js-teacher-down');
+                if (!upBtn && !downBtn) return;
+                var row = e.target.closest('.cms-item-row');
+                if (!row || row.parentElement !== container) return;
+                if (upBtn && row.previousElementSibling) {
+                    container.insertBefore(row, row.previousElementSibling);
+                    persistOrder();
+                } else if (downBtn && row.nextElementSibling) {
+                    container.insertBefore(row.nextElementSibling, row);
+                    persistOrder();
+                }
+            });
+        }
+
+        document.querySelectorAll('.cms-sortable-list').forEach(function (el) {
+            initSortableContainer(el, '/Admin/WebsiteSetup/Sections/Reorder', function () {
+                return { pageKey: el.dataset.pageKey || 'home' };
+            });
+        });
+
+        initSortableContainer(document.getElementById('teachersSortableList'), '/Admin/WebsiteSetup/Teachers/Reorder');
+
+        // Client-side Responsive Image Optimization (WebP/JPEG resize + thumbnail) on Media Upload
+        function optimizeImageFile(file, maxWidth, quality) {
+            return new Promise(function (resolve) {
+                if (!file || !file.type || !file.type.startsWith('image/')) {
+                    resolve(file);
+                    return;
+                }
+                var img = new Image();
+                var url = URL.createObjectURL(file);
+                img.onload = function () {
+                    URL.revokeObjectURL(url);
+                    var w = img.naturalWidth;
+                    var h = img.naturalHeight;
+                    if (w > maxWidth) {
+                        h = Math.round((h * maxWidth) / w);
+                        w = maxWidth;
+                    }
+                    var canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    var ctx = canvas.getContext('2d');
+                    if (!ctx) { resolve(file); return; }
+                    ctx.drawImage(img, 0, 0, w, h);
+                    var outMime = file.type === 'image/png' ? 'image/png' : 'image/webp';
+                    canvas.toBlob(function (blob) {
+                        if (!blob) { resolve(file); return; }
+                        var ext = outMime === 'image/png' ? '.png' : '.webp';
+                        resolve(new File([blob], 'optimized' + ext, { type: outMime }));
+                    }, outMime, quality);
+                };
+                img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
+                img.src = url;
+            });
+        }
+
+        var mediaUploadForm = document.getElementById('mediaUploadForm');
+        if (mediaUploadForm && window.DataTransfer) {
+            mediaUploadForm.addEventListener('submit', function (e) {
+                if (mediaUploadForm.dataset.optimized === '1') return;
+                var fileInput = document.getElementById('mediaUploadInput');
+                var rawFile = fileInput && fileInput.files && fileInput.files[0];
+                if (!rawFile) return;
+                e.preventDefault();
+                Promise.all([
+                    optimizeImageFile(rawFile, 1600, 0.86),
+                    optimizeImageFile(rawFile, 480, 0.82)
+                ]).then(function (results) {
+                    var fd = new FormData(mediaUploadForm);
+                    fd.set('file', results[0]);
+                    fd.set('thumbFile', results[1]);
+                    fetch('/Admin/WebsiteSetup/Media/Upload?format=json', {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json' },
+                        body: fd
+                    })
+                    .then(function (r) { return r.json(); })
+                    .then(function (data) {
+                        if (data && data.ok) {
+                            window.location.href = '/Admin/WebsiteSetup?tab=media';
+                        } else {
+                            showLiveStatus((data && data.message) || 'تعذر رفع الصورة.', true);
+                        }
+                    })
+                    .catch(function () {
+                        mediaUploadForm.dataset.optimized = '1';
+                        mediaUploadForm.submit();
+                    });
+                });
+            });
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCmsWorkspace);
+    } else {
+        initCmsWorkspace();
+    }
+})();
+</script>
+
+<%- include('../partials/layoutBottom') %>

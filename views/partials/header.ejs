@@ -1,24 +1,30 @@
+<%
+    const _cfg = (typeof siteSettings !== 'undefined' && siteSettings) ? siteSettings : {};
+    const _hdrTitleAr = _cfg.header_title_ar || 'كلية البابا شنودة الثالث الإكليريكية';
+    const _hdrSubEn = _cfg.header_subtitle_en || 'Pope Shenouda III Theological Seminary';
+    const _hdrLogo = _cfg.header_logo_url || '/images/logo.jpg';
+    const _hdrLeft = _cfg.header_left_image_url || '/images/png/pope-2.png';
+    const _hdrRight = _cfg.header_right_image_url || '/images/png/pope-1.png';
+%>
 <header class="header">
     <div class="container">
         <div class="header-inner">
             <div class="row">
                 <div class="col-6 col-md-3 align-self-center order-2 order-md-1">
-                    <img src="/images/png/pope-2.png" width="180" alt="popes">
+                    <img src="<%= _hdrLeft %>" width="180" alt="popes">
                 </div>
                 <div class="col-12 col-md-6 align-self-center text-center order-1 order-md-2">
                     <h1 class="fw-bold h1 aref-ruqaa-regular text-center">
-                        كلية البابا شنودة الثالث
-                        الإكليريكية
+                        <%= _hdrTitleAr %>
                     </h1>
                     <p class="text-center text-uppercase jost-regular">
-                        Pope Shenouda III Theological
-                        Seminary
+                        <%= _hdrSubEn %>
                     </p>
-                    <img src="/images/logo.jpg" width="120" height="120" alt="logo">
+                    <img src="<%= _hdrLogo %>" width="120" height="120" alt="logo">
                 </div>
                 <div class="col-6 col-md-3 align-self-center order-3 order-md-3">
                     <div class="text-end">
-                        <img src="/images/png/pope-1.png" width="180" alt="popes">
+                        <img src="<%= _hdrRight %>" width="180" alt="popes">
                     </div>
                 </div>
             </div>
