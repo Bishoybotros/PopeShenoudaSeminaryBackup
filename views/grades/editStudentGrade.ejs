@@ -19,7 +19,7 @@
     .adm-content { padding: 1.5rem; }
     .form-card {
         background: var(--card); border: 1px solid var(--border);
-        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 540px; overflow: hidden;
+        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 580px; overflow: hidden;
     }
     .form-card-header {
         padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border);
@@ -55,13 +55,17 @@
     }
 </style>
 
+<%
+  const hasCurrentYearInList = availableYears.includes(grade.year);
+%>
+
 <div class="adm-page-header">
     <a href="/Admin/AllStudentsGrades" class="back-btn">
         <i class="bi bi-arrow-right"></i> رجوع
     </a>
     <div>
         <h1 class="adm-page-title">تعديل درجة طالب</h1>
-        <div class="adm-page-sub">تعديل درجة الطالب في المادة الدراسية</div>
+        <div class="adm-page-sub">تحديث الطالب والمادة والسنة الدراسية والدور والدرجة وحالة النشر</div>
     </div>
 </div>
 
@@ -72,16 +76,22 @@
             <h5>بيانات الدرجة</h5>
         </div>
 
+        <% if (formError) { %>
+            <div class="alert alert-danger m-3 mb-0"><%= formError %></div>
+        <% } %>
+
         <form action="/Grades/EditStudentGrade" method="post">
             <input type="hidden" name="Id" value="<%= grade.id %>" />
             <div class="form-card-body">
                 <div class="form-group">
                     <label class="form-label">الطالب <span>*</span></label>
-                    <select name="StudentId" class="form-control-adm" required>
+                    <select name="StudentId" id="studentSelect" class="form-control-adm" required>
                         <option value="">— اختر الطالب —</option>
                         <% students.forEach(function(stu) { %>
-                            <option value="<%= stu.id %>" <%= stu.id === grade.studentId ? 'selected' : '' %>>
-                                <%= stu.fullName %>
+                            <option value="<%= stu.id %>"
+                                    data-grade="<%= stu.gradeId || '' %>"
+                                    <%= stu.id === grade.studentId ? 'selected' : '' %>>
+                                <%= stu.fullName %> (فرقة <%= stu.gradeId || 'غير محددة' %>)
                             </option>
                         <% }); %>
                     </select>
@@ -89,23 +99,56 @@
 
                 <div class="form-group">
                     <label class="form-label">المادة الدراسية <span>*</span></label>
-                    <select name="SubjectId" class="form-control-adm" required>
+                    <select name="SubjectId" id="subjectSelect" class="form-control-adm" required>
                         <option value="">— اختر المادة —</option>
                         <% subjects.forEach(function(sub) { %>
-                            <option value="<%= sub.id %>" <%= sub.id === grade.subjectId ? 'selected' : '' %>>
-                                <%= sub.name %>
+                            <option value="<%= sub.id %>"
+                                    data-grade="<%= sub.gradeId %>"
+                                    <%= sub.id === grade.subjectId ? 'selected' : '' %>>
+                                <%= sub.name %> (فرقة <%= sub.gradeId %> · العظمى <%= sub.maxScore %>)
                             </option>
                         <% }); %>
                     </select>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">
-                        الدرجة <span>*</span>
-                        <span style="font-weight:400;color:#6b7280;font-size:.75rem">(0 - 100)</span>
-                    </label>
-                    <input name="Score" type="number" min="0" max="100" value="<%= grade.score %>"
+                    <label class="form-label">الدور الدراسي <span>*</span></label>
+                    <select name="Round" class="form-control-adm" required>
+                        <option value="1" <%= grade.round === 1 ? 'selected' : '' %>>الدور الأول</option>
+                        <option value="2" <%= grade.round === 2 ? 'selected' : '' %>>الدور الثاني</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">السنة الدراسية <span>*</span></label>
+                    <select name="YearSelect" id="yearSelect" class="form-control-adm" required>
+                        <option value="">— اختر السنة الدراسية —</option>
+                        <% availableYears.forEach(function(y) { %>
+                            <option value="<%= y %>" <%= hasCurrentYearInList && grade.year === y ? 'selected' : '' %>>
+                                <%= y === 0 ? '0 (السنة المسجلة / الأساسية)' : y %>
+                            </option>
+                        <% }); %>
+                        <option value="__custom__" <%= !hasCurrentYearInList ? 'selected' : '' %>>إدخال سنة أخرى...</option>
+                    </select>
+                    <input type="number" name="YearCustom" id="yearCustom" min="0" max="9999"
+                           value="<%= !hasCurrentYearInList ? grade.year : '' %>"
+                           class="form-control-adm mt-2"
+                           placeholder="أدخل السنة الدراسية يدوياً"
+                           style="display:<%= !hasCurrentYearInList ? 'block' : 'none' %>;" />
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">الدرجة <span>*</span></label>
+                    <input name="Score" type="number" step="0.5" min="0" value="<%= grade.score %>"
                            class="form-control-adm" required />
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">حالة النشر <span>*</span></label>
+                    <select name="IsPublished" class="form-control-adm" required>
+                        <option value="true" <%= grade.isPublished ? 'selected' : '' %>>منشور (ظاهر للطالب)</option>
+                        <option value="false" <%= !grade.isPublished ? 'selected' : '' %>>قيد المراجعة / غير منشور</option>
+                    </select>
                 </div>
             </div>
 
@@ -119,5 +162,31 @@
     </div>
     <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
 </div>
+
+<script>
+    const studentSelect = document.getElementById('studentSelect');
+    const subjectSelect = document.getElementById('subjectSelect');
+    const yearSelect = document.getElementById('yearSelect');
+    const yearCustom = document.getElementById('yearCustom');
+
+    function filterSubjectsByStudent() {
+        const selOpt = studentSelect.options[studentSelect.selectedIndex];
+        const stuGrade = selOpt ? selOpt.dataset.grade : '';
+        [...subjectSelect.options].forEach((opt, idx) => {
+            if (idx === 0) return;
+            const match = !stuGrade || opt.dataset.grade === stuGrade;
+            opt.hidden = !match;
+            opt.disabled = !match;
+        });
+    }
+    studentSelect.addEventListener('change', filterSubjectsByStudent);
+    filterSubjectsByStudent();
+
+    yearSelect.addEventListener('change', () => {
+        const isCustom = yearSelect.value === '__custom__';
+        yearCustom.style.display = isCustom ? 'block' : 'none';
+        yearCustom.required = isCustom;
+    });
+</script>
 
 <%- include('../partials/layoutBottom') %>

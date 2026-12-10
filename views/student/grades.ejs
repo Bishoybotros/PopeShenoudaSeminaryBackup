@@ -74,6 +74,25 @@
     .summary-box { padding: 1.25rem; text-align: center; }
     .summary-val { font-size: 2rem; font-weight: 800; color: var(--navy); }
     .summary-lbl { font-size: .8rem; color: #6b7280; margin-top: .2rem; }
+
+    .second-round-section {
+        margin-top: 2rem;
+    }
+    .second-round-header {
+        background: rgba(198,156,109,.14);
+        border-bottom: 1px solid var(--border);
+        padding: 1rem 1.25rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-radius: var(--radius) var(--radius) 0 0;
+    }
+    .second-round-header h4 {
+        margin: 0;
+        color: var(--navy);
+        font-size: 1.1rem;
+        font-weight: 700;
+    }
 </style>
 
 <div class="page-header">
@@ -93,7 +112,6 @@
     ? (Math.round((grades.reduce((acc, g) => acc + (g.score / (g.subject?.maxScore || 100)) * 100, 0) / grades.length) * 10) / 10) + '%'
     : '—';
 
-  const subjectsWithRound2 = new Set(grades.filter(g => g.round === 2).map(g => g.subjectId));
   const orderedSubjects = [...grades].sort((a, b) => {
     const pa = a.subject?.maxScore > 0 ? (a.score / a.subject.maxScore) * 100 : 0;
     const pb = b.subject?.maxScore > 0 ? (b.score / b.subject.maxScore) * 100 : 0;
@@ -165,23 +183,11 @@
                       : percentage >= 60 ? 'score-average'
                       : 'score-pass';
 
-                    let label, roundBadge;
-                    if (g.round === 1 && !isPassed && subjectsWithRound2.has(g.subjectId)) {
-                      label = 'دور ثانٍ';
-                      roundBadge = 'دور أول';
-                    } else if (g.round === 1 && !isPassed) {
-                      label = 'راسب';
-                      roundBadge = 'دور أول';
-                    } else if (g.round === 2 && !isPassed) {
-                      label = 'راسب';
-                      roundBadge = 'دور ثانٍ';
-                    } else {
-                      label = percentage >= 85 ? 'ممتاز'
-                        : percentage >= 75 ? 'جيد جداً'
-                        : percentage >= 60 ? 'جيد'
-                        : 'مقبول';
-                      roundBadge = g.round === 2 ? 'دور ثانٍ' : 'دور أول';
-                    }
+                    const label = !isPassed ? 'راسب'
+                      : percentage >= 85 ? 'ممتاز'
+                      : percentage >= 75 ? 'جيد جداً'
+                      : percentage >= 60 ? 'جيد'
+                      : 'مقبول';
                 %>
                     <tr>
                         <td style="color:#6b7280;font-size:.8rem"><%= idx + 1 %></td>
@@ -196,9 +202,6 @@
                             <small class="text-muted">(<%= Math.round(percentage * 10) / 10 %>%)</small>
                         </td>
                         <td>
-                            <span class="badge <%= g.round === 2 ? 'bg-info' : 'bg-secondary' %>" style="font-size:.7rem; margin-right:.4rem;">
-                                <%= roundBadge %>
-                            </span>
                             <span class="score-pill <%= cls %>"><%= label %></span>
                         </td>
                     </tr>
@@ -212,6 +215,55 @@
             </tbody>
         </table>
     </div>
+
+    <% if (typeof secondRoundGrades !== 'undefined' && secondRoundGrades.length > 0) { %>
+        <div class="second-round-section" id="secondRoundSection">
+            <div class="grades-card">
+                <div class="second-round-header">
+                    <h4><i class="bi bi-award-fill me-2" style="color:var(--gold)"></i> نتيجة الدور الثاني</h4>
+                    <span class="badge bg-secondary"><%= secondRoundGrades.length %> مادة</span>
+                </div>
+                <table class="table grades-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>المادة</th>
+                            <th class="bar-cell d-none d-md-table-cell">التقدم</th>
+                            <th>الدرجة</th>
+                            <th>التقدير</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% secondRoundGrades.forEach(function(g, idx) {
+                            const c = g.classification;
+                        %>
+                            <tr>
+                                <td style="color:#6b7280;font-size:.8rem"><%= idx + 1 %></td>
+                                <td>
+                                    <span class="subject-name"><%= g.subject?.name %></span>
+                                    <% if (g.year > 0) { %>
+                                        <small class="text-muted d-block">السنة: <%= g.year %></small>
+                                    <% } %>
+                                </td>
+                                <td class="bar-cell d-none d-md-table-cell">
+                                    <div class="mini-bar-wrap">
+                                        <div class="mini-bar" style="width:<%= c.progressWidth %>%; background:<%= c.barColor %>;"></div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <strong><%= g.score %> / <%= c.maxScore %></strong>
+                                    <small class="text-muted">(<%= c.roundedPercentage %>%)</small>
+                                </td>
+                                <td>
+                                    <span class="score-pill <%= c.pillClass %>"><%= c.label %></span>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
 </div>
 
 <%- include('../partials/layoutBottom') %>

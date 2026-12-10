@@ -21,7 +21,7 @@
     .import-card-header h3 { margin: 0; color: var(--primary); font-size: 1rem; font-weight: 600; }
     .import-card-body { padding: 1.5rem; }
     .upload-zone {
-        border: 2px dashed var(--outline); border-radius: 12px; min-height: 300px;
+        border: 2px dashed var(--outline); border-radius: 12px; min-height: 260px;
         padding: 2rem; display: flex; flex-direction: column; align-items: center;
         justify-content: center; text-align: center; background: var(--surface-card); cursor: pointer;
     }
@@ -57,7 +57,7 @@
 
         <div class="import-page-header">
             <h1>استيراد بيانات Excel</h1>
-            <p>قم برفع ملف Excel لإضافة درجات الطلاب إلى قاعدة بيانات الكلية.</p>
+            <p>قم برفع ملف Excel لإضافة أو تحديث درجات الدور المحدد دون التأثير على نتائج الدور الآخر.</p>
         </div>
 
         <div class="import-grid">
@@ -92,12 +92,30 @@
 
                     <form action="/Import/ImportGrades" method="post" enctype="multipart/form-data">
                         <div class="format-note">
-                            <strong>تحديد الدور والسنة:</strong><br />
-                            <label style="margin-right:1rem;"><input type="radio" name="round" value="1" checked /> الدور الأول</label>
-                            <label style="margin-right:1rem;"><input type="radio" name="round" value="2" /> الدور الثاني</label>
-                            <label>السنة الدراسية: <input type="number" name="year" value="2026" min="0" style="width:80px" /></label>
-                            <br /><br />
-                            <small>تحديد "الدور الثاني" يضيف سجلات جديدة ك"دور ثانٍ" وغير منشورة حتى يتم اعتمادها.</small>
+                            <strong>تحديد الدور والسنة الدراسية:</strong><br />
+                            <div class="mt-2 mb-2">
+                                <label style="margin-left:1rem;"><input type="radio" name="round" value="1" checked /> الدور الأول</label>
+                                <label><input type="radio" name="round" value="2" /> الدور الثاني</label>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-wrap mt-2">
+                                <label class="fw-bold">السنة الدراسية:</label>
+                                <select name="YearSelect" id="importYearSelect" class="form-select form-select-sm" style="width:auto; min-width:190px;" required>
+                                    <option value="">— اختر السنة الدراسية —</option>
+                                    <% availableYears.forEach(function(y) { %>
+                                        <option value="<%= y %>"><%= y === 0 ? '0 (السنة المسجلة / الأساسية)' : y %></option>
+                                    <% }); %>
+                                    <option value="__custom__">إدخال سنة أخرى...</option>
+                                </select>
+                                <input type="number" name="YearCustom" id="importYearCustom" min="0" max="9999"
+                                       class="form-control form-control-sm" placeholder="السنة (مثال: 2025)"
+                                       style="width:150px; display:none;" />
+                            </div>
+                            <div class="mt-2">
+                                <small>
+                                    تحديد "الدور الثاني" يحفظ السجلات كـ"قيد المراجعة" ولا تظهر للطلاب حتى اعتمادها.
+                                    تُحدث السجلات المطابقة في نفس الدور المحدد فقط دون المساس بالدور الآخر.
+                                </small>
+                            </div>
                         </div>
 
                         <div class="upload-zone" id="dropzone">
@@ -113,7 +131,7 @@
                         </div>
 
                         <div class="import-actions">
-                            <button type="submit" class="btn-import"><i class="bi bi-upload"></i> رفع الملف</button>
+                            <button type="submit" class="btn-import"><i class="bi bi-upload"></i> رفع ومعاينة الملف</button>
                             <a href="/Admin/Dashboard" class="btn-back"><i class="bi bi-arrow-right"></i> العودة للوحة التحكم</a>
                         </div>
                     </form>
@@ -126,12 +144,11 @@
                 <div class="info-card">
                     <div class="info-title"><i class="bi bi-info-circle-fill"></i> تعليمات هامة</div>
                     <ul class="info-list">
-                        <li>يجب أن يحتوي الملف على بيانات الطلاب والدرجات.</li>
-                        <li>العمود الأول يجب أن يكون كود الطالب.</li>
-                        <li>العمود الثاني يجب أن يكون اسم المادة.</li>
-                        <li>العمود الثالث يجب أن يكون الدرجة.</li>
-                        <li>تأكد من أن أسماء المواد مطابقة للأسماء الموجودة في النظام.</li>
-                        <li>يجب أن تكون الدرجة رقمًا صحيحًا أو عشريًا.</li>
+                        <li>العمود الأول = كود الطالب، الثاني = اسم المادة، الثالث = الدرجة.</li>
+                        <li>يجب أن تنتمي المادة إلى نفس الفرقة الدراسية المسجل بها الطالب.</li>
+                        <li>يجب اختيار السنة الدراسية صراحةً قبل المتابعة.</li>
+                        <li>يُمنع تكرار نفس الطالب والمادة داخل ملف Excel الواحد.</li>
+                        <li>السجلات الموجودة مسبقاً في نفس الدور المحدد يتم تحديث درجتها دون التأثير على الدور الآخر.</li>
                         <li>الملف المقبول هو بصيغة <strong>.xlsx</strong>.</li>
                     </ul>
                     <div class="excel-info">
@@ -146,6 +163,16 @@
 </div>
 
 <script>
+    const importYearSelect = document.getElementById("importYearSelect");
+    const importYearCustom = document.getElementById("importYearCustom");
+    if (importYearSelect && importYearCustom) {
+        importYearSelect.addEventListener("change", () => {
+            const isCustom = importYearSelect.value === "__custom__";
+            importYearCustom.style.display = isCustom ? "inline-block" : "none";
+            importYearCustom.required = isCustom;
+        });
+    }
+
     const dropzone = document.getElementById("dropzone");
     const fileInput = document.getElementById("fileInput");
     if (dropzone && fileInput) {

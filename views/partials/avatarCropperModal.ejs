@@ -1,0 +1,276 @@
+<div class="modal fade" id="avatarCropperModal" tabindex="-1" aria-labelledby="avatarCropperLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius:14px; border:1px solid #E6D8C9; background:#FFFDF9;">
+            <div class="modal-header" style="border-bottom:1px solid #E6D8C9;">
+                <h5 class="modal-title fw-bold" id="avatarCropperLabel" style="color:#4B3621;">
+                    <i class="bi bi-crop me-1"></i>
+                    تعديل واقتصاص الصورة الشخصية
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body">
+                <div class="text-center mb-3">
+                    <canvas id="avatarCropCanvas"
+                            width="280"
+                            height="280"
+                            style="border-radius:14px; border:2px solid #C69C6D; cursor:grab; touch-action:none; background:#F7F1EA; max-width:100%;"></canvas>
+                    <div class="small text-muted mt-1">اسحب الصورة لتحديد الموضع المناسب داخل الدائرة</div>
+                </div>
+
+                <div class="row g-2 align-items-center mb-2">
+                    <div class="col-4 small fw-semibold" style="color:#5C4033;">التكبير / التصغير</div>
+                    <div class="col-8">
+                        <input type="range" id="avatarZoomRange" class="form-range" min="1" max="3" step="0.05" value="1" />
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="avatarRotateLeftBtn">
+                        <i class="bi bi-arrow-counterclockwise"></i> تدوير يساراً
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="avatarResetCropBtn">
+                        <i class="bi bi-arrow-repeat"></i> إعادة ضبط
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="avatarRotateRightBtn">
+                        <i class="bi bi-arrow-clockwise"></i> تدوير يميناً
+                    </button>
+                </div>
+
+                <div id="avatarCropError" class="alert alert-danger py-2 px-3 small mt-3 mb-0 d-none"></div>
+            </div>
+            <div class="modal-footer" style="border-top:1px solid #E6D8C9;">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">إلغاء</button>
+                <button type="button" class="btn text-white fw-semibold" id="avatarApplyUploadBtn" style="background:#6F4E37;">
+                    <i class="bi bi-check2-circle me-1"></i>
+                    حفظ وتطبيق الصورة
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    window.initAvatarCropper = function (opts) {
+        const input = document.getElementById(opts.inputId);
+        const modalEl = document.getElementById('avatarCropperModal');
+        const canvas = document.getElementById('avatarCropCanvas');
+        const zoomRange = document.getElementById('avatarZoomRange');
+        const rotateLeftBtn = document.getElementById('avatarRotateLeftBtn');
+        const rotateRightBtn = document.getElementById('avatarRotateRightBtn');
+        const resetBtn = document.getElementById('avatarResetCropBtn');
+        const applyBtn = document.getElementById('avatarApplyUploadBtn');
+        const errorBox = document.getElementById('avatarCropError');
+        if (!input || !modalEl || !canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+        const MAX_BYTES = 5 * 1024 * 1024;
+        let bsModal = null;
+        let loadedImg = null;
+        let zoom = 1;
+        let rotationDeg = 0;
+        let offsetX = 0;
+        let offsetY = 0;
+        let dragging = false;
+        let lastX = 0;
+        let lastY = 0;
+
+        function showError(msg) {
+            if (!errorBox) return;
+            errorBox.textContent = msg;
+            errorBox.classList.remove('d-none');
+        }
+
+        function hideError() {
+            if (!errorBox) return;
+            errorBox.textContent = '';
+            errorBox.classList.add('d-none');
+        }
+
+        function drawPreview() {
+            if (!ctx || !loadedImg) return;
+            const size = canvas.width;
+            ctx.clearRect(0, 0, size, size);
+            ctx.fillStyle = '#F7F1EA';
+            ctx.fillRect(0, 0, size, size);
+
+            ctx.save();
+            ctx.translate(size / 2 + offsetX, size / 2 + offsetY);
+            ctx.rotate((rotationDeg * Math.PI) / 180);
+
+            const baseScale = Math.max(size / loadedImg.width, size / loadedImg.height);
+            const drawW = loadedImg.width * baseScale * zoom;
+            const drawH = loadedImg.height * baseScale * zoom;
+            ctx.drawImage(loadedImg, -drawW / 2, -drawH / 2, drawW, drawH);
+            ctx.restore();
+
+            // Circular crop guide overlay
+            ctx.save();
+            ctx.fillStyle = 'rgba(30, 20, 12, 0.42)';
+            ctx.beginPath();
+            ctx.rect(0, 0, size, size);
+            ctx.arc(size / 2, size / 2, size * 0.44, 0, Math.PI * 2, true);
+            ctx.fill();
+
+            ctx.strokeStyle = '#C69C6D';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(size / 2, size / 2, size * 0.44, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function exportOptimizedBlob(callback) {
+            const outSize = 400;
+            const outCanvas = document.createElement('canvas');
+            outCanvas.width = outSize;
+            outCanvas.height = outSize;
+            const outCtx = outCanvas.getContext('2d');
+            if (!outCtx || !loadedImg) return callback(null);
+
+            const scaleRatio = outSize / canvas.width;
+            outCtx.fillStyle = '#FFFFFF';
+            outCtx.fillRect(0, 0, outSize, outSize);
+            outCtx.save();
+            outCtx.translate(outSize / 2 + offsetX * scaleRatio, outSize / 2 + offsetY * scaleRatio);
+            outCtx.rotate((rotationDeg * Math.PI) / 180);
+            const baseScale = Math.max(outSize / loadedImg.width, outSize / loadedImg.height);
+            const drawW = loadedImg.width * baseScale * zoom;
+            const drawH = loadedImg.height * baseScale * zoom;
+            outCtx.drawImage(loadedImg, -drawW / 2, -drawH / 2, drawW, drawH);
+            outCtx.restore();
+
+            outCanvas.toBlob(
+                function (blob) {
+                    if (blob && blob.size > 0) {
+                        callback(blob, 'avatar.webp');
+                    } else {
+                        outCanvas.toBlob(function (jpgBlob) {
+                            callback(jpgBlob, 'avatar.jpg');
+                        }, 'image/jpeg', 0.88);
+                    }
+                },
+                'image/webp',
+                0.88
+            );
+        }
+
+        input.addEventListener('change', function () {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            hideError();
+
+            if (!ALLOWED_TYPES.includes((file.type || '').toLowerCase()) && !/\.(jpg|jpeg|png|webp)$/i.test(file.name)) {
+                alert('يرجى اختيار صورة بصيغة JPG أو PNG أو WEBP فقط.');
+                input.value = '';
+                return;
+            }
+            if (file.size > MAX_BYTES) {
+                alert('حجم الصورة يتجاوز الحد الأقصى المسموح به (5 ميجابايت).');
+                input.value = '';
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function (ev) {
+                const img = new Image();
+                img.onload = function () {
+                    loadedImg = img;
+                    zoom = 1;
+                    rotationDeg = 0;
+                    offsetX = 0;
+                    offsetY = 0;
+                    zoomRange.value = '1';
+                    drawPreview();
+                    bsModal = window.bootstrap ? window.bootstrap.Modal.getOrCreateInstance(modalEl) : null;
+                    if (bsModal) bsModal.show();
+                };
+                img.onerror = function () {
+                    alert('تعذّر قراءة ملف الصورة المختار.');
+                };
+                img.src = String(ev.target.result || '');
+            };
+            reader.readAsDataURL(file);
+        });
+
+        zoomRange.addEventListener('input', function () {
+            zoom = parseFloat(zoomRange.value) || 1;
+            drawPreview();
+        });
+        rotateLeftBtn.addEventListener('click', function () {
+            rotationDeg = (rotationDeg - 90) % 360;
+            drawPreview();
+        });
+        rotateRightBtn.addEventListener('click', function () {
+            rotationDeg = (rotationDeg + 90) % 360;
+            drawPreview();
+        });
+        resetBtn.addEventListener('click', function () {
+            zoom = 1;
+            rotationDeg = 0;
+            offsetX = 0;
+            offsetY = 0;
+            zoomRange.value = '1';
+            drawPreview();
+        });
+
+        canvas.addEventListener('pointerdown', function (e) {
+            dragging = true;
+            lastX = e.clientX;
+            lastY = e.clientY;
+            canvas.style.cursor = 'grabbing';
+            canvas.setPointerCapture(e.pointerId);
+        });
+        canvas.addEventListener('pointermove', function (e) {
+            if (!dragging) return;
+            offsetX += e.clientX - lastX;
+            offsetY += e.clientY - lastY;
+            lastX = e.clientX;
+            lastY = e.clientY;
+            drawPreview();
+        });
+        canvas.addEventListener('pointerup', function () {
+            dragging = false;
+            canvas.style.cursor = 'grab';
+        });
+
+        applyBtn.addEventListener('click', async function () {
+            if (!loadedImg) return;
+            hideError();
+            applyBtn.disabled = true;
+
+            exportOptimizedBlob(async function (blob, filename) {
+                if (!blob) {
+                    applyBtn.disabled = false;
+                    showError('تعذّر معالجة الصورة قبل الرفع.');
+                    return;
+                }
+                const fd = new FormData();
+                fd.append('avatar', blob, filename);
+
+                try {
+                    const res = await fetch(opts.uploadUrl, {
+                        method: 'POST',
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest',
+                            Accept: 'application/json',
+                        },
+                        body: fd,
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (!res.ok || !data.ok) {
+                        applyBtn.disabled = false;
+                        showError(data.message || 'تعذّر حفظ الصورة الشخصية.');
+                        return;
+                    }
+                    window.location.reload();
+                } catch (_err) {
+                    applyBtn.disabled = false;
+                    showError('حدث خطأ أثناء الاتصال بالخادم.');
+                }
+            });
+        });
+    };
+})();
+</script>

@@ -1,0 +1,534 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    .adm-apply-wrap {
+        background: #FBF9F5;
+        padding: 3rem 0 4.5rem;
+        min-height: 70vh;
+    }
+
+    .adm-apply-card {
+        background: #FFFDF9;
+        border: 1px solid #E5D9C7;
+        border-radius: 14px;
+        max-width: 920px;
+        margin: 0 auto;
+        overflow: hidden;
+        box-shadow: 0 8px 28px rgba(75, 54, 33, 0.06);
+    }
+
+    .adm-apply-head {
+        padding: 2rem 2.25rem 1.5rem;
+        border-bottom: 1px solid #EDE3D5;
+        background: linear-gradient(180deg, #FFFDF9 0%, #FAF5EC 100%);
+    }
+
+    .adm-apply-head h3 {
+        color: #4B3621;
+        font-weight: 700;
+        font-size: 1.45rem;
+        margin: 0 0 .45rem;
+    }
+
+    .adm-apply-head p {
+        color: #7A634D;
+        font-size: .92rem;
+        margin: 0;
+        line-height: 1.7;
+    }
+
+    .adm-apply-body {
+        padding: 2rem 2.25rem;
+    }
+
+    .adm-form-section {
+        margin-bottom: 2.25rem;
+        padding-bottom: 1.75rem;
+        border-bottom: 1px solid #EDE3D5;
+    }
+
+    .adm-form-section:last-of-type {
+        margin-bottom: 1.5rem;
+        padding-bottom: 0;
+        border-bottom: none;
+    }
+
+    .adm-section-heading {
+        display: flex;
+        align-items: center;
+        gap: .65rem;
+        margin-bottom: 1.25rem;
+    }
+
+    .adm-section-num {
+        font-size: .78rem;
+        font-weight: 700;
+        color: #9B6E33;
+        letter-spacing: .04em;
+    }
+
+    .adm-section-title {
+        font-size: 1.08rem;
+        font-weight: 700;
+        color: #4B3621;
+        margin: 0;
+    }
+
+    .adm-label {
+        display: block;
+        font-size: .86rem;
+        font-weight: 600;
+        color: #4B3621;
+        margin-bottom: .45rem;
+    }
+
+    .adm-req {
+        color: #B42318;
+    }
+
+    .adm-input {
+        width: 100%;
+        padding: .68rem .95rem;
+        border: 1px solid #D9CCB8;
+        border-radius: 8px;
+        background: #FFFFFF;
+        color: #292018;
+        font-size: .92rem;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .adm-input:focus {
+        outline: none;
+        border-color: #AC7C3E;
+        box-shadow: 0 0 0 3px rgba(172, 124, 62, 0.16);
+    }
+
+    .adm-input.is-invalid {
+        border-color: #B42318;
+        background: #FFF9F9;
+    }
+
+    .adm-field-error {
+        color: #B42318;
+        font-size: .78rem;
+        margin-top: .35rem;
+        display: block;
+        font-weight: 600;
+    }
+
+    .adm-doc-slot {
+        border: 1px dashed #CDBBA2;
+        border-radius: 10px;
+        padding: 1rem 1.1rem;
+        background: #FCF9F4;
+        transition: border-color .15s ease, background-color .15s ease;
+    }
+
+    .adm-doc-slot.has-file {
+        border-style: solid;
+        border-color: #2D6A4F;
+        background: #F4FAF6;
+    }
+
+    .adm-doc-slot.has-error {
+        border-style: solid;
+        border-color: #B42318;
+        background: #FEF6F6;
+    }
+
+    .adm-doc-hint {
+        font-size: .76rem;
+        color: #7A634D;
+        margin-bottom: .65rem;
+    }
+
+    .adm-file-control {
+        display: flex;
+        align-items: center;
+        gap: .75rem;
+        flex-wrap: wrap;
+    }
+
+    .adm-file-input {
+        width: 100%;
+        font-size: .84rem;
+        color: #4B3621;
+    }
+
+    .adm-file-status {
+        margin-top: .65rem;
+        font-size: .8rem;
+        display: flex;
+        align-items: center;
+        gap: .45rem;
+        color: #6B5642;
+        word-break: break-word;
+    }
+
+    .adm-file-status.ready {
+        color: #1B5E3A;
+        font-weight: 600;
+    }
+
+    .adm-file-status.invalid {
+        color: #B42318;
+        font-weight: 600;
+    }
+
+    .adm-alert-box {
+        background: #FEF3F2;
+        border: 1px solid #FECDCA;
+        border-radius: 10px;
+        padding: 1rem 1.25rem;
+        color: #912018;
+        margin-bottom: 1.5rem;
+        font-size: .9rem;
+        display: flex;
+        align-items: flex-start;
+        gap: .65rem;
+    }
+
+    .adm-submit-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+        padding-top: 1.5rem;
+        border-top: 1px solid #EDE3D5;
+    }
+
+    .adm-submit-btn {
+        background: #8B5E2B;
+        color: #FFFFFF;
+        border: none;
+        border-radius: 8px;
+        padding: .8rem 2rem;
+        font-size: .96rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: .55rem;
+        cursor: pointer;
+        transition: background-color .15s ease;
+    }
+
+    .adm-submit-btn:hover:not(:disabled) {
+        background: #6F4E37;
+    }
+
+    .adm-submit-btn:disabled {
+        opacity: .7;
+        cursor: not-allowed;
+    }
+
+    @media (max-width: 767px) {
+        .adm-apply-head,
+        .adm-apply-body {
+            padding: 1.35rem 1.15rem;
+        }
+    }
+</style>
+
+<!-- BREADCRUMB HEADER -->
+<div class="page-header py-4">
+    <div class="container">
+        <div class="ph-inner">
+            <h2>طلب الالتحاق بالكلية</h2>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-0">
+                    <li class="breadcrumb-item"><a href="/Home/Index">الصفحة الرئيسية</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">طلب الالتحاق</li>
+                </ol>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<div class="adm-apply-wrap">
+    <div class="container">
+        <div class="adm-apply-card">
+            <div class="adm-apply-head">
+                <h3>استمارة التقديم الإلكتروني للالتحاق بكلية البابا شنودة الثالث الإكليريكية</h3>
+                <p>
+                    يرجى تعبئة جميع البيانات الشخصية والكنسية بدقة وإرفاق المستندات المطلوبة ليتم عرض الطلب على إدارة الكلية للمراجعة والاعتماد.
+                </p>
+            </div>
+
+            <form action="/Admission" method="post" enctype="multipart/form-data" id="admissionForm" novalidate>
+                <input type="hidden" name="formToken" value="<%= formToken %>" />
+
+                <div class="adm-apply-body">
+                    <% if (formError) { %>
+                        <div class="adm-alert-box" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill fs-5 mt-1"></i>
+                            <div><%= formError %></div>
+                        </div>
+                    <% } %>
+
+                    <!-- 1. PERSONAL INFORMATION -->
+                    <div class="adm-form-section">
+                        <div class="adm-section-heading">
+                            <span class="adm-section-num">01.</span>
+                            <h4 class="adm-section-title">البيانات الشخصية والمؤهل الدراسي</h4>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="adm-label" for="fullName">الاسم بالكامل <span class="adm-req">*</span></label>
+                                <input id="fullName"
+                                       name="fullName"
+                                       type="text"
+                                       required
+                                       maxlength="150"
+                                       value="<%= values.fullName %>"
+                                       class="adm-input <%= fieldErrors.fullName ? 'is-invalid' : '' %>"
+                                       placeholder="الاسم الرباعي كما هو مدون بالبطاقة" />
+                                <% if (fieldErrors.fullName) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.fullName %></span>
+                                <% } %>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="adm-label" for="phone">رقم التليفون <span class="adm-req">*</span></label>
+                                <input id="phone"
+                                       name="phone"
+                                       type="tel"
+                                       required
+                                       maxlength="25"
+                                       dir="ltr"
+                                       style="text-align: right;"
+                                       value="<%= values.phone %>"
+                                       class="adm-input <%= fieldErrors.phone ? 'is-invalid' : '' %>"
+                                       placeholder="01XXXXXXXXX" />
+                                <% if (fieldErrors.phone) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.phone %></span>
+                                <% } %>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="adm-label" for="dateOfBirth">تاريخ الميلاد <span class="adm-req">*</span></label>
+                                <input id="dateOfBirth"
+                                       name="dateOfBirth"
+                                       type="date"
+                                       required
+                                       value="<%= values.dateOfBirth %>"
+                                       class="adm-input <%= fieldErrors.dateOfBirth ? 'is-invalid' : '' %>" />
+                                <% if (fieldErrors.dateOfBirth) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.dateOfBirth %></span>
+                                <% } %>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="adm-label" for="qualification">المؤهل الدراسي <span class="adm-req">*</span></label>
+                                <input id="qualification"
+                                       name="qualification"
+                                       type="text"
+                                       required
+                                       maxlength="200"
+                                       value="<%= values.qualification %>"
+                                       class="adm-input <%= fieldErrors.qualification ? 'is-invalid' : '' %>"
+                                       placeholder="مثال: بكالوريوس هندسة / ليسانس آداب / طالب جامعي" />
+                                <% if (fieldErrors.qualification) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.qualification %></span>
+                                <% } %>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. CHURCH INFORMATION -->
+                    <div class="adm-form-section">
+                        <div class="adm-section-heading">
+                            <span class="adm-section-num">02.</span>
+                            <h4 class="adm-section-title">البيانات الكنسية</h4>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="adm-label" for="church">الكنيسة <span class="adm-req">*</span></label>
+                                <input id="church"
+                                       name="church"
+                                       type="text"
+                                       required
+                                       maxlength="150"
+                                       value="<%= values.church %>"
+                                       class="adm-input <%= fieldErrors.church ? 'is-invalid' : '' %>"
+                                       placeholder="اسم الكنيسة التابع لها المتقدم" />
+                                <% if (fieldErrors.church) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.church %></span>
+                                <% } %>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="adm-label" for="diocese">الإيبارشية <span class="adm-req">*</span></label>
+                                <input id="diocese"
+                                       name="diocese"
+                                       type="text"
+                                       required
+                                       maxlength="150"
+                                       value="<%= values.diocese %>"
+                                       class="adm-input <%= fieldErrors.diocese ? 'is-invalid' : '' %>"
+                                       placeholder="مثال: إيبارشية شبرا الخيمة وتوابعها" />
+                                <% if (fieldErrors.diocese) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.diocese %></span>
+                                <% } %>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="adm-label" for="serviceName">الخدمة <span class="adm-req">*</span></label>
+                                <input id="serviceName"
+                                       name="serviceName"
+                                       type="text"
+                                       required
+                                       maxlength="150"
+                                       value="<%= values.serviceName %>"
+                                       class="adm-input <%= fieldErrors.serviceName ? 'is-invalid' : '' %>"
+                                       placeholder="مثال: خدمة ابتدائي / إعداد خدام / شماس" />
+                                <% if (fieldErrors.serviceName) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.serviceName %></span>
+                                <% } %>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="adm-label" for="confessionFather">أب الاعتراف <span class="adm-req">*</span></label>
+                                <input id="confessionFather"
+                                       name="confessionFather"
+                                       type="text"
+                                       required
+                                       maxlength="150"
+                                       value="<%= values.confessionFather %>"
+                                       class="adm-input <%= fieldErrors.confessionFather ? 'is-invalid' : '' %>"
+                                       placeholder="اسم الأب الكاهن أب الاعتراف" />
+                                <% if (fieldErrors.confessionFather) { %>
+                                    <span class="adm-field-error"><%= fieldErrors.confessionFather %></span>
+                                <% } %>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3. REQUIRED DOCUMENTS -->
+                    <div class="adm-form-section">
+                        <div class="adm-section-heading">
+                            <span class="adm-section-num">03.</span>
+                            <h4 class="adm-section-title">المستندات المطلوبة</h4>
+                        </div>
+
+                        <div class="row g-3">
+                            <% const docEntries = [
+                                { key: 'recommendationLetter', spec: docSpecs.recommendationLetter },
+                                { key: 'nationalIdImage', spec: docSpecs.nationalIdImage },
+                                { key: 'personalPhoto', spec: docSpecs.personalPhoto },
+                                { key: 'qualificationCertificate', spec: docSpecs.qualificationCertificate },
+                            ]; %>
+                            <% docEntries.forEach(function(entry) { %>
+                                <div class="col-md-6">
+                                    <div class="adm-doc-slot <%= docErrors[entry.key] ? 'has-error' : '' %>"
+                                         id="slot-<%= entry.key %>">
+                                        <label class="adm-label" for="file-<%= entry.key %>">
+                                            <%= entry.spec.label %> <span class="adm-req">*</span>
+                                        </label>
+                                        <div class="adm-doc-hint"><%= entry.spec.hint %></div>
+                                        <div class="adm-file-control">
+                                            <input type="file"
+                                                   id="file-<%= entry.key %>"
+                                                   name="<%= entry.key %>"
+                                                   accept="<%= entry.spec.acceptAttr %>"
+                                                   required
+                                                   class="form-control adm-file-input"
+                                                   data-doc-key="<%= entry.key %>"
+                                                   data-allowed-exts="<%= entry.spec.allowedExts.join(',') %>" />
+                                        </div>
+                                        <div class="adm-file-status" id="status-<%= entry.key %>">
+                                            <i class="bi bi-cloud-upload"></i>
+                                            <span>لم يتم اختيار ملف بعد</span>
+                                        </div>
+                                        <% if (docErrors[entry.key]) { %>
+                                            <span class="adm-field-error"><%= docErrors[entry.key] %></span>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+
+                    <div class="adm-submit-row">
+                        <div class="text-muted small" id="uploadProgressNote">
+                            جميع المستندات تُحفظ بسرية تامة ولا تظهر إلا لإدارة الكلية فقط.
+                        </div>
+                        <button type="submit" class="adm-submit-btn" id="submitAdmissionBtn">
+                            <i class="bi bi-send-check-fill"></i>
+                            <span>إرسال طلب الالتحاق</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        const MAX_BYTES = <%= maxFileSizeMb %> * 1024 * 1024;
+        const form = document.getElementById('admissionForm');
+        const submitBtn = document.getElementById('submitAdmissionBtn');
+        const progressNote = document.getElementById('uploadProgressNote');
+        let isSubmitting = false;
+
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes + ' بايت';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' كيلوبايت';
+            return (bytes / (1024 * 1024)).toFixed(2) + ' ميجابايت';
+        }
+
+        document.querySelectorAll('.adm-file-input').forEach(function (input) {
+            input.addEventListener('change', function () {
+                const key = this.getAttribute('data-doc-key');
+                const allowed = (this.getAttribute('data-allowed-exts') || '').split(',');
+                const slot = document.getElementById('slot-' + key);
+                const statusEl = document.getElementById('status-' + key);
+                const file = this.files && this.files[0];
+
+                slot.classList.remove('has-file', 'has-error');
+                statusEl.classList.remove('ready', 'invalid');
+
+                if (!file) {
+                    statusEl.innerHTML = '<i class="bi bi-cloud-upload"></i><span>لم يتم اختيار ملف بعد</span>';
+                    return;
+                }
+
+                const dotIdx = file.name.lastIndexOf('.');
+                const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+
+                if (!allowed.includes(ext)) {
+                    slot.classList.add('has-error');
+                    statusEl.classList.add('invalid');
+                    statusEl.textContent = 'صيغة الملف غير مسموحة: ' + file.name;
+                    return;
+                }
+
+                if (file.size <= 0 || file.size > MAX_BYTES) {
+                    slot.classList.add('has-error');
+                    statusEl.classList.add('invalid');
+                    statusEl.textContent = 'حجم الملف يتجاوز 5 ميجابايت: ' + file.name + ' (' + formatBytes(file.size) + ')';
+                    return;
+                }
+
+                slot.classList.add('has-file');
+                statusEl.classList.add('ready');
+                statusEl.textContent = 'جاهز للرفع: ' + file.name + ' (' + formatBytes(file.size) + ')';
+            });
+        });
+
+        form.addEventListener('submit', function () {
+            if (isSubmitting) {
+                return false;
+            }
+            isSubmitting = true;
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span><span>جاري رفع المستندات وإرسال الطلب...</span>';
+            progressNote.textContent = 'جاري التحقق من البيانات ورفع المستندات، يرجى عدم إغلاق الصفحة.';
+        });
+    })();
+</script>
+
+<%- include('../partials/layoutBottom') %>

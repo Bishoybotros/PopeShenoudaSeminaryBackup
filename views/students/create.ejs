@@ -88,7 +88,16 @@
         </div>
 
         <form action="/Students/Create" method="post">
+            <% if (typeof admissionRef !== 'undefined' && admissionRef) { %>
+                <input type="hidden" name="AdmissionRequestId" value="<%= admissionRef.id %>" />
+            <% } %>
             <div class="form-card-body">
+                <% if (typeof admissionRef !== 'undefined' && admissionRef) { %>
+                    <div class="mb-3 p-3 rounded-3" style="background:#ECFDF3; border:1px solid #ABEFC6; color:#067647; font-size:.86rem;">
+                        <i class="bi bi-check-circle-fill me-1"></i>
+                        إنشاء حساب طالب مؤهل من طلب الالتحاق المقبول رقم <strong><%= admissionRef.requestCode %></strong> (<%= admissionRef.fullName %>).
+                    </div>
+                <% } %>
                 <div class="avatar-preview-wrap">
                     <div class="avatar-preview" id="avatarPreview">؟</div>
                     <div class="avatar-hint">سيظهر أول حرف من الاسم كصورة رمزية</div>

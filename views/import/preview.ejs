@@ -5,13 +5,20 @@
     .table-danger-bg { background-color: #fff8f8; }
 </style>
 
+<%
+  const insertCount = preview.validRows.filter(r => r.action === 'insert').length;
+  const updateCount = preview.validRows.filter(r => r.action === 'update').length;
+%>
+
 <div class="container mt-4">
     <div class="row justify-content-center">
-        <div class="col-md-10">
+        <div class="col-md-11">
             <div class="card border-warning">
-                <div class="card-header bg-warning text-dark">
-                    <h5>معاينة بيانات الاستيراد قبل الحفظ</h5>
-                    <span class="badge float-end text-dark">الدور: <%= preview.round %> | السنة: <%= preview.year %></span>
+                <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">معاينة بيانات الاستيراد قبل الحفظ</h5>
+                    <span class="badge bg-dark text-white">
+                        <%= preview.round === 2 ? 'الدور الثاني' : 'الدور الأول' %> | السنة: <%= preview.year %>
+                    </span>
                 </div>
                 <div class="card-body">
                     <% if (alertMessage) { %>
@@ -22,11 +29,16 @@
 
                     <% if (!preview.canImport) { %>
                         <div class="alert alert-danger">
-                            <strong>لا يمكن الاستيراد:</strong> توجد تضادات في البيانات أدناه. يرجى تعديل ملف Excel وإعادة رفعه بعد تصحيح الأخطاء.
+                            <strong>لا يمكن الاستيراد:</strong> توجد أخطاء أو تضادات في البيانات أدناه. يرجى تصحيح ملف Excel وإعادة رفعه.
                         </div>
                     <% } else { %>
                         <div class="alert alert-success">
-                            <strong>جميع السجلات صالحة:</strong> يمكن الاستيراد الآن.
+                            <strong>البيانات جاهزة للاستيراد:</strong>
+                            إضافة جديدة: <strong><%= insertCount %></strong> ·
+                            تحديث في نفس الدور (<%= preview.round === 2 ? 'الدور الثاني' : 'الدور الأول' %>): <strong><%= updateCount %></strong>
+                            <% if (preview.round === 2) { %>
+                                · سيتم حفظ نتائج الدور الثاني كـ <strong>قيد المراجعة</strong> لحين اعتمادها.
+                            <% } %>
                         </div>
                     <% } %>
 
@@ -42,6 +54,7 @@
                                     <th>الدرجة</th>
                                     <th>الدور</th>
                                     <th>السنة</th>
+                                    <th>العملية</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -51,9 +64,19 @@
                                         <td><%= r.studentCode %></td>
                                         <td><%= r.studentName %></td>
                                         <td><%= r.subjectName %></td>
-                                        <td><%= r.score %></td>
-                                        <td><%= preview.round %></td>
+                                        <td>
+                                            <strong><%= r.score %></strong>
+                                            <% if (r.action === 'update' && typeof r.oldScore !== 'undefined') { %>
+                                                <small class="text-muted">(السابقة: <%= r.oldScore %>)</small>
+                                            <% } %>
+                                        </td>
+                                        <td><%= preview.round === 2 ? 'دور ثانٍ' : 'دور أول' %></td>
                                         <td><%= preview.year %></td>
+                                        <td>
+                                            <span class="badge <%= r.action === 'update' ? 'bg-info text-dark' : 'bg-success' %>">
+                                                <%= r.action === 'update' ? 'تحديث نفس الدور' : 'إضافة جديدة' %>
+                                            </span>
+                                        </td>
                                     </tr>
                                 <% }); %>
                             </tbody>
@@ -76,8 +99,8 @@
                                         <td><%= err.row %></td>
                                         <td><%= err.message %></td>
                                         <td>
-                                            <span class="badge <%= err.isConflict ? 'bg-danger' : 'bg-warning' %>">
-                                                <%= err.isConflict ? 'تضاد' : 'خطأ' %>
+                                            <span class="badge <%= err.isConflict ? 'bg-danger' : 'bg-warning text-dark' %>">
+                                                <%= err.isConflict ? 'تضاد داخل الملف' : 'خطأ' %>
                                             </span>
                                         </td>
                                     </tr>
@@ -88,8 +111,6 @@
 
                     <% if (preview.canImport) { %>
                         <form action="/Import/ConfirmImport" method="post" class="mt-4">
-                            <input type="hidden" name="Round" value="<%= preview.round %>" />
-                            <input type="hidden" name="Year" value="<%= preview.year %>" />
                             <button type="submit" class="btn btn-success btn-lg">
                                 <i class="bi bi-check-circle"></i> تأكيد الاستيراد وحفظ البيانات
                             </button>

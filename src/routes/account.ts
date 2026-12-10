@@ -1,10 +1,24 @@
 import { Router } from 'express';
+import fs from 'fs';
+import path from 'path';
+import { requireAuth } from '../middleware/auth.js';
 import { verifyPassword } from '../password.js';
+import { resolvePrivateAvatarPath } from '../profileHelper.js';
 import { repo } from '../repo.js';
 
 const router = Router();
 
-router.get('/Account/Login', (_req, res) => {
+function getPostLoginRedirect(roleName: string | undefined): string {
+  if (roleName === 'Admin') return '/Admin/Dashboard';
+  if (roleName === 'Student') return '/Student/Dashboard';
+  if (roleName === 'Doctor') return '/Profile';
+  return '/Home/Index';
+}
+
+router.get('/Account/Login', (req, res) => {
+  if (req.session.userId && req.session.role) {
+    return res.redirect(getPostLoginRedirect(req.session.role));
+  }
   res.render('account/login', {
     title: 'تسجيل الدخول',
     email: '',
@@ -65,10 +79,66 @@ router.post('/Account/Login', async (req, res, next) => {
     req.session.userId = user.id;
     req.session.role = user.role.name;
     req.session.fullName = user.fullName;
+    req.session.profilePicture = user.profilePicture ?? null;
 
-    if (user.role.name === 'Admin') return res.redirect('/Admin/Dashboard');
-    if (user.role.name === 'Student') return res.redirect('/Student/Dashboard');
-    return res.redirect('/Home/Index');
+    return res.redirect(getPostLoginRedirect(user.role.name));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Account/Avatar/:userId', requireAuth, async (req, res, next) => {
+  try {
+    const targetUserId = Number(req.params.userId);
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      return res.status(404).send('Not found');
+    }
+
+    if (req.session.userId !== targetUserId && req.session.role !== 'Admin') {
+      return res.status(403).send('Forbidden');
+    }
+
+    const user = await repo.getUserById(targetUserId);
+    if (!user) {
+      return res.status(404).send('Not found');
+    }
+
+    if (user.profilePicture) {
+      const filePath = resolvePrivateAvatarPath(user.profilePicture);
+      if (filePath && fs.existsSync(filePath)) {
+        const ext = path.extname(filePath).toLowerCase();
+        const mimeMap: Record<string, string> = {
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.png': 'image/png',
+          '.webp': 'image/webp',
+        };
+        res.setHeader('Content-Type', mimeMap[ext] || 'image/jpeg');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        return res.sendFile(filePath);
+      }
+    }
+
+    const initial = (user.fullName?.trim()?.[0] || '؟')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5C4033"/>
+      <stop offset="100%" stop-color="#A67B5B"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg)"/>
+  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#FFFDF9" font-family="sans-serif" font-size="52" font-weight="700">${initial}</text>
+</svg>`;
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(svg);
   } catch (err) {
     next(err);
   }

@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import path from 'path';
+import type { AdmissionHistoryEntry, AdmissionRequest } from './admissionHelper.js';
 
 export interface Role {
   id: number;
@@ -21,6 +22,7 @@ export interface User {
   passwordHash: string;
   roleId: number;
   gradeId: number | null;
+  profilePicture?: string | null;
 }
 
 export interface Subject {
@@ -67,6 +69,9 @@ export interface ImportRow {
   studentId: number;
   subjectId: number;
   gradeId: number;
+  action: 'insert' | 'update';
+  existingId?: number;
+  oldScore?: number;
 }
 
 export interface ImportError {
@@ -154,6 +159,7 @@ const subjects: Subject[] = loadInitialSubjects();
 
 const adminHash = bcrypt.hashSync('admin123', 10);
 const studentHash = bcrypt.hashSync('student123', 10);
+const doctorHash = bcrypt.hashSync('doctor123', 10);
 
 const users: User[] = [
   {
@@ -165,6 +171,7 @@ const users: User[] = [
     passwordHash: adminHash,
     roleId: 1,
     gradeId: null,
+    profilePicture: null,
   },
   {
     id: 2,
@@ -175,6 +182,7 @@ const users: User[] = [
     passwordHash: studentHash,
     roleId: 3,
     gradeId: 1,
+    profilePicture: null,
   },
   {
     id: 3,
@@ -185,6 +193,7 @@ const users: User[] = [
     passwordHash: studentHash,
     roleId: 3,
     gradeId: 1,
+    profilePicture: null,
   },
   {
     id: 4,
@@ -195,6 +204,18 @@ const users: User[] = [
     passwordHash: studentHash,
     roleId: 3,
     gradeId: 3,
+    profilePicture: null,
+  },
+  {
+    id: 5,
+    code: 'DOC01',
+    fullName: 'د. أنطونيوس صليب',
+    nationalId: '27503151234561',
+    email: 'doctor@seminary.edu',
+    passwordHash: doctorHash,
+    roleId: 2,
+    gradeId: null,
+    profilePicture: null,
   },
 ];
 
@@ -298,12 +319,17 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
   },
 ];
 
+const admissionRequests: AdmissionRequest[] = [];
+const admissionHistory: AdmissionHistoryEntry[] = [];
+
 let nextIds = {
   user: users.length + 1,
   subject: subjects.length + 1,
   book: books.length + 1,
   schedule: schedules.length + 1,
   gradeRecord: studentSubjectGrades.length + 1,
+  admissionRequest: 1,
+  admissionHistory: 1,
 };
 
 export const store = {
@@ -314,6 +340,8 @@ export const store = {
   books,
   schedules,
   studentSubjectGrades,
+  admissionRequests,
+  admissionHistory,
   nextId(key: keyof typeof nextIds): number {
     return nextIds[key]++;
   },

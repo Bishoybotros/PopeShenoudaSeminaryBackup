@@ -24,7 +24,7 @@
     .form-card {
         background: var(--card); border: 1px solid var(--border);
         border-radius: var(--radius); box-shadow: var(--shadow);
-        max-width: 540px; overflow: hidden;
+        max-width: 580px; overflow: hidden;
     }
     .form-card-header {
         padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border);
@@ -44,7 +44,7 @@
         display: block; width: 100%; padding: .6rem .9rem;
         border: 1.5px solid var(--border); border-radius: 9px;
         font-size: .88rem; color: #1e2535; background: var(--surface);
-        transition: border .2s, box-shadow .2s; outline: none; appearance: none;
+        transition: border .2s, box-shadow .2s; outline: none;
     }
     .form-control-adm:focus { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(26,58,92,.1); background: #fff; }
     .score-preview {
@@ -79,7 +79,7 @@
     </a>
     <div>
         <h1 class="adm-page-title">إضافة درجة طالب</h1>
-        <div class="adm-page-sub">تسجيل درجة جديدة لطالب في مادة معينة</div>
+        <div class="adm-page-sub">تسجيل درجة جديدة لطالب في الدور الأول أو الدور الثاني</div>
     </div>
 </div>
 
@@ -90,14 +90,22 @@
             <h5>بيانات الدرجة</h5>
         </div>
 
+        <% if (formError) { %>
+            <div class="alert alert-danger m-3 mb-0"><%= formError %></div>
+        <% } %>
+
         <form action="/Admin/AddStudentGrade" method="post" id="gradeForm">
             <div class="form-card-body">
                 <div class="form-group">
                     <label class="form-label">الطالب <span>*</span></label>
-                    <select name="StudentId" class="form-control-adm" required>
+                    <select name="StudentId" id="studentSelect" class="form-control-adm" required>
                         <option value="">— اختر الطالب —</option>
                         <% students.forEach(function(stu) { %>
-                            <option value="<%= stu.id %>"><%= stu.fullName %></option>
+                            <option value="<%= stu.id %>"
+                                    data-grade="<%= stu.gradeId || '' %>"
+                                    <%= formValues && formValues.StudentId === String(stu.id) ? 'selected' : '' %>>
+                                <%= stu.fullName %> (فرقة <%= stu.gradeId || 'غير محددة' %>)
+                            </option>
                         <% }); %>
                     </select>
                     <div class="validation-msg" id="stuErr">يرجى اختيار الطالب</div>
@@ -105,24 +113,29 @@
 
                 <div class="form-group">
                     <label class="form-label">المادة الدراسية <span>*</span></label>
-                    <select name="SubjectId" class="form-control-adm" required>
+                    <select name="SubjectId" id="subjectSelect" class="form-control-adm" required>
                         <option value="">— اختر المادة —</option>
                         <% subjects.forEach(function(sub) { %>
-                            <option value="<%= sub.id %>"><%= sub.name %> (فرقة <%= sub.gradeId %>)</option>
+                            <option value="<%= sub.id %>"
+                                    data-grade="<%= sub.gradeId %>"
+                                    data-max="<%= sub.maxScore %>"
+                                    <%= formValues && formValues.SubjectId === String(sub.id) ? 'selected' : '' %>>
+                                <%= sub.name %> (فرقة <%= sub.gradeId %> · الدرجة العظمى <%= sub.maxScore %>)
+                            </option>
                         <% }); %>
                     </select>
-                    <div class="validation-msg" id="subErr">يرجى اختيار المادة</div>
+                    <div class="validation-msg" id="subErr">يرجى اختيار مادة تنتمي لفرقة الطالب</div>
                 </div>
 
                 <div class="form-group">
                     <label class="form-label">
                         الدرجة <span>*</span>
-                        <span style="font-weight:400;color:#6b7280;font-size:.75rem">(0 – 100)</span>
+                        <span style="font-weight:400;color:#6b7280;font-size:.75rem">(0 – الحد الأقصى للمادة)</span>
                     </label>
-                    <input type="number" name="Score" id="scoreInput"
-                           min="0" max="100" placeholder="أدخل الدرجة"
-                           class="form-control-adm" required />
-                    <div class="validation-msg" id="scoreErr">يرجى إدخال درجة صحيحة بين 0 و 100</div>
+                    <input type="number" step="0.5" name="Score" id="scoreInput"
+                           min="0" value="<%= formValues ? formValues.Score : '' %>"
+                           placeholder="أدخل الدرجة" class="form-control-adm" required />
+                    <div class="validation-msg" id="scoreErr">يرجى إدخال درجة صحيحة</div>
 
                     <div class="score-preview" id="scorePreview" style="display:none">
                         <div class="score-bar-bg">
@@ -134,25 +147,36 @@
 
                 <div class="form-group">
                     <label class="form-label">الدور الدراسي <span>*</span></label>
-                    <select name="Round" class="form-control-adm" required>
-                        <option value="1">الدور الأول (منشور)</option>
-                        <option value="2">الدور الثاني (غير منشور حتى الاعتماد)</option>
+                    <select name="Round" id="roundSelect" class="form-control-adm" required>
+                        <option value="1" <%= !formValues || formValues.Round === '1' ? 'selected' : '' %>>الدور الأول</option>
+                        <option value="2" <%= formValues && formValues.Round === '2' ? 'selected' : '' %>>الدور الثاني (قيد المراجعة افتراضياً)</option>
                     </select>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">السنة الدراسية</label>
-                    <input type="number" name="Year" id="yearInput"
-                           min="0" value="2026"
-                           class="form-control-adm" placeholder="مثال: 2026" />
-                    <small style="color:#6b7280">اترك 0 إذا لم تكن محددة</small>
+                    <label class="form-label">السنة الدراسية <span>*</span></label>
+                    <select name="YearSelect" id="yearSelect" class="form-control-adm" required>
+                        <option value="">— اختر السنة الدراسية —</option>
+                        <% availableYears.forEach(function(y) { %>
+                            <option value="<%= y %>" <%= formValues && formValues.YearSelect === String(y) ? 'selected' : '' %>>
+                                <%= y === 0 ? '0 (السنة المسجلة / الأساسية)' : y %>
+                            </option>
+                        <% }); %>
+                        <option value="__custom__" <%= formValues && formValues.YearSelect === '__custom__' ? 'selected' : '' %>>إدخال سنة أخرى...</option>
+                    </select>
+                    <input type="number" name="YearCustom" id="yearCustom" min="0" max="9999"
+                           value="<%= formValues ? formValues.YearCustom : '' %>"
+                           class="form-control-adm mt-2"
+                           placeholder="أدخل السنة الدراسية يدوياً (مثال: 2025)"
+                           style="display:<%= formValues && formValues.YearSelect === '__custom__' ? 'block' : 'none' %>;" />
+                    <div class="validation-msg" id="yearErr">يرجى تحديد السنة الدراسية صراحةً</div>
                 </div>
 
                 <div class="form-group">
                     <label class="form-label">حالة النشر</label>
-                    <select name="IsPublished" class="form-control-adm">
-                        <option value="true" selected>منشور (يظهر للطلاب)</option>
-                        <option value="false">غير منشور (يخفي عن الطلاب حتى الاعتماد)</option>
+                    <select name="IsPublished" id="isPublishedSelect" class="form-control-adm">
+                        <option value="true" <%= formValues ? (formValues.IsPublished === 'true' ? 'selected' : '') : 'selected' %>>منشور (يظهر للطلاب)</option>
+                        <option value="false" <%= formValues && formValues.IsPublished === 'false' ? 'selected' : '' %>>قيد المراجعة / غير منشور (يخفى عن الطلاب حتى الاعتماد)</option>
                     </select>
                 </div>
             </div>
@@ -173,23 +197,59 @@
     const scorePreview = document.getElementById('scorePreview');
     const barFill = document.getElementById('scoreBarFill');
     const pill = document.getElementById('scorePill');
+    const studentSelect = document.getElementById('studentSelect');
+    const subjectSelect = document.getElementById('subjectSelect');
+    const roundSelect = document.getElementById('roundSelect');
+    const isPublishedSelect = document.getElementById('isPublishedSelect');
+    const yearSelect = document.getElementById('yearSelect');
+    const yearCustom = document.getElementById('yearCustom');
 
-    function getGrade(s) {
-        if (s >= 85) return { label: 'ممتاز', color: '#16803c', bg: 'rgba(22,128,60,.12)' };
-        if (s >= 75) return { label: 'جيد جداً', color: '#2563eb', bg: 'rgba(37,99,235,.1)' };
-        if (s >= 60) return { label: 'جيد', color: '#92400e', bg: 'rgba(184,147,58,.15)' };
-        if (s >= 50) return { label: 'مقبول', color: '#7c2d12', bg: 'rgba(124,45,18,.1)' };
-        return { label: 'راسب', color: '#dc2626', bg: 'rgba(220,38,38,.1)' };
+    function filterSubjectsByStudent() {
+        const selOpt = studentSelect.options[studentSelect.selectedIndex];
+        const stuGrade = selOpt ? selOpt.dataset.grade : '';
+        [...subjectSelect.options].forEach((opt, idx) => {
+            if (idx === 0) return;
+            const match = !stuGrade || opt.dataset.grade === stuGrade;
+            opt.hidden = !match;
+            opt.disabled = !match;
+        });
+        const curSub = subjectSelect.options[subjectSelect.selectedIndex];
+        if (curSub && curSub.disabled) {
+            subjectSelect.value = '';
+        }
+    }
+
+    studentSelect.addEventListener('change', filterSubjectsByStudent);
+    filterSubjectsByStudent();
+
+    roundSelect.addEventListener('change', () => {
+        isPublishedSelect.value = roundSelect.value === '2' ? 'false' : 'true';
+    });
+
+    yearSelect.addEventListener('change', () => {
+        const isCustom = yearSelect.value === '__custom__';
+        yearCustom.style.display = isCustom ? 'block' : 'none';
+        yearCustom.required = isCustom;
+    });
+
+    function getGrade(pct) {
+        if (pct >= 85) return { label: 'ممتاز', color: '#16803c', bg: 'rgba(22,128,60,.12)' };
+        if (pct >= 75) return { label: 'جيد جداً', color: '#2563eb', bg: 'rgba(37,99,235,.1)' };
+        if (pct >= 60) return { label: 'جيد', color: '#92400e', bg: 'rgba(184,147,58,.15)' };
+        if (pct >= 50) return { label: 'مقبول', color: '#7c2d12', bg: 'rgba(124,45,18,.1)' };
+        return { label: 'دور ثانٍ / راسب', color: '#dc2626', bg: 'rgba(220,38,38,.1)' };
     }
 
     scoreInput.addEventListener('input', () => {
-        const val = parseInt(scoreInput.value);
+        const val = parseFloat(scoreInput.value);
+        const subOpt = subjectSelect.options[subjectSelect.selectedIndex];
+        const maxScore = subOpt && subOpt.dataset.max ? parseFloat(subOpt.dataset.max) : 100;
         if (isNaN(val) || scoreInput.value === '') {
             scorePreview.style.display = 'none'; return;
         }
-        const clamped = Math.min(Math.max(val, 0), 100);
-        const g = getGrade(clamped);
-        barFill.style.width = clamped + '%';
+        const pct = maxScore > 0 ? Math.min(Math.max((val / maxScore) * 100, 0), 100) : 0;
+        const g = getGrade(pct);
+        barFill.style.width = pct + '%';
         barFill.style.background = g.color;
         pill.textContent = g.label;
         pill.style.color = g.color;
@@ -198,15 +258,19 @@
     });
 
     document.getElementById('gradeForm').addEventListener('submit', function(e) {
-        const stuSel = this.querySelector('[name="StudentId"]');
-        const subSel = this.querySelector('[name="SubjectId"]');
-        const scoreVal = parseInt(scoreInput.value);
+        const stuOpt = studentSelect.options[studentSelect.selectedIndex];
+        const subOpt = subjectSelect.options[subjectSelect.selectedIndex];
+        const subMax = subOpt && subOpt.dataset.max ? parseFloat(subOpt.dataset.max) : 100;
+        const scoreVal = parseFloat(scoreInput.value);
+        const gradeMismatch = stuOpt?.dataset.grade && subOpt?.dataset.grade && stuOpt.dataset.grade !== subOpt.dataset.grade;
+        const yearMissing = !yearSelect.value || (yearSelect.value === '__custom__' && yearCustom.value.trim() === '');
 
-        document.getElementById('stuErr').style.display = (!stuSel.value) ? 'block' : 'none';
-        document.getElementById('subErr').style.display = (!subSel.value) ? 'block' : 'none';
-        document.getElementById('scoreErr').style.display = (isNaN(scoreVal) || scoreVal < 0 || scoreVal > 100) ? 'block' : 'none';
+        document.getElementById('stuErr').style.display = !studentSelect.value ? 'block' : 'none';
+        document.getElementById('subErr').style.display = (!subjectSelect.value || gradeMismatch) ? 'block' : 'none';
+        document.getElementById('scoreErr').style.display = (isNaN(scoreVal) || scoreVal < 0 || scoreVal > subMax) ? 'block' : 'none';
+        document.getElementById('yearErr').style.display = yearMissing ? 'block' : 'none';
 
-        if (!stuSel.value || !subSel.value || isNaN(scoreVal) || scoreVal < 0 || scoreVal > 100) {
+        if (!studentSelect.value || !subjectSelect.value || gradeMismatch || isNaN(scoreVal) || scoreVal < 0 || scoreVal > subMax || yearMissing) {
             e.preventDefault();
         }
     });

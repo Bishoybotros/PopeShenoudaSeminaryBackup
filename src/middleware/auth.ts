@@ -1,10 +1,18 @@
 import { Request, Response, NextFunction } from 'express';
+import { repo } from '../repo.js';
 
 declare module 'express-session' {
   interface SessionData {
     userId?: number;
     role?: string;
     fullName?: string;
+    profilePicture?: string | null;
+    admissionFormToken?: string;
+    admissionConfirmation?: {
+      requestCode: string;
+      fullName: string;
+      submittedAt: string;
+    };
     tempData?: {
       alertType?: string;
       alertMessage?: string;
@@ -14,30 +22,47 @@ declare module 'express-session' {
   }
 }
 
-export function attachLocals(req: Request, res: Response, next: NextFunction) {
-  res.locals.currentPath = req.path;
-  res.locals.sessionUser = req.session.userId
-    ? {
-        id: req.session.userId,
-        role: req.session.role,
-        fullName: req.session.fullName,
+export async function attachLocals(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.locals.currentPath = req.path;
+
+    if (req.session.userId) {
+      const freshUser = await repo.getUserById(req.session.userId);
+      if (freshUser && freshUser.role) {
+        req.session.fullName = freshUser.fullName;
+        req.session.role = freshUser.role.name;
+        req.session.profilePicture = freshUser.profilePicture ?? null;
+        res.locals.sessionUser = {
+          id: freshUser.id,
+          role: freshUser.role.name,
+          fullName: freshUser.fullName,
+          email: freshUser.email,
+          profilePicture: freshUser.profilePicture ?? null,
+        };
+      } else {
+        res.locals.sessionUser = null;
       }
-    : null;
+    } else {
+      res.locals.sessionUser = null;
+    }
 
-  // Pop TempData-like flash messages from session once per render
-  const temp = req.session.tempData ?? {};
-  res.locals.tempData = {
-    alertType: temp.alertType ?? null,
-    alertMessage: temp.alertMessage ?? null,
-    success: temp.success ?? null,
-  };
-  if (req.session.tempData) {
-    delete req.session.tempData.alertType;
-    delete req.session.tempData.alertMessage;
-    delete req.session.tempData.success;
+    // Pop TempData-like flash messages from session once per render
+    const temp = req.session.tempData ?? {};
+    res.locals.tempData = {
+      alertType: temp.alertType ?? null,
+      alertMessage: temp.alertMessage ?? null,
+      success: temp.success ?? null,
+    };
+    if (req.session.tempData) {
+      delete req.session.tempData.alertType;
+      delete req.session.tempData.alertMessage;
+      delete req.session.tempData.success;
+    }
+
+    next();
+  } catch (err) {
+    next(err);
   }
-
-  next();
 }
 
 export function setFlash(

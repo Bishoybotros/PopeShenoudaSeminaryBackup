@@ -1,9 +1,21 @@
-import { Router } from 'express';
+import crypto from 'crypto';
+import { NextFunction, Request, Response, Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
+import { resolveExplicitAcademicYear } from '../gradesHelper.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { hashPassword } from '../password.js';
+import {
+  MAX_AVATAR_FILE_BYTES,
+  PRIVATE_AVATARS_DIR,
+  buildAvatarUrl,
+  getRoleArabicLabel,
+  resolvePrivateAvatarPath,
+  validateAvatarUpload,
+  validateIdentityPasswordPolicy,
+} from '../profileHelper.js';
 import { repo } from '../repo.js';
 import { ImportError, ImportPreview, ImportRow } from '../store.js';
 
@@ -28,6 +40,46 @@ const uploadExcel = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 },
 });
+
+const uploadUserAvatar = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_AVATAR_FILE_BYTES + 1024, files: 1 },
+});
+
+function wantsJson(req: Request): boolean {
+  const xhr = String(req.get('x-requested-with') ?? '').toLowerCase() === 'xmlhttprequest';
+  const accept = String(req.get('accept') ?? '').toLowerCase();
+  return xhr || accept.includes('application/json');
+}
+
+function handleAdminAvatarMulter(req: Request, res: Response, next: NextFunction) {
+  uploadUserAvatar.single('avatar')(req, res, (err: any) => {
+    if (err) {
+      const msg =
+        err?.code === 'LIMIT_FILE_SIZE'
+          ? 'حجم الصورة الشخصية يتجاوز الحد الأقصى المسموح به (5 ميجابايت).'
+          : 'حدث خطأ أثناء رفع الصورة الشخصية.';
+      if (wantsJson(req)) {
+        return res.status(400).json({ ok: false, message: msg });
+      }
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      return res.redirect(`/Students/Edit/${req.params.id}`);
+    }
+    next();
+  });
+}
+
+function safeUnlinkOldAvatar(previousFilename: string | null, newFilename: string | null) {
+  if (!previousFilename || previousFilename === newFilename) return;
+  const oldPath = resolvePrivateAvatarPath(previousFilename);
+  if (oldPath && fs.existsSync(oldPath)) {
+    try {
+      fs.unlinkSync(oldPath);
+    } catch {
+      // ignore cleanup failures
+    }
+  }
+}
 
 const roleOptions = [
   { id: 1, name: 'أدمن' },
@@ -73,14 +125,18 @@ router.get('/Admin/Dashboard', async (_req, res, next) => {
 
 router.get('/Admin/AddStudentGrade', async (_req, res, next) => {
   try {
-    const [students, subjects] = await Promise.all([
+    const [students, subjects, availableYears] = await Promise.all([
       repo.getStudentsOnly(),
       repo.getAllSubjects(),
+      repo.getDistinctGradeYears(),
     ]);
     res.render('admin/addStudentGrade', {
       title: 'إضافة درجة',
       students,
       subjects,
+      availableYears,
+      formError: null as string | null,
+      formValues: null as Record<string, string> | null,
     });
   } catch (err) {
     next(err);
@@ -92,28 +148,92 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
     const studentId = Number(req.body.StudentId);
     const subjectId = Number(req.body.SubjectId);
     const score = Number(req.body.Score);
-    const round = Number(req.body.Round ?? 1) === 2 ? 2 : 1;
-    const year = Number(req.body.Year ?? 0);
-    const isPublished = String(req.body.IsPublished ?? 'true') !== 'false';
+    const round = Number(req.body.Round ?? 1);
+    const year = resolveExplicitAcademicYear(req.body.YearSelect, req.body.YearCustom ?? req.body.Year);
+    const isPublished =
+      round === 2
+        ? String(req.body.IsPublished ?? 'false') === 'true'
+        : String(req.body.IsPublished ?? 'true') !== 'false';
+
+    const renderWithError = async (msg: string) => {
+      const [students, subjects, availableYears] = await Promise.all([
+        repo.getStudentsOnly(),
+        repo.getAllSubjects(),
+        repo.getDistinctGradeYears(),
+      ]);
+      return res.status(400).render('admin/addStudentGrade', {
+        title: 'إضافة درجة',
+        students,
+        subjects,
+        availableYears,
+        formError: msg,
+        formValues: {
+          StudentId: String(req.body.StudentId ?? ''),
+          SubjectId: String(req.body.SubjectId ?? ''),
+          Score: String(req.body.Score ?? ''),
+          Round: String(req.body.Round ?? '1'),
+          YearSelect: String(req.body.YearSelect ?? ''),
+          YearCustom: String(req.body.YearCustom ?? req.body.Year ?? ''),
+          IsPublished: String(isPublished),
+        },
+      });
+    };
 
     if (!Number.isInteger(studentId) || studentId <= 0 || !Number.isInteger(subjectId) || subjectId <= 0) {
-      setFlash(req, { alertType: 'error', alertMessage: 'يرجى اختيار الطالب والمادة بشكل صحيح.' });
-      return res.redirect('/Admin/AddStudentGrade');
+      return renderWithError('يرجى اختيار الطالب والمادة بشكل صحيح.');
     }
 
-    const student = await repo.getUserById(studentId);
-    if (!student) {
-      setFlash(req, { alertType: 'error', alertMessage: 'الطالب غير موجود.' });
-      return res.redirect('/Admin/AddStudentGrade');
+    if (round !== 1 && round !== 2) {
+      return renderWithError('يرجى اختيار الدور الدراسي الصحيح (1 للأول أو 2 للثاني).');
+    }
+
+    if (year === null) {
+      return renderWithError('يرجى تحديد السنة الدراسية صراحةً من القائمة أو بإدخال قيمة صحيحة.');
+    }
+
+    const [student, subject] = await Promise.all([
+      repo.getUserById(studentId),
+      repo.getSubjectById(subjectId),
+    ]);
+
+    if (!student || !student.gradeId || student.gradeId <= 0) {
+      return renderWithError('الطالب المحدد غير موجود أو غير مسجل في فرقة دراسية.');
+    }
+
+    if (!subject) {
+      return renderWithError('المادة الدراسية المحددة غير موجودة.');
+    }
+
+    if (subject.gradeId !== student.gradeId) {
+      return renderWithError(
+        `المادة (${subject.name}) لا تنتمي إلى الفرقة الدراسية الخاصة بالطالب (${student.fullName}).`
+      );
+    }
+
+    if (!Number.isFinite(score) || score < 0 || score > subject.maxScore) {
+      return renderWithError(`يجب أن تكون الدرجة بين 0 و ${subject.maxScore}.`);
+    }
+
+    const hasDup = await repo.findExistingGradeConflict({
+      studentId,
+      subjectId,
+      gradeId: student.gradeId,
+      year,
+      round,
+    });
+    if (hasDup) {
+      return renderWithError(
+        `يوجد سجل مسجل بالفعل لنفس الطالب والمادة والفرقة والسنة (${year}) والدور (${round === 2 ? 'الثاني' : 'الأول'}).`
+      );
     }
 
     await repo.createStudentGrade({
       studentId,
       subjectId,
-      gradeId: student.gradeId ?? 1,
-      score: Number.isFinite(score) ? score : 0,
+      gradeId: student.gradeId,
+      score,
       round,
-      year: Number.isFinite(year) ? year : 0,
+      year,
       isPublished,
     });
 
@@ -126,10 +246,16 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
 
 router.get('/Admin/AllStudentsGrades', async (_req, res, next) => {
   try {
-    const grades = await repo.getAllStudentGrades();
+    const [grades, allGradesList, availableYears] = await Promise.all([
+      repo.getAllStudentGrades(),
+      repo.getAllGrades(),
+      repo.getDistinctGradeYears(),
+    ]);
     res.render('admin/allStudentsGrades', {
       title: 'درجات الطلاب',
       grades,
+      gradeOptions: allGradesList.filter((g) => g.id >= 1 && g.id <= 4),
+      availableYears,
     });
   } catch (err) {
     next(err);
@@ -146,9 +272,40 @@ router.post('/Admin/PublishGrade', async (req, res, next) => {
 
     setFlash(req, {
       alertType: 'success',
-      alertMessage: 'تم اعتماد الدرجة بنجاح.',
-      success: 'تم اعتماد الدرجة بنجاح.',
+      alertMessage: 'تم اعتماد ونشر الدرجة بنجاح.',
+      success: 'تم اعتماد ونشر الدرجة بنجاح.',
     });
+    res.redirect('/Admin/AllStudentsGrades');
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Admin/PublishRoundTwoBulk', async (req, res, next) => {
+  try {
+    const gradeId = Number(req.body.gradeId);
+    const year = resolveExplicitAcademicYear(req.body.YearSelect, req.body.YearCustom ?? req.body.year);
+
+    if (!Number.isInteger(gradeId) || gradeId <= 0 || year === null) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'يرجى تحديد الفرقة الدراسية والسنة الدراسية صراحةً لنشر نتائج الدور الثاني.',
+      });
+      return res.redirect('/Admin/AllStudentsGrades');
+    }
+
+    const publishedCount = await repo.publishRoundTwoBulk({ gradeId, year });
+    if (publishedCount === 0) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'لا توجد نتائج دور ثانٍ قيد المراجعة لهذه الفرقة والسنة.',
+      });
+    } else {
+      setFlash(req, {
+        alertType: 'success',
+        alertMessage: `تم اعتماد ونشر ${publishedCount} نتيجة من الدور الثاني بنجاح.`,
+      });
+    }
     res.redirect('/Admin/AllStudentsGrades');
   } catch (err) {
     next(err);
@@ -231,14 +388,31 @@ router.get(['/Students', '/Students/Index'], async (_req, res, next) => {
   }
 });
 
-router.get('/Students/Create', (_req, res) => {
-  res.render('students/create', {
-    title: 'إضافة طالب',
-    student: { fullName: '', code: '', nationalId: '', email: '', roleId: 3, gradeId: 1 },
-    roleOptions,
-    gradeOptions,
-    fieldErrors: {} as Record<string, string>,
-  });
+router.get('/Students/Create', async (req, res, next) => {
+  try {
+    const admissionId = Number(req.query.admissionId);
+    let admissionRef: { id: number; requestCode: string; fullName: string } | null = null;
+    let prefillName = '';
+
+    if (Number.isInteger(admissionId) && admissionId > 0) {
+      const adm = await repo.getAdmissionRequestById(admissionId);
+      if (adm && adm.status === 'Accepted') {
+        admissionRef = { id: adm.id, requestCode: adm.requestCode, fullName: adm.fullName };
+        prefillName = adm.fullName;
+      }
+    }
+
+    res.render('students/create', {
+      title: 'إضافة طالب',
+      student: { fullName: prefillName, code: '', nationalId: '', email: '', roleId: 3, gradeId: 1 },
+      roleOptions,
+      gradeOptions,
+      fieldErrors: {} as Record<string, string>,
+      admissionRef,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.post('/Students/Create', async (req, res, next) => {
@@ -250,6 +424,7 @@ router.post('/Students/Create', async (req, res, next) => {
     const password = String(req.body.PasswordHash ?? '');
     const roleId = Number(req.body.RoleId ?? 3);
     const gradeId = Number(req.body.GradeId ?? 1);
+    const admissionId = Number(req.body.AdmissionRequestId ?? 0);
 
     const fieldErrors: Record<string, string> = {};
     if (!fullName) fieldErrors.FullName = 'الاسم الكامل مطلوب';
@@ -268,6 +443,14 @@ router.post('/Students/Create', async (req, res, next) => {
       }
     }
 
+    let admissionRef: { id: number; requestCode: string; fullName: string } | null = null;
+    if (Number.isInteger(admissionId) && admissionId > 0) {
+      const adm = await repo.getAdmissionRequestById(admissionId);
+      if (adm && adm.status === 'Accepted') {
+        admissionRef = { id: adm.id, requestCode: adm.requestCode, fullName: adm.fullName };
+      }
+    }
+
     if (Object.keys(fieldErrors).length > 0) {
       return res.render('students/create', {
         title: 'إضافة طالب',
@@ -275,10 +458,11 @@ router.post('/Students/Create', async (req, res, next) => {
         roleOptions,
         gradeOptions,
         fieldErrors,
+        admissionRef,
       });
     }
 
-    await repo.createUser({
+    const newUserId = await repo.createUser({
       fullName,
       code,
       nationalId,
@@ -287,6 +471,14 @@ router.post('/Students/Create', async (req, res, next) => {
       roleId,
       gradeId,
     });
+
+    if (admissionRef && newUserId > 0) {
+      await repo.markAdmissionStudentCreated(
+        admissionRef.id,
+        newUserId,
+        req.session.fullName || 'إدارة الكلية'
+      );
+    }
 
     res.redirect('/Students');
   } catch (err) {
@@ -303,11 +495,16 @@ router.get('/Students/Edit/:id', async (req, res, next) => {
     if (!student) return res.status(404).send('Not found');
 
     res.render('students/edit', {
-      title: 'تعديل بيانات الطالب',
+      title: 'إدارة وتعديل بيانات المستخدم',
       student,
       roleOptions,
       gradeOptions,
+      roleLabel: getRoleArabicLabel(student.role?.name),
+      avatarUrl: buildAvatarUrl(student.id, student.profilePicture),
       fieldErrors: {} as Record<string, string>,
+      formError: null as string | null,
+      resetErrors: [] as string[],
+      resetFieldErrors: {} as Record<string, string>,
     });
   } catch (err) {
     next(err);
@@ -322,18 +519,216 @@ router.post(['/Students/Edit', '/Students/Edit/:id'], async (req, res, next) => 
     const existing = await repo.getUserById(id);
     if (!existing) return res.status(404).send('Not found');
 
+    const fullName = String(req.body.FullName ?? existing.fullName).trim();
+    const code = String(req.body.Code ?? existing.code).trim();
+    const email = String(req.body.Email ?? existing.email).trim().toLowerCase();
+    const nationalId = String(req.body.NationalId ?? existing.nationalId).trim();
+    const roleId = Number(req.body.RoleId ?? existing.roleId);
+    const gradeId = roleId === 3 ? Number(req.body.GradeId ?? existing.gradeId ?? 1) : null;
+
+    const fieldErrors: Record<string, string> = {};
+    if (!fullName) fieldErrors.FullName = 'الاسم الكامل مطلوب';
+    if (!code) fieldErrors.Code = 'الكود مطلوب';
+    if (!nationalId) fieldErrors.NationalId = 'الرقم القومي مطلوب';
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      fieldErrors.Email = 'يرجى إدخال بريد إلكتروني صحيح';
+    }
+
+    if (email || code) {
+      const conflicts = await repo.checkUserEmailOrCodeConflict(email, code, id);
+      if (email && conflicts.emailExists) {
+        fieldErrors.Email = 'البريد الإلكتروني مستخدم بالفعل لحساب آخر';
+      }
+      if (code && conflicts.codeExists) {
+        fieldErrors.Code = 'الكود مستخدم بالفعل لحساب آخر';
+      }
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).render('students/edit', {
+        title: 'إدارة وتعديل بيانات المستخدم',
+        student: {
+          ...existing,
+          fullName,
+          code,
+          email,
+          nationalId,
+          roleId,
+          gradeId,
+        },
+        roleOptions,
+        gradeOptions,
+        roleLabel: getRoleArabicLabel(existing.role?.name),
+        avatarUrl: buildAvatarUrl(existing.id, existing.profilePicture),
+        fieldErrors,
+        formError: 'يرجى مراجعة البيانات المدخلة.',
+        resetErrors: [] as string[],
+        resetFieldErrors: {} as Record<string, string>,
+      });
+    }
+
     const ok = await repo.updateUser(id, {
-      fullName: String(req.body.FullName ?? existing.fullName).trim(),
-      code: String(req.body.Code ?? existing.code).trim(),
-      email: String(req.body.Email ?? existing.email).trim(),
-      nationalId: String(req.body.NationalId ?? existing.nationalId).trim(),
-      roleId: Number(req.body.RoleId ?? existing.roleId),
-      gradeId: Number(req.body.GradeId ?? existing.gradeId ?? 1),
-      newPassword: String(req.body.PasswordHash ?? '').trim() || undefined,
+      fullName,
+      code,
+      email,
+      nationalId,
+      roleId,
+      gradeId,
     });
 
     if (!ok) return res.status(404).send('Not found');
-    res.redirect('/Students');
+    setFlash(req, { alertType: 'success', alertMessage: 'تم تحديث بيانات المستخدم بنجاح.' });
+    res.redirect(`/Students/Edit/${id}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Students/:id/ResetPassword', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+
+    const student = await repo.getUserById(id);
+    if (!student) return res.status(404).send('Not found');
+
+    const newPassword = String(req.body.NewPassword ?? req.body.newPassword ?? '');
+    const confirmPassword = String(req.body.ConfirmPassword ?? req.body.confirmPassword ?? '');
+
+    const resetErrors: string[] = [];
+    const resetFieldErrors: Record<string, string> = {};
+
+    if (!newPassword) {
+      resetFieldErrors.NewPassword = 'يرجى إدخال كلمة المرور الجديدة.';
+    }
+    if (!confirmPassword) {
+      resetFieldErrors.ConfirmPassword = 'يرجى تأكيد كلمة المرور الجديدة.';
+    }
+    if (newPassword && confirmPassword && newPassword !== confirmPassword) {
+      resetFieldErrors.ConfirmPassword = 'كلمة المرور الجديدة وتأكيدها غير متطابقين.';
+    }
+    if (newPassword) {
+      const policy = validateIdentityPasswordPolicy(newPassword);
+      if (!policy.valid) {
+        resetErrors.push(...policy.errors);
+        if (!resetFieldErrors.NewPassword) {
+          resetFieldErrors.NewPassword = policy.errors[0];
+        }
+      }
+    }
+
+    if (resetErrors.length > 0 || Object.keys(resetFieldErrors).length > 0) {
+      return res.status(400).render('students/edit', {
+        title: 'إدارة وتعديل بيانات المستخدم',
+        student,
+        roleOptions,
+        gradeOptions,
+        roleLabel: getRoleArabicLabel(student.role?.name),
+        avatarUrl: buildAvatarUrl(student.id, student.profilePicture),
+        fieldErrors: {} as Record<string, string>,
+        formError: null as string | null,
+        resetErrors,
+        resetFieldErrors,
+      });
+    }
+
+    const hashed = hashPassword(newPassword);
+    await repo.updateUserPassword(id, hashed);
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: `تمت إعادة تعيين كلمة المرور لحساب (${student.fullName}) بنجاح.`,
+    });
+    res.redirect(`/Students/Edit/${id}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return wantsJson(req)
+        ? res.status(404).json({ ok: false, message: 'المستخدم غير موجود.' })
+        : res.status(404).send('Not found');
+    }
+
+    const targetUser = await repo.getUserById(id);
+    if (!targetUser) {
+      return wantsJson(req)
+        ? res.status(404).json({ ok: false, message: 'المستخدم غير موجود.' })
+        : res.status(404).send('Not found');
+    }
+
+    const validation = validateAvatarUpload(req.file);
+    if (!validation.ok) {
+      if (wantsJson(req)) {
+        return res.status(400).json({ ok: false, message: validation.message });
+      }
+      setFlash(req, { alertType: 'error', alertMessage: validation.message });
+      return res.redirect(`/Students/Edit/${id}`);
+    }
+
+    fs.mkdirSync(PRIVATE_AVATARS_DIR, { recursive: true });
+    const storedFilename = `u${id}_${crypto.randomUUID()}${validation.ext}`;
+    fs.writeFileSync(path.join(PRIVATE_AVATARS_DIR, storedFilename), req.file!.buffer);
+
+    const { updated, previousFilename } = await repo.updateUserAvatar(id, storedFilename);
+    if (!updated) {
+      safeUnlinkOldAvatar(storedFilename, null);
+      return res.status(404).send('Not found');
+    }
+
+    safeUnlinkOldAvatar(previousFilename, storedFilename);
+    if (req.session.userId === id) {
+      req.session.profilePicture = storedFilename;
+    }
+
+    const newAvatarUrl = buildAvatarUrl(id, storedFilename);
+    if (wantsJson(req)) {
+      return res.json({
+        ok: true,
+        message: 'تم تحديث الصورة الشخصية للمستخدم بنجاح.',
+        avatarUrl: newAvatarUrl,
+      });
+    }
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: 'تم تحديث الصورة الشخصية للمستخدم بنجاح.',
+    });
+    res.redirect(`/Students/Edit/${id}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Students/:id/Avatar/Delete', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+
+    const { updated, previousFilename } = await repo.updateUserAvatar(id, null);
+    if (!updated) return res.status(404).send('Not found');
+
+    safeUnlinkOldAvatar(previousFilename, null);
+    if (req.session.userId === id) {
+      req.session.profilePicture = null;
+    }
+
+    if (wantsJson(req)) {
+      return res.json({
+        ok: true,
+        message: 'تمت إزالة الصورة الشخصية للمستخدم.',
+      });
+    }
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: 'تمت إزالة الصورة الشخصية للمستخدم.',
+    });
+    res.redirect(`/Students/Edit/${id}`);
   } catch (err) {
     next(err);
   }
@@ -343,8 +738,12 @@ router.get('/Students/Delete/:id', async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const existing = await repo.getUserById(id);
     const ok = await repo.deleteUser(id);
     if (!ok) return res.status(404).send('Not found');
+    if (existing?.profilePicture) {
+      safeUnlinkOldAvatar(existing.profilePicture, null);
+    }
     res.redirect('/Students');
   } catch (err) {
     next(err);
@@ -367,10 +766,11 @@ router.get('/Grades/EditStudentGrade/:id', async (req, res, next) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
 
-    const [grade, students, subjects] = await Promise.all([
+    const [grade, students, subjects, availableYears] = await Promise.all([
       repo.getStudentGradeById(id),
       repo.getStudentsOnly(),
       repo.getAllSubjects(),
+      repo.getDistinctGradeYears(),
     ]);
     if (!grade) return res.status(404).send('Not found');
 
@@ -379,6 +779,8 @@ router.get('/Grades/EditStudentGrade/:id', async (req, res, next) => {
       grade,
       students,
       subjects,
+      availableYears,
+      formError: null as string | null,
     });
   } catch (err) {
     next(err);
@@ -391,13 +793,95 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
     const studentId = Number(req.body.StudentId);
     const subjectId = Number(req.body.SubjectId);
     const score = Number(req.body.Score);
+    const round = Number(req.body.Round ?? 1);
+    const year = resolveExplicitAcademicYear(req.body.YearSelect, req.body.YearCustom ?? req.body.Year);
+    const isPublished = String(req.body.IsPublished ?? 'true') === 'true';
 
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const existingGrade = await repo.getStudentGradeById(id);
+    if (!existingGrade) return res.status(404).send('Not found');
+
+    const renderEditError = async (msg: string) => {
+      const [students, subjects, availableYears] = await Promise.all([
+        repo.getStudentsOnly(),
+        repo.getAllSubjects(),
+        repo.getDistinctGradeYears(),
+      ]);
+      return res.status(400).render('grades/editStudentGrade', {
+        title: 'تعديل درجة',
+        grade: {
+          ...existingGrade,
+          studentId: Number.isInteger(studentId) && studentId > 0 ? studentId : existingGrade.studentId,
+          subjectId: Number.isInteger(subjectId) && subjectId > 0 ? subjectId : existingGrade.subjectId,
+          score: Number.isFinite(score) ? score : existingGrade.score,
+          round: round === 1 || round === 2 ? round : existingGrade.round,
+          year: year ?? existingGrade.year,
+          isPublished,
+        },
+        students,
+        subjects,
+        availableYears,
+        formError: msg,
+      });
+    };
+
+    if (!Number.isInteger(studentId) || studentId <= 0 || !Number.isInteger(subjectId) || subjectId <= 0) {
+      return renderEditError('يرجى اختيار الطالب والمادة بشكل صحيح.');
+    }
+
+    if (round !== 1 && round !== 2) {
+      return renderEditError('يرجى اختيار الدور الدراسي الصحيح (1 للأول أو 2 للثاني).');
+    }
+
+    if (year === null) {
+      return renderEditError('يرجى تحديد السنة الدراسية صراحةً.');
+    }
+
+    const [student, subject] = await Promise.all([
+      repo.getUserById(studentId),
+      repo.getSubjectById(subjectId),
+    ]);
+
+    if (!student || !student.gradeId || student.gradeId <= 0) {
+      return renderEditError('الطالب المحدد غير موجود أو ليس له فرقة دراسية.');
+    }
+
+    if (!subject) {
+      return renderEditError('المادة الدراسية المحددة غير موجودة.');
+    }
+
+    if (subject.gradeId !== student.gradeId) {
+      return renderEditError(
+        `المادة (${subject.name}) لا تنتمي إلى الفرقة الدراسية الخاصة بالطالب (${student.fullName}).`
+      );
+    }
+
+    if (!Number.isFinite(score) || score < 0 || score > subject.maxScore) {
+      return renderEditError(`يجب أن تكون الدرجة بين 0 و ${subject.maxScore}.`);
+    }
+
+    const hasDup = await repo.findExistingGradeConflict({
+      studentId,
+      subjectId,
+      gradeId: student.gradeId,
+      year,
+      round,
+      excludeId: id,
+    });
+    if (hasDup) {
+      return renderEditError(
+        `يوجد سجل آخر مطابق لنفس الطالب والمادة والفرقة والسنة (${year}) والدور (${round === 2 ? 'الثاني' : 'الأول'}).`
+      );
+    }
 
     const ok = await repo.updateStudentGrade(id, {
       studentId,
       subjectId,
-      score: Number.isFinite(score) ? score : 0,
+      gradeId: student.gradeId,
+      score,
+      round,
+      year,
+      isPublished,
     });
     if (!ok) return res.status(404).send('Not found');
 
@@ -510,17 +994,23 @@ router.get('/Subjects/Delete/:id', async (req, res, next) => {
 // =========================
 // IMPORT CONTROLLER
 // =========================
-router.get(['/Import', '/Import/Index'], (_req, res) => {
-  res.render('import/index', {
-    title: 'استيراد الدرجات',
-  });
+router.get(['/Import', '/Import/Index'], async (_req, res, next) => {
+  try {
+    const availableYears = await repo.getDistinctGradeYears();
+    res.render('import/index', {
+      title: 'استيراد الدرجات',
+      availableYears,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res) => {
   try {
     const file = req.file;
     const round = Number(req.body.round);
-    const year = Number(req.body.year ?? 0);
+    const year = resolveExplicitAcademicYear(req.body.YearSelect, req.body.YearCustom ?? req.body.year);
 
     if (!file || file.size === 0) {
       setFlash(req, { alertType: 'error', alertMessage: 'لم يتم اختيار ملف.' });
@@ -534,6 +1024,14 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
 
     if (round !== 1 && round !== 2) {
       setFlash(req, { alertType: 'error', alertMessage: 'يجب تحديد الدور (1 للأول أو 2 للثاني).' });
+      return res.redirect('/Import/Index');
+    }
+
+    if (year === null) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'يرجى تحديد السنة الدراسية صراحةً قبل استيراد الملف.',
+      });
       return res.redirect('/Import/Index');
     }
 
@@ -591,7 +1089,14 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       }
 
       const parsedScore = Number(scoreText);
-      const score = scoreText !== '' && !Number.isNaN(parsedScore) ? parsedScore : 0;
+      if (scoreText === '' || Number.isNaN(parsedScore)) {
+        errors.push({
+          row: excelRowNum,
+          message: `الصف ${excelRowNum}: الدرجة (${scoreText || 'فارغة'}) غير صالحة.`,
+          isConflict: false,
+        });
+        continue;
+      }
 
       const student = await repo.findUserByCode(studentCode);
       if (!student) {
@@ -606,7 +1111,7 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       if (!student.gradeId || student.gradeId <= 0) {
         errors.push({
           row: excelRowNum,
-          message: `الصف ${excelRowNum}: الطالب (${student.fullName}) ليس له GradeId.`,
+          message: `الصف ${excelRowNum}: الطالب (${student.fullName}) ليس له فرقة دراسية (GradeId).`,
           isConflict: false,
         });
         continue;
@@ -616,13 +1121,13 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       if (!subject) {
         errors.push({
           row: excelRowNum,
-          message: `الصف ${excelRowNum}: المادة (${subjectName}) غير موجودة للصف رقم (${student.gradeId}).`,
+          message: `الصف ${excelRowNum}: المادة (${subjectName}) غير موجودة أو لا تنتمي إلى فرقة الطالب رقم (${student.gradeId}).`,
           isConflict: false,
         });
         continue;
       }
 
-      if (score > subject.maxScore || score < 0) {
+      if (parsedScore > subject.maxScore || parsedScore < 0) {
         errors.push({
           row: excelRowNum,
           message: `الصف ${excelRowNum}: درجة مادة (${subject.name}) يجب أن تكون بين 0 و ${subject.maxScore}.`,
@@ -641,21 +1146,14 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
         continue;
       }
 
-      const existing = await repo.findExistingGradeConflict({
+      // Check existing record ONLY in the selected round (same-round upsert, other round untouched)
+      const existingSameRound = await repo.findExistingGradeRecord({
         studentId: student.id,
         subjectId: subject.id,
         gradeId: student.gradeId,
         year,
         round,
       });
-      if (existing) {
-        errors.push({
-          row: excelRowNum,
-          message: `الصف ${excelRowNum}: يوجد سجل قائم للطالب (${student.fullName}) - المادة (${subject.name}) - السنة (${year}) - الدور (${round}). البيانات القائمة محفوظة ولن تُ overridden.`,
-          isConflict: true,
-        });
-        continue;
-      }
 
       seenKeys.add(dupKey);
       validRows.push({
@@ -663,20 +1161,24 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
         studentCode,
         studentName: student.fullName,
         subjectName: subject.name,
-        score,
+        score: parsedScore,
         studentId: student.id,
         subjectId: subject.id,
         gradeId: student.gradeId,
+        action: existingSameRound ? 'update' : 'insert',
+        existingId: existingSameRound?.id,
+        oldScore: existingSameRound?.score,
       });
     }
 
+    const hasFileConflicts = errors.some((e) => e.isConflict);
     const preview: ImportPreview = {
       round,
       year,
       validRows,
       errors,
-      hasConflicts: errors.some((e) => e.isConflict),
-      canImport: !errors.some((e) => e.isConflict) && validRows.length > 0,
+      hasConflicts: hasFileConflicts,
+      canImport: !hasFileConflicts && errors.length === 0 && validRows.length > 0,
     };
 
     req.session.tempData = {
@@ -737,17 +1239,19 @@ router.post('/Import/ConfirmImport', async (req, res, next) => {
     if (!preview || !preview.canImport) {
       setFlash(req, {
         alertType: 'error',
-        alertMessage: 'لا يمكن الاستيراد بسبب وجود تضادات أو عدم وجود سجلات صالحة.',
+        alertMessage: 'لا يمكن الاستيراد بسبب وجود أخطاء أو تضادات أو عدم وجود سجلات صالحة.',
       });
       return res.redirect('/Import/Index');
     }
 
-    const importedCount = await repo.bulkImportGrades(
+    const { insertedCount, updatedCount } = await repo.bulkImportGrades(
       preview.validRows.map((row) => ({
         studentId: row.studentId,
         subjectId: row.subjectId,
         gradeId: row.gradeId,
         score: row.score,
+        action: row.action,
+        existingId: row.existingId,
       })),
       preview.year,
       preview.round
@@ -757,9 +1261,10 @@ router.post('/Import/ConfirmImport', async (req, res, next) => {
       delete req.session.tempData.importPreview;
     }
 
+    const roundLabel = preview.round === 2 ? 'الدور الثاني' : 'الدور الأول';
     setFlash(req, {
       alertType: 'success',
-      alertMessage: `تم استيراد ${importedCount} درجة بنجاح للدور ${preview.round}، السنة ${preview.year}.`,
+      alertMessage: `تم حفظ نتائج ${roundLabel} للسنة (${preview.year}) بنجاح: إضافة ${insertedCount} وتحديث ${updatedCount}.`,
     });
     res.redirect('/Admin/AllStudentsGrades');
   } catch (err) {

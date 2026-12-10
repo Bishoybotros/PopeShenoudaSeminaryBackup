@@ -48,6 +48,19 @@
     .btn-adm-secondary:hover { background: #4b5563; color: #fff; }
 
     .adm-content { padding: 1.5rem; }
+    .bulk-publish-bar {
+        background: #fffbeb; border: 1px solid #fde68a;
+        border-radius: var(--radius); padding: 1rem 1.25rem;
+        margin-bottom: 1.25rem; display: flex; align-items: center;
+        justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    }
+    .bulk-publish-bar h6 { margin: 0; color: #92400e; font-weight: 700; font-size: .92rem; }
+    .bulk-publish-form { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+    .bulk-publish-form select, .bulk-publish-form input {
+        border: 1px solid #fcd34d; border-radius: 8px;
+        padding: .42rem .75rem; font-size: .82rem; background: #fff;
+    }
+
     .filter-bar {
         background: var(--card); border: 1px solid var(--border);
         border-radius: var(--radius); padding: .9rem 1.25rem;
@@ -110,6 +123,11 @@
     .ss-val { font-size: 1.5rem; font-weight: 800; color: var(--navy); line-height: 1; }
     .ss-lbl { font-size: .75rem; color: #6b7280; margin-top: .2rem; }
     .empty-row td { text-align: center; padding: 3rem; color: #6b7280; }
+    .table-footer {
+        padding: .85rem 1.25rem; border-top: 1px solid var(--border);
+        display: flex; align-items: center; justify-content: space-between;
+        font-size: .8rem; color: #6b7280; flex-wrap: wrap; gap: .5rem;
+    }
 </style>
 
 <% if (tempData && tempData.alertMessage) { %>
@@ -131,6 +149,9 @@
             <i class="bi bi-house-door-fill"></i>
             لوحة التحكم
         </a>
+        <a href="/Import" class="btn-adm-secondary">
+            <i class="bi bi-file-earmark-excel-fill"></i> استيراد Excel
+        </a>
         <a href="/Admin/AddStudentGrade" class="btn-adm-primary">
             <i class="bi bi-person-plus-fill"></i> إضافة درجة
         </a>
@@ -140,10 +161,10 @@
 <%
   const passedCnt = grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length;
   const failedCnt = grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length;
+  const pendingR2Cnt = grades.filter(g => g.round === 2 && !g.isPublished).length;
   const avgVal = grades.length > 0
     ? Math.round((grades.reduce((s, g) => s + g.score, 0) / grades.length) * 10) / 10
     : '—';
-  const excCnt = grades.filter(g => ((g.score / (g.subject?.maxScore || 100)) * 100) >= 85).length;
 %>
 
 <div class="adm-content">
@@ -161,18 +182,55 @@
             <div class="ss-lbl">راسبون</div>
         </div>
         <div class="ss-box">
+            <div class="ss-val" style="color:#b45309"><%= pendingR2Cnt %></div>
+            <div class="ss-lbl">دور ثانٍ قيد المراجعة</div>
+        </div>
+        <div class="ss-box">
             <div class="ss-val" style="color:var(--gold)"><%= avgVal %></div>
             <div class="ss-lbl">متوسط الدرجات</div>
         </div>
-        <div class="ss-box">
-            <div class="ss-val" style="color:#16803c"><%= excCnt %></div>
-            <div class="ss-lbl">ممتازون</div>
+    </div>
+
+    <div class="bulk-publish-bar">
+        <div>
+            <h6><i class="bi bi-megaphone-fill"></i> اعتماد ونشر جماعي لنتائج الدور الثاني</h6>
+            <small style="color:#78350f">انشر جميع نتائج الدور الثاني قيد المراجعة لفرقة وسنة دراسية محددة</small>
         </div>
+        <form action="/Admin/PublishRoundTwoBulk" method="post" class="bulk-publish-form">
+            <select name="gradeId" required>
+                <option value="">— اختر الفرقة —</option>
+                <% gradeOptions.forEach(function(gr) { %>
+                    <option value="<%= gr.id %>">فرقة <%= gr.name %></option>
+                <% }); %>
+            </select>
+            <select name="YearSelect" id="bulkYearSelect" required>
+                <option value="">— اختر السنة —</option>
+                <% availableYears.forEach(function(y) { %>
+                    <option value="<%= y %>"><%= y === 0 ? '0 (السنة الأساسية)' : y %></option>
+                <% }); %>
+                <option value="__custom__">سنة أخرى...</option>
+            </select>
+            <input type="number" name="YearCustom" id="bulkYearCustom" min="0" max="9999"
+                   placeholder="السنة" style="width:95px; display:none;" />
+            <button type="submit" class="btn btn-sm btn-warning fw-bold">
+                <i class="bi bi-check2-all"></i> نشر الدور الثاني للفرقة
+            </button>
+        </form>
     </div>
 
     <div class="filter-bar">
         <i class="bi bi-search" style="color:#6b7280"></i>
         <input type="text" id="searchInput" placeholder="بحث باسم الطالب أو المادة...">
+        <select id="filterRound">
+            <option value="">كل الأدوار</option>
+            <option value="1">الدور الأول</option>
+            <option value="2">الدور الثاني</option>
+        </select>
+        <select id="filterPublish">
+            <option value="">كل حالات النشر</option>
+            <option value="published">منشور</option>
+            <option value="pending">قيد المراجعة</option>
+        </select>
         <select id="filterScore">
             <option value="">كل الدرجات</option>
             <option value="85">ممتاز (85% فأعلى)</option>
@@ -190,12 +248,13 @@
                     <th style="width:42px">#</th>
                     <th>الطالب</th>
                     <th>المادة</th>
-                    <th style="width:80px">الدور</th>
-                    <th style="width:80px">النشر</th>
-                    <th style="width:180px">التقدم</th>
+                    <th style="width:75px">السنة</th>
+                    <th style="width:85px">الدور</th>
+                    <th style="width:95px">الحالة</th>
+                    <th style="width:170px">التقدم</th>
                     <th style="width:90px">الدرجة</th>
-                    <th style="width:80px">التقدير</th>
-                    <th style="width:140px">إجراءات</th>
+                    <th style="width:95px">التقدير</th>
+                    <th style="width:170px">إجراءات</th>
                 </tr>
             </thead>
             <tbody>
@@ -218,7 +277,7 @@
                       : percentage >= 60 ? 'sc-av'
                       : 'sc-ps';
 
-                    const lbl = !isPassed ? 'راسب'
+                    const lbl = !isPassed ? (g.round === 2 ? 'دور ثانٍ / راسب' : 'راسب')
                       : percentage >= 85 ? 'ممتاز'
                       : percentage >= 75 ? 'جيد جداً'
                       : percentage >= 60 ? 'جيد'
@@ -229,21 +288,33 @@
                     <tr data-name="<%= (g.student?.fullName || '').toLowerCase() %>"
                         data-subject="<%= (g.subject?.name || '').toLowerCase() %>"
                         data-score="<%= percentage %>"
-                        data-passed="<%= isPassed ? 'true' : 'false' %>">
+                        data-passed="<%= isPassed ? 'true' : 'false' %>"
+                        data-round="<%= g.round %>"
+                        data-published="<%= g.isPublished ? 'published' : 'pending' %>">
                         <td style="color:#9ca3af;font-size:.8rem"><%= idx + 1 %></td>
                         <td>
                             <div class="student-cell">
-                                <div class="stu-avatar"><%= init %></div>
+                                <% if (g.student?.profilePicture) { %>
+                                    <img src="/Account/Avatar/<%= g.student.id %>?v=<%= encodeURIComponent(g.student.profilePicture) %>"
+                                         alt="<%= g.student?.fullName %>"
+                                         class="stu-avatar"
+                                         style="object-fit:cover; background:none;" />
+                                <% } else { %>
+                                    <div class="stu-avatar"><%= init %></div>
+                                <% } %>
                                 <span class="stu-name"><%= g.student?.fullName %></span>
                             </div>
                         </td>
                         <td style="color:#4b5563"><%= g.subject?.name %></td>
+                        <td><%= g.year %></td>
                         <td>
-                            <span class="badge <%= g.round === 2 ? 'bg-info' : 'bg-secondary' %>">دور <%= g.round %></span>
+                            <span class="badge <%= g.round === 2 ? 'bg-info text-dark' : 'bg-secondary' %>">
+                                <%= g.round === 2 ? 'دور ثانٍ' : 'دور أول' %>
+                            </span>
                         </td>
                         <td>
-                            <span class="badge <%= g.isPublished ? 'bg-success' : 'bg-warning' %>">
-                                <%= g.isPublished ? 'منشور' : 'مسودة' %>
+                            <span class="badge <%= g.isPublished ? 'bg-success' : 'bg-warning text-dark' %>">
+                                <%= g.isPublished ? 'منشور' : 'قيد المراجعة' %>
                             </span>
                         </td>
                         <td>
@@ -260,15 +331,15 @@
                             <% if (!g.isPublished) { %>
                                 <form action="/Admin/PublishGrade" method="post" style="display:inline">
                                     <input type="hidden" name="id" value="<%= g.id %>" />
-                                    <button type="submit" class="btn btn-sm btn-success">
+                                    <button type="submit" class="btn btn-sm btn-success" title="اعتماد ونشر">
                                         <i class="bi bi-check-circle"></i> اعتماد
                                     </button>
                                 </form>
                             <% } %>
-                            <a href="/Grades/EditStudentGrade/<%= g.id %>" class="btn btn-sm btn-outline-primary">
+                            <a href="/Grades/EditStudentGrade/<%= g.id %>" class="btn btn-sm btn-outline-primary" title="تعديل">
                                 <i class="bi bi-pencil"></i>
                             </a>
-                            <a href="/Grades/Delete/<%= g.id %>" class="btn btn-sm btn-outline-danger" onclick="return confirm('هل أنت متأكد؟')">
+                            <a href="/Grades/Delete/<%= g.id %>" class="btn btn-sm btn-outline-danger" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
                                 <i class="bi bi-trash"></i>
                             </a>
                         </td>
@@ -276,7 +347,7 @@
                 <% }); %>
                 <% if (grades.length === 0) { %>
                     <tr>
-                        <td colspan="9" class="empty-row">
+                        <td colspan="10" class="empty-row">
                             <i class="bi bi-bar-chart" style="font-size:2rem;display:block;margin-bottom:.5rem;color:#d1d5db"></i>
                             لا توجد درجات مسجّلة بعد
                         </td>
@@ -284,6 +355,14 @@
                 <% } %>
             </tbody>
         </table>
+        <div class="table-footer">
+            <span id="countLabel">عرض <%= grades.length %> من <%= grades.length %></span>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" id="prevPage" class="btn btn-sm btn-outline-secondary">السابق</button>
+                <span id="pageInfo" style="font-weight:600;color:var(--navy);"></span>
+                <button type="button" id="nextPage" class="btn btn-sm btn-outline-secondary">التالي</button>
+            </div>
+        </div>
         <div class="preloader">
             <span>LOADING</span>
             <span class="loader"></span>
@@ -292,21 +371,55 @@
 </div>
 
 <script>
+    const bulkYearSelect = document.getElementById('bulkYearSelect');
+    const bulkYearCustom = document.getElementById('bulkYearCustom');
+    if (bulkYearSelect && bulkYearCustom) {
+        bulkYearSelect.addEventListener('change', () => {
+            const isCustom = bulkYearSelect.value === '__custom__';
+            bulkYearCustom.style.display = isCustom ? 'inline-block' : 'none';
+            bulkYearCustom.required = isCustom;
+        });
+    }
+
     const searchInput = document.getElementById('searchInput');
+    const filterRound = document.getElementById('filterRound');
+    const filterPublish = document.getElementById('filterPublish');
     const filterSelect = document.getElementById('filterScore');
     const rows = [...document.querySelectorAll('#gradesTable tbody tr[data-name]')];
+    const countLabel = document.getElementById('countLabel');
+    const pageInfo = document.getElementById('pageInfo');
+    const prevPageBtn = document.getElementById('prevPage');
+    const nextPageBtn = document.getElementById('nextPage');
+    const pageSize = 25;
+    let currentPage = 1;
+    let filteredRows = [...rows];
+
+    function renderPage() {
+        rows.forEach(r => r.style.display = 'none');
+        const start = (currentPage - 1) * pageSize;
+        filteredRows.slice(start, start + pageSize).forEach(r => r.style.display = '');
+        const totalPages = Math.ceil(filteredRows.length / pageSize) || 1;
+        pageInfo.textContent = `صفحة ${currentPage} من ${totalPages}`;
+        countLabel.textContent = `عرض ${filteredRows.length} من ${rows.length}`;
+        prevPageBtn.disabled = currentPage === 1;
+        nextPageBtn.disabled = currentPage === totalPages;
+    }
 
     function applyFilter() {
         const q = searchInput.value.toLowerCase().trim();
+        const rnd = filterRound.value;
+        const pub = filterPublish.value;
         const rng = filterSelect.value;
 
-        rows.forEach(r => {
+        filteredRows = rows.filter(r => {
             const name = r.dataset.name || '';
             const subject = r.dataset.subject || '';
             const score = parseFloat(r.dataset.score) || 0;
             const passed = r.dataset.passed === 'true';
 
             const matchQ = !q || name.includes(q) || subject.includes(q);
+            const matchRnd = !rnd || r.dataset.round === rnd;
+            const matchPub = !pub || r.dataset.published === pub;
             let matchRng = true;
             if (rng === '85') matchRng = score >= 85;
             else if (rng === '75') matchRng = score >= 75 && score < 85;
@@ -314,12 +427,23 @@
             else if (rng === '50') matchRng = passed && score < 60;
             else if (rng === '0') matchRng = !passed;
 
-            r.style.display = (matchQ && matchRng) ? '' : 'none';
+            return matchQ && matchRnd && matchPub && matchRng;
         });
+
+        currentPage = 1;
+        renderPage();
     }
 
+    prevPageBtn.addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(); } });
+    nextPageBtn.addEventListener('click', () => {
+        const totalPages = Math.ceil(filteredRows.length / pageSize);
+        if (currentPage < totalPages) { currentPage++; renderPage(); }
+    });
     searchInput.addEventListener('input', applyFilter);
+    filterRound.addEventListener('change', applyFilter);
+    filterPublish.addEventListener('change', applyFilter);
     filterSelect.addEventListener('change', applyFilter);
+    applyFilter();
 
     document.addEventListener("DOMContentLoaded", function () {
         const alert = document.querySelector(".custom-alert");

@@ -2,101 +2,137 @@
 
 <style>
     :root {
-        --navy: #1a3a5c; --gold: #b8933a; --surface: #f0f2f5;
-        --card: #fff; --border: #e4e7ec; --radius: 12px; --shadow: 0 2px 12px rgba(26,58,92,.08);
+        --navy: #5C4033; --gold: #C69C6D; --surface: #F7F1EA;
+        --card: #FFFDF9; --border: #E6D8C9; --radius: 14px; --shadow: 0 4px 16px rgba(92,64,51,.09);
     }
+    body { background: #F5EFE6; }
     .adm-page-header {
         background: var(--card); border-bottom: 1px solid var(--border);
-        padding: 1.25rem 1.5rem; display: flex; align-items: center; gap: .75rem;
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
     }
     .adm-page-title { font-size: 1.1rem; font-weight: 700; color: var(--navy); margin: 0; }
-    .adm-page-sub { font-size: .8rem; color: #6b7280; margin-top: .15rem; }
+    .adm-page-sub { font-size: .8rem; color: #8B7355; margin-top: .15rem; }
     .back-btn {
-        display: inline-flex; align-items: center; gap: .4rem; color: #6b7280;
-        text-decoration: none; font-size: .83rem; padding: .4rem .75rem;
+        display: inline-flex; align-items: center; gap: .4rem; color: #5C4033;
+        text-decoration: none; font-size: .83rem; padding: .4rem .85rem;
         border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
     }
     .adm-content { padding: 1.5rem; }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.15rem; }
+    @media (max-width: 767px) { .form-grid { grid-template-columns: 1fr; } }
     .span-2 { grid-column: 1 / -1; }
     .form-card {
         background: var(--card); border: 1px solid var(--border);
-        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 720px; overflow: hidden;
+        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 820px; overflow: hidden;
+        margin-bottom: 1.5rem;
     }
     .form-card-header {
-        padding: 1.1rem 1.5rem; border-bottom: 1px solid var(--border);
+        padding: 1rem 1.5rem; border-bottom: 1px solid var(--border);
         display: flex; align-items: center; gap: .85rem;
     }
     .form-card-icon {
         width: 34px; height: 34px; border-radius: 8px;
-        background: rgba(37,99,235,.1); display: flex;
-        align-items: center; justify-content: center; color: #2563eb; font-size: 1rem;
+        background: rgba(111,78,55,.12); display: flex;
+        align-items: center; justify-content: center; color: #6F4E37; font-size: 1rem;
     }
     .form-card-header h5 { font-size: .95rem; font-weight: 700; color: var(--navy); margin: 0; }
     .student-strip {
-        background: rgba(26,58,92,.03); border-bottom: 1px solid var(--border);
-        padding: 1rem 1.5rem; display: flex; align-items: center; gap: .85rem;
+        background: rgba(198,156,109,.1); border-bottom: 1px solid var(--border);
+        padding: 1.1rem 1.5rem; display: flex; align-items: center; justify-content: space-between;
+        gap: 1rem; flex-wrap: wrap;
     }
     .stu-avatar-lg {
-        width: 48px; height: 48px; border-radius: 50%;
-        background: linear-gradient(135deg, var(--navy), #234d7a); color: #fff;
+        width: 68px; height: 68px; border-radius: 50%;
+        background: linear-gradient(135deg, #5C4033, #A67B5B); color: #fff;
         display: flex; align-items: center; justify-content: center;
-        font-size: 1.3rem; font-weight: 700; flex-shrink: 0;
+        font-size: 1.6rem; font-weight: 700; flex-shrink: 0;
+        object-fit: cover; border: 3px solid #C69C6D;
     }
-    .stu-strip-name { font-size: .95rem; font-weight: 700; color: var(--navy); }
-    .stu-strip-meta { font-size: .77rem; color: #6b7280; margin-top: .1rem; }
+    .stu-strip-name { font-size: 1rem; font-weight: 700; color: var(--navy); }
+    .stu-strip-meta { font-size: .8rem; color: #8B7355; margin-top: .15rem; }
     .form-card-body { padding: 1.5rem; }
-    .form-label { display: block; font-size: .78rem; font-weight: 700; color: var(--navy); margin-bottom: .4rem; }
+    .form-label { display: block; font-size: .8rem; font-weight: 700; color: var(--navy); margin-bottom: .4rem; }
     .form-label .req { color: #dc2626; }
-    .form-label .opt { color: #9ca3af; font-weight: 400; font-size: .72rem; }
     .form-control-adm {
         display: block; width: 100%; padding: .58rem .9rem;
         border: 1.5px solid var(--border); border-radius: 9px;
         font-size: .875rem; color: #1e2535; background: var(--surface); outline: none;
     }
-    .pass-wrap { position: relative; }
-    .pass-wrap .form-control-adm { padding-left: 2.5rem; }
-    .pass-toggle {
-        position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
-        background: none; border: none; color: #9ca3af; cursor: pointer; padding: 0; font-size: .9rem;
-    }
+    .form-control-adm:focus { border-color: #6F4E37; background: #fff; }
     .section-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: .75rem; margin: .25rem 0; }
-    .section-divider span { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #9ca3af; white-space: nowrap; }
+    .section-divider span { font-size: .72rem; font-weight: 700; letter-spacing: .08em; color: #8B7355; white-space: nowrap; }
     .section-divider hr { flex: 1; border-color: var(--border); margin: 0; }
     .form-card-footer { padding: 1.1rem 1.5rem; border-top: 1px solid var(--border); display: flex; align-items: center; gap: .75rem; }
     .btn-save {
         display: inline-flex; align-items: center; gap: .4rem;
-        background: #2563eb; color: #fff; padding: .6rem 1.5rem;
+        background: #6F4E37; color: #fff; padding: .6rem 1.4rem;
         border-radius: 9px; font-size: .875rem; font-weight: 600; border: none; cursor: pointer;
     }
+    .btn-save:hover { background: #4B3621; color: #fff; }
     .btn-cancel {
-        display: inline-flex; align-items: center; gap: .4rem; color: #6b7280;
+        display: inline-flex; align-items: center; gap: .4rem; color: #5C4033;
         text-decoration: none; font-size: .875rem; padding: .6rem 1.1rem;
-        border-radius: 9px; border: 1px solid var(--border);
+        border-radius: 9px; border: 1px solid var(--border); background: #fff;
     }
-    .form-control-adm.changed { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
 </style>
 
 <div class="adm-page-header">
-    <a href="/Students" class="back-btn"><i class="bi bi-arrow-right"></i> رجوع</a>
+    <a href="/Students" class="back-btn"><i class="bi bi-arrow-right"></i> رجوع للقائمة</a>
     <div>
-        <h1 class="adm-page-title">تعديل بيانات الطالب</h1>
-        <div class="adm-page-sub">تحديث معلومات <%= student.fullName %></div>
+        <h1 class="adm-page-title">إدارة وتعديل بيانات المستخدم</h1>
+        <div class="adm-page-sub"><%= student.fullName %> · <%= roleLabel %></div>
     </div>
 </div>
 
 <div class="adm-content">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" style="max-width:820px;" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <% if (formError) { %>
+        <div class="alert alert-danger shadow-sm mb-3" style="max-width:820px;"><%= formError %></div>
+    <% } %>
+
+    <!-- PROFILE & AVATAR MANAGEMENT CARD -->
     <div class="form-card">
         <div class="form-card-header">
             <div class="form-card-icon"><i class="bi bi-pencil-fill"></i></div>
-            <h5>تعديل بيانات الطالب</h5>
+            <h5>البيانات الأساسية والصورة الشخصية</h5>
         </div>
 
         <div class="student-strip">
-            <div class="stu-avatar-lg"><%= student.fullName?.length > 0 ? student.fullName[0] : '؟' %></div>
-            <div>
-                <div class="stu-strip-name"><%= student.fullName %></div>
-                <div class="stu-strip-meta">كود: <%= student.code %> · #<%= student.id %></div>
+            <div class="d-flex align-items-center gap-3">
+                <% if (avatarUrl) { %>
+                    <img src="<%= avatarUrl %>" alt="<%= student.fullName %>" class="stu-avatar-lg" />
+                <% } else { %>
+                    <div class="stu-avatar-lg"><%= student.fullName?.length > 0 ? student.fullName[0] : '؟' %></div>
+                <% } %>
+                <div>
+                    <div class="stu-strip-name"><%= student.fullName %></div>
+                    <div class="stu-strip-meta">كود: <%= student.code %> · الدور: <%= roleLabel %> · #<%= student.id %></div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <label for="adminAvatarInput" class="btn btn-sm text-white fw-semibold mb-0" style="background:#6F4E37; cursor:pointer;">
+                    <i class="bi bi-camera-fill me-1"></i>
+                    <%= avatarUrl ? 'تغيير واقتصاص الصورة' : 'رفع صورة شخصية' %>
+                </label>
+                <input type="file"
+                       id="adminAvatarInput"
+                       class="d-none"
+                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+                <% if (avatarUrl) { %>
+                    <form action="/Students/<%= student.id %>/Avatar/Delete" method="post" class="m-0">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-trash"></i> إزالة الصورة
+                        </button>
+                    </form>
+                <% } %>
             </div>
         </div>
 
@@ -104,43 +140,35 @@
             <input type="hidden" name="Id" value="<%= student.id %>" />
             <div class="form-card-body">
                 <div class="form-grid">
-                    <div class="section-divider span-2"><span>البيانات الشخصية</span><hr></div>
+                    <div class="section-divider span-2"><span>البيانات الشخصية والأكاديمية</span><hr></div>
 
                     <div class="form-group">
                         <label class="form-label">الاسم الكامل <span class="req">*</span></label>
-                        <input name="FullName" value="<%= student.fullName %>" class="form-control-adm trackable" />
+                        <input name="FullName" value="<%= student.fullName %>" class="form-control-adm" required />
+                        <% if (fieldErrors.FullName) { %><div class="text-danger small mt-1"><%= fieldErrors.FullName %></div><% } %>
                     </div>
 
                     <div class="form-group">
                         <label class="form-label">الكود <span class="req">*</span></label>
-                        <input name="Code" value="<%= student.code %>" class="form-control-adm trackable" />
+                        <input name="Code" value="<%= student.code %>" class="form-control-adm" required />
+                        <% if (fieldErrors.Code) { %><div class="text-danger small mt-1"><%= fieldErrors.Code %></div><% } %>
                     </div>
 
                     <div class="form-group">
                         <label class="form-label">الرقم القومي <span class="req">*</span></label>
-                        <input name="NationalId" value="<%= student.nationalId %>" class="form-control-adm trackable" maxlength="14" />
+                        <input name="NationalId" value="<%= student.nationalId %>" class="form-control-adm" maxlength="14" required />
+                        <% if (fieldErrors.NationalId) { %><div class="text-danger small mt-1"><%= fieldErrors.NationalId %></div><% } %>
                     </div>
 
                     <div class="form-group">
                         <label class="form-label">البريد الإلكتروني <span class="req">*</span></label>
-                        <input name="Email" type="email" value="<%= student.email %>" class="form-control-adm trackable" />
+                        <input name="Email" type="email" value="<%= student.email %>" class="form-control-adm" required />
+                        <% if (fieldErrors.Email) { %><div class="text-danger small mt-1"><%= fieldErrors.Email %></div><% } %>
                     </div>
-
-                    <div class="section-divider span-2"><span>بيانات الحساب</span><hr></div>
-
-                    <div class="form-group">
-                        <label class="form-label">كلمة المرور <span class="opt">(اتركها فارغة للإبقاء على الحالية)</span></label>
-                        <div class="pass-wrap">
-                            <input name="PasswordHash" type="password" id="passInput" class="form-control-adm trackable" placeholder="••••••••" />
-                            <button type="button" class="pass-toggle" onclick="togglePass()"><i class="bi bi-eye-fill" id="passEye"></i></button>
-                        </div>
-                    </div>
-
-                    <div></div>
 
                     <div class="form-group">
                         <label class="form-label">الدور <span class="req">*</span></label>
-                        <select name="RoleId" class="form-control-adm trackable">
+                        <select name="RoleId" class="form-control-adm">
                             <% roleOptions.forEach(function(r) { %>
                                 <option value="<%= r.id %>" <%= Number(student.roleId) === r.id ? 'selected' : '' %>><%= r.name %></option>
                             <% }); %>
@@ -148,8 +176,8 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label">السنة الدراسية <span class="req">*</span></label>
-                        <select name="GradeId" class="form-control-adm trackable">
+                        <label class="form-label">السنة الدراسية</label>
+                        <select name="GradeId" class="form-control-adm">
                             <% gradeOptions.forEach(function(g) { %>
                                 <option value="<%= g.id %>" <%= Number(student.gradeId) === g.id ? 'selected' : '' %>><%= g.name %></option>
                             <% }); %>
@@ -163,21 +191,98 @@
                 <a href="/Students" class="btn-cancel">إلغاء</a>
             </div>
         </form>
-        <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
+    </div>
+
+    <!-- DEDICATED ADMIN PASSWORD RESET CARD -->
+    <div class="form-card">
+        <div class="form-card-header" style="background:rgba(180,83,9,.06);">
+            <div class="form-card-icon" style="background:rgba(180,83,9,.14); color:#b45309;"><i class="bi bi-key-fill"></i></div>
+            <h5>إعادة تعيين كلمة المرور (إجراء إداري مستقل)</h5>
+        </div>
+
+        <form action="/Students/<%= student.id %>/ResetPassword" method="post" novalidate>
+            <div class="form-card-body">
+                <p class="small text-muted mb-3">
+                    تُستخدم هذه الأداة لإصدار كلمة مرور جديدة مشفّرة للمستخدم وفق سياسات الأمان المعتمدة (حرف كبير، حرف صغير، رقم، ورمز خاص، 6 أحرف على الأقل).
+                </p>
+
+                <% if (resetErrors && resetErrors.length > 0) { %>
+                    <div class="alert alert-danger small">
+                        <ul class="mb-0 ps-3">
+                            <% resetErrors.forEach(function(e) { %>
+                                <li><%= e %></li>
+                            <% }); %>
+                        </ul>
+                    </div>
+                <% } %>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label class="form-label" for="adminResetNewPwd">كلمة المرور الجديدة <span class="req">*</span></label>
+                        <div class="input-group">
+                            <input type="password"
+                                   id="adminResetNewPwd"
+                                   name="NewPassword"
+                                   class="form-control form-control-adm <%= resetFieldErrors.NewPassword ? 'is-invalid' : '' %>"
+                                   autocomplete="new-password"
+                                   required />
+                            <button type="button" class="btn btn-outline-secondary admin-pwd-toggle" data-target="adminResetNewPwd">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
+                        <% if (resetFieldErrors.NewPassword) { %>
+                            <div class="text-danger small mt-1"><%= resetFieldErrors.NewPassword %></div>
+                        <% } %>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="adminResetConfirmPwd">تأكيد كلمة المرور الجديدة <span class="req">*</span></label>
+                        <div class="input-group">
+                            <input type="password"
+                                   id="adminResetConfirmPwd"
+                                   name="ConfirmPassword"
+                                   class="form-control form-control-adm <%= resetFieldErrors.ConfirmPassword ? 'is-invalid' : '' %>"
+                                   autocomplete="new-password"
+                                   required />
+                            <button type="button" class="btn btn-outline-secondary admin-pwd-toggle" data-target="adminResetConfirmPwd">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                        </div>
+                        <% if (resetFieldErrors.ConfirmPassword) { %>
+                            <div class="text-danger small mt-1"><%= resetFieldErrors.ConfirmPassword %></div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-card-footer">
+                <button type="submit" class="btn btn-warning fw-bold text-dark">
+                    <i class="bi bi-shield-lock-fill me-1"></i>
+                    تعيين كلمة المرور الجديدة
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 
+<%- include('../partials/avatarCropperModal') %>
 <script>
-    document.querySelectorAll('.trackable').forEach(el => {
-        const orig = el.value;
-        el.addEventListener('input', () => { el.classList.toggle('changed', el.value !== orig); });
-    });
-    function togglePass() {
-        const inp = document.getElementById('passInput');
-        const eye = document.getElementById('passEye');
-        inp.type = inp.type === 'password' ? 'text' : 'password';
-        eye.className = inp.type === 'password' ? 'bi bi-eye-fill' : 'bi bi-eye-slash-fill';
+    if (window.initAvatarCropper) {
+        window.initAvatarCropper({
+            inputId: 'adminAvatarInput',
+            uploadUrl: '/Students/<%= student.id %>/Avatar'
+        });
     }
+    document.querySelectorAll('.admin-pwd-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const id = btn.getAttribute('data-target');
+            const inp = id ? document.getElementById(id) : null;
+            if (!inp) return;
+            const icon = btn.querySelector('i');
+            inp.type = inp.type === 'password' ? 'text' : 'password';
+            if (icon) icon.className = inp.type === 'password' ? 'bi bi-eye' : 'bi bi-eye-slash';
+        });
+    });
 </script>
 
 <%- include('../partials/layoutBottom') %>

@@ -193,8 +193,9 @@
         </select>
         <select id="filterRole">
             <option value="">كل الأدوار</option>
-            <option value="3">Student</option>
-            <option value="1">Admin</option>
+            <option value="3">طالب</option>
+            <option value="2">معلم</option>
+            <option value="1">مشرف</option>
         </select>
     </div>
 
@@ -228,7 +229,7 @@
                 <% students.forEach(function(item, idx) {
                     const init = item.fullName?.length > 0 ? item.fullName[0] : '؟';
                     const roleClass = item.role?.name === 'Admin' ? 'role-admin' : 'role-student';
-                    const roleName = item.role?.name === 'Admin' ? 'مشرف' : 'طالب';
+                    const roleName = item.role?.name === 'Admin' ? 'مشرف' : item.role?.name === 'Doctor' ? 'معلم' : 'طالب';
                 %>
                     <tr data-name="<%= (item.fullName || '').toLowerCase() %>"
                         data-code="<%= (item.code || '').toLowerCase() %>"
@@ -238,7 +239,14 @@
                         <td style="color:#9ca3af;font-size:.78rem"><%= idx + 1 %></td>
                         <td>
                             <div class="student-cell">
-                                <div class="stu-avatar"><%= init %></div>
+                                <% if (item.profilePicture) { %>
+                                    <img src="/Account/Avatar/<%= item.id %>?v=<%= encodeURIComponent(item.profilePicture) %>"
+                                         alt="<%= item.fullName %>"
+                                         class="stu-avatar"
+                                         style="object-fit:cover; background:none;" />
+                                <% } else { %>
+                                    <div class="stu-avatar"><%= init %></div>
+                                <% } %>
                                 <div>
                                     <div class="stu-name"><%= item.fullName %></div>
                                     <div class="stu-code">كود: <%= item.code %></div>

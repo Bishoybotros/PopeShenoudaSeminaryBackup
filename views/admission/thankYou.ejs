@@ -1,0 +1,159 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    .thankyou-canvas {
+        background: #FBF9F5;
+        padding: 4rem 0 5rem;
+        min-height: 72vh;
+        display: flex;
+        align-items: center;
+    }
+
+    .thankyou-sanctuary {
+        max-width: 780px;
+        margin: 0 auto;
+        background: #FFFDF9;
+        border: 1px solid #DFD2C0;
+        border-radius: 16px;
+        padding: 3.25rem 2.75rem;
+        text-align: center;
+        box-shadow: 0 10px 36px rgba(75, 54, 33, 0.06);
+    }
+
+    .thankyou-icon-ring {
+        width: 68px;
+        height: 68px;
+        margin: 0 auto 1.5rem;
+        border-radius: 50%;
+        background: #F4ECE0;
+        border: 1px solid #DECBB0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #8B5E2B;
+        font-size: 2rem;
+    }
+
+    .thankyou-title {
+        color: #3D2B1A;
+        font-size: 1.5rem;
+        font-weight: 700;
+        line-height: 1.7;
+        margin: 0 auto 1.15rem;
+        max-width: 620px;
+        text-wrap: balance;
+    }
+
+    .thankyou-meta {
+        font-size: .86rem;
+        color: #7A634D;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: .65rem;
+        flex-wrap: wrap;
+        margin-bottom: 2.25rem;
+    }
+
+    .thankyou-verse-frame {
+        margin: 2rem 0;
+        padding: 2.25rem 1.75rem;
+        border-top: 1px solid #DFD2C0;
+        border-bottom: 1px solid #DFD2C0;
+        background: #FAF5EC;
+        border-radius: 10px;
+    }
+
+    .thankyou-verse-text {
+        font-family: "Aref Ruqaa", serif;
+        font-size: clamp(1.45rem, 2.8vw, 2rem);
+        line-height: 2.15;
+        color: #4B3621;
+        margin: 0 0 .9rem;
+    }
+
+    .thankyou-verse-ref {
+        font-size: .95rem;
+        font-weight: 700;
+        color: #8B5E2B;
+        letter-spacing: .02em;
+    }
+
+    .thankyou-prayer {
+        color: #5C4735;
+        font-size: 1.04rem;
+        line-height: 1.9;
+        max-width: 560px;
+        margin: 0 auto 2.25rem;
+    }
+
+    .thankyou-home-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: .5rem;
+        background: #8B5E2B;
+        color: #FFFFFF;
+        padding: .75rem 1.85rem;
+        border-radius: 8px;
+        font-size: .92rem;
+        font-weight: 600;
+        text-decoration: none;
+        transition: background-color .15s ease;
+    }
+
+    .thankyou-home-btn:hover {
+        background: #6F4E37;
+        color: #FFFFFF;
+    }
+
+    @media (max-width: 767px) {
+        .thankyou-sanctuary {
+            padding: 2.25rem 1.35rem;
+        }
+        .thankyou-verse-frame {
+            padding: 1.5rem 1rem;
+        }
+    }
+</style>
+
+<div class="thankyou-canvas">
+    <div class="container">
+        <div class="thankyou-sanctuary">
+            <div class="thankyou-icon-ring" aria-hidden="true">
+                <i class="bi bi-check2-circle"></i>
+            </div>
+
+            <h2 class="thankyou-title">
+                شكرًا لتقديم طلب الالتحاق، تم استلام طلبك بنجاح وهو الآن قيد المراجعة من إدارة الكلية.
+            </h2>
+
+            <div class="thankyou-meta">
+                <span>رقم الطلب: <strong style="color:#4B3621;"><%= confirmation.requestCode %></strong></span>
+                <span aria-hidden="true">·</span>
+                <span>مقدم الطلب: <%= confirmation.fullName %></span>
+                <span aria-hidden="true">·</span>
+                <span>الحالة: قيد المراجعة</span>
+            </div>
+
+            <div class="thankyou-verse-frame">
+                <p class="thankyou-verse-text">
+                    «لاَحِظْ نَفْسَكَ وَالتَّعْلِيمَ وَدَاوِمْ عَلَى ذَلِكَ، لأَنَّكَ إِذَا فَعَلْتَ هَذَا، تُخَلِّصُ نَفْسَكَ وَالَّذِينَ يَسْمَعُونَكَ أَيْضًا.»
+                </p>
+                <div class="thankyou-verse-ref">(١ تيموثاوس ٤: ١٦)</div>
+            </div>
+
+            <p class="thankyou-prayer">
+                نصلي أن تكون هذه الخطوة بداية مباركة في طريق النمو في المعرفة والخدمة.
+            </p>
+
+            <div>
+                <a href="/Home/Index" class="thankyou-home-btn">
+                    <i class="bi bi-house-door-fill"></i>
+                    <span>العودة إلى الصفحة الرئيسية</span>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

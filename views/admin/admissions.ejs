@@ -1,0 +1,523 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --adm-brown: #4B3621;
+        --adm-gold: #AC7C3E;
+        --adm-surface: #F7F3ED;
+        --adm-card: #FFFFFF;
+        --adm-border: #E5DDD0;
+    }
+
+    .adm-requests-page {
+        background: var(--adm-surface);
+        min-height: 75vh;
+        padding-bottom: 3rem;
+    }
+
+    .adm-page-header {
+        background: var(--adm-card);
+        border-bottom: 1px solid var(--adm-border);
+        padding: 1.25rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .adm-page-title {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: var(--adm-brown);
+        margin: 0;
+    }
+
+    .adm-page-sub {
+        font-size: .82rem;
+        color: #7A634D;
+        margin-top: .2rem;
+    }
+
+    .adm-btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        gap: .4rem;
+        background: #5C4735;
+        color: #FFF;
+        padding: .5rem 1rem;
+        border-radius: 8px;
+        font-size: .84rem;
+        font-weight: 600;
+        text-decoration: none;
+        border: none;
+    }
+
+    .adm-btn-secondary:hover {
+        background: #4B3621;
+        color: #FFF;
+    }
+
+    .adm-alert {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: .9rem 1.25rem;
+        border-radius: 10px;
+        margin-bottom: 1.25rem;
+        font-size: .9rem;
+        font-weight: 600;
+    }
+
+    .adm-alert-success {
+        background: #ECFDF3;
+        border: 1px solid #ABEFC6;
+        color: #067647;
+    }
+
+    .adm-alert-error {
+        background: #FEF3F2;
+        border: 1px solid #FECDCA;
+        color: #912018;
+    }
+
+    .adm-summary-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(150px, 1fr));
+        gap: .9rem;
+        margin-bottom: 1.25rem;
+    }
+
+    @media (max-width: 767px) {
+        .adm-summary-strip {
+            grid-template-columns: repeat(2, 1fr);
+        }
+    }
+
+    .adm-stat-box {
+        background: var(--adm-card);
+        border: 1px solid var(--adm-border);
+        border-radius: 10px;
+        padding: 1rem 1.15rem;
+        text-decoration: none;
+        color: inherit;
+        transition: border-color .15s ease;
+    }
+
+    .adm-stat-box:hover,
+    .adm-stat-box.active {
+        border-color: var(--adm-gold);
+    }
+
+    .adm-stat-num {
+        font-size: 1.65rem;
+        font-weight: 800;
+        color: var(--adm-brown);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
+    }
+
+    .adm-stat-label {
+        font-size: .78rem;
+        color: #7A634D;
+        margin-top: .3rem;
+    }
+
+    .adm-filter-panel {
+        background: var(--adm-card);
+        border: 1px solid var(--adm-border);
+        border-radius: 10px;
+        padding: .95rem 1.15rem;
+        margin-bottom: 1.25rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .9rem;
+        flex-wrap: wrap;
+    }
+
+    .adm-status-tabs {
+        display: flex;
+        align-items: center;
+        gap: .35rem;
+        background: #F4EFE7;
+        padding: .25rem;
+        border-radius: 8px;
+        flex-wrap: wrap;
+    }
+
+    .adm-status-tab {
+        padding: .42rem .9rem;
+        border-radius: 6px;
+        font-size: .82rem;
+        font-weight: 600;
+        color: #6B5642;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: background-color .15s ease, color .15s ease;
+    }
+
+    .adm-status-tab.active {
+        background: #FFFFFF;
+        color: var(--adm-brown);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, .08);
+    }
+
+    .adm-search-form {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+        flex: 1;
+        min-width: 240px;
+        max-width: 440px;
+    }
+
+    .adm-search-input {
+        flex: 1;
+        border: 1px solid #D9CCB8;
+        border-radius: 8px;
+        padding: .48rem .85rem;
+        font-size: .85rem;
+        background: #FFF;
+    }
+
+    .adm-search-btn {
+        background: var(--adm-gold);
+        color: #FFF;
+        border: none;
+        border-radius: 8px;
+        padding: .48rem .95rem;
+        font-size: .84rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .adm-table-wrap {
+        background: var(--adm-card);
+        border: 1px solid var(--adm-border);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+
+    .adm-table {
+        margin: 0;
+        font-size: .84rem;
+    }
+
+    .adm-table thead th {
+        background: #FAF6F0;
+        color: var(--adm-brown);
+        font-size: .76rem;
+        font-weight: 700;
+        border-bottom: 1px solid var(--adm-border);
+        padding: .85rem .9rem;
+        white-space: nowrap;
+    }
+
+    .adm-table tbody td {
+        padding: .85rem .9rem;
+        vertical-align: middle;
+        border-bottom: 1px solid #F1EAE0;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .adm-table tbody tr:hover {
+        background: #FCF9F4;
+    }
+
+    .adm-status-text {
+        display: inline-flex;
+        align-items: center;
+        gap: .35rem;
+        font-size: .8rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .adm-status-pending { color: #B45309; }
+    .adm-status-accepted { color: #15803D; }
+    .adm-status-rejected { color: #B42318; }
+
+    .adm-action-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: .3rem;
+        padding: .34rem .65rem;
+        border-radius: 6px;
+        font-size: .76rem;
+        font-weight: 600;
+        text-decoration: none;
+        border: 1px solid transparent;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .adm-btn-view {
+        background: #F4EFE7;
+        color: var(--adm-brown);
+        border-color: #DFD2C0;
+    }
+    .adm-btn-view:hover { background: #E9DEC9; color: var(--adm-brown); }
+
+    .adm-btn-wa {
+        background: #ECFDF3;
+        color: #15803D;
+        border-color: #BBF7D0;
+    }
+    .adm-btn-wa:hover { background: #DCFCE7; color: #166534; }
+
+    .adm-btn-tel {
+        background: #EFF6FF;
+        color: #1D4ED8;
+        border-color: #BFDBFE;
+    }
+    .adm-btn-tel:hover { background: #DBEAFE; color: #1E40AF; }
+
+    .adm-btn-accept {
+        background: #15803D;
+        color: #FFFFFF;
+    }
+    .adm-btn-accept:hover { background: #166534; color: #FFFFFF; }
+
+    .adm-btn-reject {
+        background: #FFFFFF;
+        color: #B42318;
+        border-color: #FECDCA;
+    }
+    .adm-btn-reject:hover { background: #FEF3F2; color: #912018; }
+</style>
+
+<div class="adm-requests-page">
+    <div class="adm-page-header">
+        <div>
+            <h1 class="adm-page-title">طلبات الالتحاق</h1>
+            <div class="adm-page-sub">مراجعة طلبات الالتحاق المقدمة والمستندات المرفقة واتخاذ قرارات القبول أو الرفض</div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="/Students" class="adm-btn-secondary">
+                <i class="bi bi-people-fill"></i>
+                إدارة الطلاب
+            </a>
+            <a href="/Admin/Dashboard" class="adm-btn-secondary">
+                <i class="bi bi-speedometer2"></i>
+                لوحة التحكم
+            </a>
+        </div>
+    </div>
+
+    <div class="container-fluid p-4">
+        <% if (tempData && tempData.alertMessage) { %>
+            <div class="adm-alert <%= tempData.alertType === 'success' ? 'adm-alert-success' : 'adm-alert-error' %>">
+                <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %>"></i>
+                <span><%= tempData.alertMessage %></span>
+            </div>
+        <% } %>
+
+        <!-- SUMMARY COUNTS -->
+        <div class="adm-summary-strip">
+            <a href="/Admin/Admissions?status=all<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+               class="adm-stat-box <%= statusFilter === 'all' ? 'active' : '' %>">
+                <div class="adm-stat-num"><%= counts.total %></div>
+                <div class="adm-stat-label">إجمالي الطلبات</div>
+            </a>
+            <a href="/Admin/Admissions?status=Pending<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+               class="adm-stat-box <%= statusFilter === 'Pending' ? 'active' : '' %>">
+                <div class="adm-stat-num" style="color:#B45309;"><%= counts.pending %></div>
+                <div class="adm-stat-label">قيد المراجعة</div>
+            </a>
+            <a href="/Admin/Admissions?status=Accepted<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+               class="adm-stat-box <%= statusFilter === 'Accepted' ? 'active' : '' %>">
+                <div class="adm-stat-num" style="color:#15803D;"><%= counts.accepted %></div>
+                <div class="adm-stat-label">مقبول</div>
+            </a>
+            <a href="/Admin/Admissions?status=Rejected<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+               class="adm-stat-box <%= statusFilter === 'Rejected' ? 'active' : '' %>">
+                <div class="adm-stat-num" style="color:#B42318;"><%= counts.rejected %></div>
+                <div class="adm-stat-label">مرفوض</div>
+            </a>
+        </div>
+
+        <!-- FILTER & SEARCH BAR -->
+        <div class="adm-filter-panel">
+            <div class="adm-status-tabs">
+                <a href="/Admin/Admissions?status=all<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+                   class="adm-status-tab <%= statusFilter === 'all' ? 'active' : '' %>">الكل (<%= counts.total %>)</a>
+                <a href="/Admin/Admissions?status=Pending<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+                   class="adm-status-tab <%= statusFilter === 'Pending' ? 'active' : '' %>">قيد المراجعة (<%= counts.pending %>)</a>
+                <a href="/Admin/Admissions?status=Accepted<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+                   class="adm-status-tab <%= statusFilter === 'Accepted' ? 'active' : '' %>">مقبول (<%= counts.accepted %>)</a>
+                <a href="/Admin/Admissions?status=Rejected<%= searchQuery ? '&q=' + encodeURIComponent(searchQuery) : '' %>"
+                   class="adm-status-tab <%= statusFilter === 'Rejected' ? 'active' : '' %>">مرفوض (<%= counts.rejected %>)</a>
+            </div>
+
+            <form action="/Admin/Admissions" method="get" class="adm-search-form">
+                <input type="hidden" name="status" value="<%= statusFilter %>" />
+                <input type="text"
+                       name="q"
+                       value="<%= searchQuery %>"
+                       class="adm-search-input"
+                       placeholder="ابحث بالاسم أو رقم التليفون أو رقم الطلب..." />
+                <button type="submit" class="adm-search-btn">
+                    <i class="bi bi-search"></i> بحث
+                </button>
+                <% if (searchQuery) { %>
+                    <a href="/Admin/Admissions?status=<%= statusFilter %>" class="adm-action-btn adm-btn-view">مسح</a>
+                <% } %>
+            </form>
+        </div>
+
+        <!-- REQUESTS TABLE -->
+        <div class="adm-table-wrap">
+            <div class="table-responsive">
+                <table class="table adm-table align-middle">
+                    <thead>
+                        <tr>
+                            <th>رقم الطلب</th>
+                            <th>الاسم</th>
+                            <th>رقم التليفون</th>
+                            <th>تاريخ الميلاد</th>
+                            <th>المؤهل الدراسي</th>
+                            <th>الكنيسة</th>
+                            <th>الإيبارشية</th>
+                            <th>الخدمة</th>
+                            <th>أب الاعتراف</th>
+                            <th>تاريخ التقديم</th>
+                            <th>الحالة</th>
+                            <th>التواصل والإجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (!requests || requests.length === 0) { %>
+                            <tr>
+                                <td colspan="12" class="text-center py-5 text-muted">
+                                    لا توجد طلبات التحاق مطابقة لمعايير البحث الحالية.
+                                </td>
+                            </tr>
+                        <% } else { %>
+                            <% requests.forEach(function(item) {
+                                const st = getAdmissionStatusMeta(item.status);
+                                const waNumber = formatPhoneForWhatsApp(item.phone);
+                                const telNumber = formatPhoneForTel(item.phone);
+                                const submittedDate = new Date(item.submittedAt).toLocaleDateString('ar-EG', {
+                                    year: 'numeric',
+                                    month: '2-digit',
+                                    day: '2-digit'
+                                });
+                            %>
+                                <tr>
+                                    <td>
+                                        <a href="/Admin/Admissions/<%= item.id %>" class="fw-bold" style="color:#4B3621;">
+                                            <%= item.requestCode %>
+                                        </a>
+                                    </td>
+                                    <td class="fw-semibold"><%= item.fullName %></td>
+                                    <td dir="ltr" style="text-align:right;"><%= item.phone %></td>
+                                    <td><%= item.dateOfBirth %></td>
+                                    <td><%= item.qualification %></td>
+                                    <td><%= item.church %></td>
+                                    <td><%= item.diocese %></td>
+                                    <td><%= item.serviceName %></td>
+                                    <td><%= item.confessionFather %></td>
+                                    <td><%= submittedDate %></td>
+                                    <td>
+                                        <span class="adm-status-text <%= st.cssClass %>">
+                                            <i class="bi <%= st.icon %>"></i>
+                                            <span><%= st.label %></span>
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <a href="/Admin/Admissions/<%= item.id %>" class="adm-action-btn adm-btn-view">
+                                                <i class="bi bi-folder2-open"></i> مراجعة
+                                            </a>
+                                            <% if (waNumber) { %>
+                                                <a href="https://wa.me/<%= waNumber %>"
+                                                   target="_blank"
+                                                   rel="noopener noreferrer"
+                                                   class="adm-action-btn adm-btn-wa"
+                                                   title="تواصل عبر واتساب">
+                                                    <i class="bi bi-whatsapp"></i> واتساب
+                                                </a>
+                                            <% } %>
+                                            <% if (telNumber) { %>
+                                                <a href="tel:<%= telNumber %>"
+                                                   class="adm-action-btn adm-btn-tel"
+                                                   title="اتصال هاتفي مباشر">
+                                                    <i class="bi bi-telephone-fill"></i> اتصال
+                                                </a>
+                                            <% } %>
+                                            <% if (item.status !== 'Accepted') { %>
+                                                <form action="/Admin/Admissions/<%= item.id %>/Accept" method="post" class="d-inline">
+                                                    <input type="hidden" name="returnTo" value="list" />
+                                                    <button type="submit" class="adm-action-btn adm-btn-accept">
+                                                        <i class="bi bi-check-lg"></i> قبول
+                                                    </button>
+                                                </form>
+                                            <% } %>
+                                            <% if (item.status !== 'Rejected') { %>
+                                                <button type="button"
+                                                        class="adm-action-btn adm-btn-reject js-open-reject-modal"
+                                                        data-admission-id="<%= item.id %>"
+                                                        data-applicant-name="<%= item.fullName %>">
+                                                    <i class="bi bi-x-lg"></i> رفض
+                                                </button>
+                                            <% } %>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <% }); %>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- REJECT REASON MODAL -->
+<div class="modal fade" id="rejectAdmissionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="rejectModalForm" method="post" action="">
+                <input type="hidden" name="returnTo" value="list" />
+                <div class="modal-header">
+                    <h5 class="modal-title" style="color:#4B3621; font-weight:700;">رفض طلب الالتحاق</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">
+                        مقدم الطلب: <strong id="rejectApplicantName"></strong>
+                    </p>
+                    <label class="form-label fw-semibold" for="modalRejectionReason">سبب الرفض <span class="text-danger">*</span></label>
+                    <textarea id="modalRejectionReason"
+                              name="rejectionReason"
+                              rows="3"
+                              required
+                              class="form-control"
+                              placeholder="اكتب سبب رفض طلب الالتحاق ليتم حفظه في سجل الطلب..."></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">إلغاء</button>
+                    <button type="submit" class="btn btn-danger">تأكيد الرفض</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.querySelectorAll('.js-open-reject-modal').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const id = this.getAttribute('data-admission-id');
+            const fullName = this.getAttribute('data-applicant-name') || '';
+            const form = document.getElementById('rejectModalForm');
+            form.action = '/Admin/Admissions/' + encodeURIComponent(id) + '/Reject';
+            document.getElementById('rejectApplicantName').textContent = fullName;
+            document.getElementById('modalRejectionReason').value = '';
+            const modal = new bootstrap.Modal(document.getElementById('rejectAdmissionModal'));
+            modal.show();
+        });
+    });
+</script>
+
+<%- include('../partials/layoutBottom') %>

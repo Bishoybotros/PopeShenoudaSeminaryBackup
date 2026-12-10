@@ -1,0 +1,401 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    .adm-detail-page {
+        background: #F7F3ED;
+        min-height: 75vh;
+        padding-bottom: 3.5rem;
+    }
+
+    .adm-detail-topbar {
+        background: #FFFFFF;
+        border-bottom: 1px solid #E5DDD0;
+        padding: 1.25rem 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .adm-card {
+        background: #FFFFFF;
+        border: 1px solid #E5DDD0;
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 1.25rem;
+    }
+
+    .adm-card-head {
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid #EDE3D5;
+        background: #FAF6F0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .75rem;
+    }
+
+    .adm-card-head h5 {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 700;
+        color: #4B3621;
+    }
+
+    .adm-card-body {
+        padding: 1.25rem;
+    }
+
+    .adm-kv-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem 1.5rem;
+    }
+
+    @media (max-width: 767px) {
+        .adm-kv-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .adm-kv-item {
+        padding-bottom: .75rem;
+        border-bottom: 1px solid #F2ECE3;
+    }
+
+    .adm-kv-label {
+        font-size: .76rem;
+        color: #7A634D;
+        margin-bottom: .25rem;
+    }
+
+    .adm-kv-val {
+        font-size: .94rem;
+        font-weight: 600;
+        color: #292018;
+    }
+
+    .adm-doc-card {
+        border: 1px solid #E5DDD0;
+        border-radius: 10px;
+        background: #FCF9F4;
+        overflow: hidden;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .adm-doc-preview-box {
+        height: 220px;
+        background: #EFE9DF;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+
+    .adm-doc-preview-box img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+    .adm-doc-preview-box iframe {
+        width: 100%;
+        height: 100%;
+        border: none;
+    }
+
+    .adm-doc-footer {
+        padding: .85rem 1rem;
+        background: #FFFFFF;
+        border-top: 1px solid #EDE3D5;
+        margin-top: auto;
+    }
+
+    .adm-history-item {
+        padding: .85rem 0;
+        border-bottom: 1px solid #F2ECE3;
+    }
+
+    .adm-history-item:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+
+    .adm-status-pending { color: #B45309; }
+    .adm-status-accepted { color: #15803D; }
+    .adm-status-rejected { color: #B42318; }
+
+    .adm-alert {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: .9rem 1.25rem;
+        border-radius: 10px;
+        margin-bottom: 1.25rem;
+        font-size: .9rem;
+        font-weight: 600;
+    }
+    .adm-alert-success { background: #ECFDF3; border: 1px solid #ABEFC6; color: #067647; }
+    .adm-alert-error { background: #FEF3F2; border: 1px solid #FECDCA; color: #912018; }
+</style>
+
+<%
+    const st = getAdmissionStatusMeta(requestItem.status);
+    const waNumber = formatPhoneForWhatsApp(requestItem.phone);
+    const telNumber = formatPhoneForTel(requestItem.phone);
+    const submittedFormatted = new Date(requestItem.submittedAt).toLocaleString('ar-EG');
+%>
+
+<div class="adm-detail-page">
+    <div class="adm-detail-topbar">
+        <div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h1 class="h5 mb-0 fw-bold" style="color:#4B3621;">
+                    طلب الالتحاق: <%= requestItem.fullName %>
+                </h1>
+                <span class="fw-bold <%= st.cssClass %>" style="font-size:.88rem;">
+                    <i class="bi <%= st.icon %>"></i>
+                    <%= st.label %>
+                </span>
+            </div>
+            <div class="small text-muted mt-1">
+                رقم الطلب: <strong><%= requestItem.requestCode %></strong> · تاريخ التقديم: <%= submittedFormatted %>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <% if (waNumber) { %>
+                <a href="https://wa.me/<%= waNumber %>"
+                   target="_blank"
+                   rel="noopener noreferrer"
+                   class="btn btn-success btn-sm d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-whatsapp"></i> تواصل واتساب
+                </a>
+            <% } %>
+            <% if (telNumber) { %>
+                <a href="tel:<%= telNumber %>"
+                   class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-telephone-fill"></i> اتصال هاتفي
+                </a>
+            <% } %>
+            <% if (requestItem.status === 'Accepted') { %>
+                <% if (requestItem.createdStudentId) { %>
+                    <a href="/Students" class="btn btn-outline-success btn-sm d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-person-check-fill"></i> تم إنشاء حساب الطالب (عرض الطلاب)
+                    </a>
+                <% } else { %>
+                    <a href="/Students/Create?admissionId=<%= requestItem.id %>" class="btn btn-warning btn-sm fw-bold d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-person-plus-fill"></i> إنشاء حساب طالب
+                    </a>
+                <% } %>
+            <% } %>
+            <a href="/Admin/Admissions" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+                <i class="bi bi-arrow-right"></i> كل طلبات الالتحاق
+            </a>
+        </div>
+    </div>
+
+    <div class="container py-4">
+        <% if (tempData && tempData.alertMessage) { %>
+            <div class="adm-alert <%= tempData.alertType === 'success' ? 'adm-alert-success' : 'adm-alert-error' %>">
+                <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %>"></i>
+                <span><%= tempData.alertMessage %></span>
+            </div>
+        <% } %>
+
+        <div class="row g-4">
+            <!-- LEFT COLUMN: INFO + DOCUMENTS -->
+            <div class="col-lg-8">
+                <div class="adm-card">
+                    <div class="adm-card-head">
+                        <h5>البيانات الشخصية والكنسية</h5>
+                        <span class="small text-muted">تاريخ التقديم: <%= submittedFormatted %></span>
+                    </div>
+                    <div class="adm-card-body">
+                        <div class="adm-kv-grid">
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">الاسم بالكامل</div>
+                                <div class="adm-kv-val"><%= requestItem.fullName %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">رقم التليفون</div>
+                                <div class="adm-kv-val" dir="ltr" style="text-align:right;"><%= requestItem.phone %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">تاريخ الميلاد</div>
+                                <div class="adm-kv-val"><%= requestItem.dateOfBirth %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">المؤهل الدراسي</div>
+                                <div class="adm-kv-val"><%= requestItem.qualification %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">الكنيسة</div>
+                                <div class="adm-kv-val"><%= requestItem.church %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">الإيبارشية</div>
+                                <div class="adm-kv-val"><%= requestItem.diocese %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">الخدمة</div>
+                                <div class="adm-kv-val"><%= requestItem.serviceName %></div>
+                            </div>
+                            <div class="adm-kv-item">
+                                <div class="adm-kv-label">أب الاعتراف</div>
+                                <div class="adm-kv-val"><%= requestItem.confessionFather %></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ATTACHED DOCUMENTS -->
+                <div class="adm-card">
+                    <div class="adm-card-head">
+                        <h5>المستندات المرفقة</h5>
+                        <span class="small text-muted">محفوظة بسرية — متاحة للإدارة فقط</span>
+                    </div>
+                    <div class="adm-card-body">
+                        <div class="row g-3">
+                            <% docKeys.forEach(function(key) {
+                                const doc = requestItem.documents[key];
+                                if (!doc) return;
+                                const isImage = (doc.mimeType || '').startsWith('image/');
+                                const previewUrl = '/Admin/Admissions/' + requestItem.id + '/Documents/' + key;
+                                const downloadUrl = previewUrl + '?download=1';
+                            %>
+                                <div class="col-md-6">
+                                    <div class="adm-doc-card">
+                                        <div class="adm-doc-preview-box">
+                                            <% if (isImage) { %>
+                                                <img src="<%= previewUrl %>" alt="<%= doc.label %>" />
+                                            <% } else { %>
+                                                <iframe src="<%= previewUrl %>" title="<%= doc.label %>"></iframe>
+                                            <% } %>
+                                        </div>
+                                        <div class="adm-doc-footer">
+                                            <div class="fw-bold mb-1" style="color:#4B3621; font-size:.9rem;"><%= doc.label %></div>
+                                            <div class="small text-muted text-truncate mb-2" title="<%= doc.originalFilename %>">
+                                                <%= doc.originalFilename %> · <%= formatFileSizeArabic(doc.sizeBytes) %>
+                                            </div>
+                                            <div class="d-flex gap-2">
+                                                <a href="<%= previewUrl %>"
+                                                   target="_blank"
+                                                   rel="noopener noreferrer"
+                                                   class="btn btn-sm btn-outline-secondary flex-fill">
+                                                    <i class="bi bi-eye"></i> معاينة
+                                                </a>
+                                                <a href="<%= downloadUrl %>"
+                                                   class="btn btn-sm btn-outline-dark flex-fill">
+                                                    <i class="bi bi-download"></i> تحميل
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT COLUMN: DECISIONS, NOTES, HISTORY -->
+            <div class="col-lg-4">
+                <!-- DECISION PANEL -->
+                <div class="adm-card">
+                    <div class="adm-card-head">
+                        <h5>قرار الإدارة والمراجعة</h5>
+                    </div>
+                    <div class="adm-card-body">
+                        <% if (requestItem.rejectionReason) { %>
+                            <div class="p-3 rounded-3 mb-3" style="background:#FEF3F2; border:1px solid #FECDCA; color:#912018; font-size:.86rem;">
+                                <strong>سبب الرفض المسجل:</strong><br />
+                                <%= requestItem.rejectionReason %>
+                            </div>
+                        <% } %>
+
+                        <!-- INTERNAL NOTE FORM -->
+                        <form action="/Admin/Admissions/<%= requestItem.id %>/Note" method="post" class="mb-4">
+                            <label class="form-label small fw-bold" for="adminNoteInput">ملاحظة إدارية داخلية</label>
+                            <textarea id="adminNoteInput"
+                                      name="adminNote"
+                                      rows="3"
+                                      class="form-control mb-2"
+                                      placeholder="اكتب ملاحظة داخلية لمتابعة الطلب..."><%= requestItem.adminNote %></textarea>
+                            <button type="submit" class="btn btn-sm btn-outline-dark w-100">
+                                <i class="bi bi-journal-check"></i> حفظ الملاحظة الإدارية
+                            </button>
+                        </form>
+
+                        <hr />
+
+                        <!-- ACCEPT FORM -->
+                        <form action="/Admin/Admissions/<%= requestItem.id %>/Accept" method="post" class="mb-3">
+                            <label class="form-label small fw-bold" for="acceptNote">ملاحظة عند القبول (اختياري)</label>
+                            <input id="acceptNote"
+                                   name="adminNote"
+                                   type="text"
+                                   class="form-control mb-2"
+                                   value="<%= requestItem.adminNote %>"
+                                   placeholder="مثال: استوفى الأوراق والمقابلة" />
+                            <button type="submit" class="btn btn-success w-100 fw-semibold">
+                                <i class="bi bi-check-circle-fill me-1"></i>
+                                قبول طلب الالتحاق
+                            </button>
+                        </form>
+
+                        <!-- REJECT FORM -->
+                        <form action="/Admin/Admissions/<%= requestItem.id %>/Reject" method="post">
+                            <label class="form-label small fw-bold" for="rejectReasonInput">
+                                سبب الرفض <span class="text-danger">*</span>
+                            </label>
+                            <textarea id="rejectReasonInput"
+                                      name="rejectionReason"
+                                      rows="2"
+                                      required
+                                      class="form-control mb-2"
+                                      placeholder="أدخل سبب رفض الطلب..."><%= requestItem.rejectionReason %></textarea>
+                            <button type="submit" class="btn btn-outline-danger w-100 fw-semibold">
+                                <i class="bi bi-x-circle-fill me-1"></i>
+                                رفض طلب الالتحاق
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- DECISION HISTORY -->
+                <div class="adm-card">
+                    <div class="adm-card-head">
+                        <h5>سجل حالة الطلب والقرارات</h5>
+                    </div>
+                    <div class="adm-card-body">
+                        <% if (!requestItem.history || requestItem.history.length === 0) { %>
+                            <div class="small text-muted">لا يوجد سجل تغييرات حتى الآن.</div>
+                        <% } else { %>
+                            <% requestItem.history.forEach(function(h) {
+                                const hMeta = getAdmissionStatusMeta(h.toStatus);
+                                const hTime = new Date(h.changedAt).toLocaleString('ar-EG');
+                            %>
+                                <div class="adm-history-item">
+                                    <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                        <span class="fw-bold small <%= hMeta.cssClass %>"><%= h.actionLabel %></span>
+                                        <span class="text-muted" style="font-size:.74rem;"><%= hTime %></span>
+                                    </div>
+                                    <% if (h.note) { %>
+                                        <div class="small text-dark mb-1"><%= h.note %></div>
+                                    <% } %>
+                                    <div class="text-muted" style="font-size:.74rem;">بواسطة: <%= h.changedBy %></div>
+                                </div>
+                            <% }); %>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

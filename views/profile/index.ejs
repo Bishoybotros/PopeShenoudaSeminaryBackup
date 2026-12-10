@@ -1,0 +1,263 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    .prof-page {
+        background: #F5EFE6;
+        min-height: calc(100vh - 200px);
+        padding: 2rem 0 3.5rem;
+    }
+    .prof-card {
+        background: #FFFDF9;
+        border: 1px solid #E6D8C9;
+        border-radius: 14px;
+        box-shadow: 0 4px 18px rgba(92, 64, 51, 0.08);
+        overflow: hidden;
+    }
+    .prof-hero {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 60%, #8C6245 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 2rem;
+    }
+    .prof-avatar-lg {
+        width: 112px;
+        height: 112px;
+        border-radius: 50%;
+        border: 4px solid rgba(198, 156, 109, 0.75);
+        object-fit: cover;
+        background: linear-gradient(135deg, #5C4033, #A67B5B);
+        color: #FFFDF9;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2.6rem;
+        font-weight: 700;
+        flex-shrink: 0;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    }
+    .prof-tab-nav .nav-link {
+        color: #5C4033;
+        font-weight: 600;
+        border-radius: 10px;
+        padding: .55rem 1.15rem;
+        border: 1px solid #E6D8C9;
+        background: #FFFDF9;
+    }
+    .prof-tab-nav .nav-link.active {
+        background: #6F4E37;
+        color: #FFFDF9;
+        border-color: #6F4E37;
+    }
+    .prof-label {
+        font-size: .82rem;
+        font-weight: 700;
+        color: #4B3621;
+        margin-bottom: .35rem;
+    }
+    .prof-input {
+        border: 1.5px solid #E6D8C9;
+        border-radius: 10px;
+        background: #FBF8F3;
+        padding: .6rem .9rem;
+    }
+    .prof-input:focus {
+        border-color: #6F4E37;
+        background: #FFFDF9;
+        box-shadow: 0 0 0 3px rgba(111, 78, 55, 0.12);
+    }
+    .prof-readonly {
+        background: #F3ECE2;
+        color: #5C4033;
+        border: 1px solid #E6D8C9;
+        border-radius: 10px;
+        padding: .6rem .9rem;
+        font-size: .92rem;
+    }
+</style>
+
+<div class="prof-page">
+    <div class="container">
+        <% if (tempData && tempData.alertMessage) { %>
+            <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-4" role="alert">
+                <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+                <%= tempData.alertMessage %>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+            </div>
+        <% } %>
+
+        <% if (formError) { %>
+            <div class="alert alert-danger shadow-sm mb-4" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                <%= formError %>
+            </div>
+        <% } %>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <ul class="nav prof-tab-nav gap-2">
+                <li class="nav-item">
+                    <a class="nav-link active" href="/Profile">
+                        <i class="bi bi-person-badge me-1"></i>
+                        الملف الشخصي
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="/Account/ChangePassword">
+                        <i class="bi bi-shield-lock me-1"></i>
+                        تغيير كلمة المرور
+                    </a>
+                </li>
+            </ul>
+
+            <div>
+                <% if (user.role?.name === 'Admin') { %>
+                    <a href="/Admin/Dashboard" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-speedometer2 me-1"></i>
+                        لوحة الإدارة
+                    </a>
+                <% } else if (user.role?.name === 'Student') { %>
+                    <a href="/Student/Dashboard" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-mortarboard me-1"></i>
+                        لوحة الطالب
+                    </a>
+                <% } %>
+            </div>
+        </div>
+
+        <div class="prof-card mb-4">
+            <div class="prof-hero">
+                <div class="d-flex flex-wrap align-items-center gap-4">
+                    <% if (avatarUrl) { %>
+                        <img src="<%= avatarUrl %>" alt="<%= user.fullName %>" class="prof-avatar-lg" />
+                    <% } else { %>
+                        <div class="prof-avatar-lg">
+                            <%= user.fullName?.trim()?.[0] || '؟' %>
+                        </div>
+                    <% } %>
+
+                    <div class="flex-grow-1">
+                        <h2 class="h4 fw-bold mb-1"><%= user.fullName %></h2>
+                        <div class="d-flex flex-wrap align-items-center gap-2 small" style="color:#F3E5D5;">
+                            <span class="badge" style="background:#C69C6D; color:#2E1E12;"><%= roleLabel %></span>
+                            <span>·</span>
+                            <span>الكود: <strong><%= user.code %></strong></span>
+                            <% if (user.grade) { %>
+                                <span>·</span>
+                                <span>الفرقة: <strong><%= user.grade.name %></strong></span>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4">
+                <div class="row g-4">
+                    <div class="col-lg-5">
+                        <div class="p-3 rounded-3 h-100" style="background:#F7F1EA; border:1px solid #E6D8C9;">
+                            <h5 class="fw-bold mb-2" style="color:#4B3621;">
+                                <i class="bi bi-camera-fill me-1"></i>
+                                الصورة الشخصية
+                            </h5>
+                            <p class="small text-muted mb-3">
+                                يمكنك رفع صورة شخصية جديدة واقتصاصها وتعديل حجمها قبل الحفظ. الصيغ المدعومة: JPG، JPEG، PNG، WEBP (بحد أقصى 5 ميجابايت).
+                            </p>
+
+                            <div class="mb-3">
+                                <label for="selfAvatarInput" class="btn w-100 text-white fw-semibold" style="background:#6F4E37; cursor:pointer;">
+                                    <i class="bi bi-upload me-1"></i>
+                                    <%= avatarUrl ? 'تغيير واقتصاص الصورة' : 'رفع واقتصاص صورة جديدة' %>
+                                </label>
+                                <input type="file"
+                                       id="selfAvatarInput"
+                                       class="d-none"
+                                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+                            </div>
+
+                            <% if (avatarUrl) { %>
+                                <form action="/Profile/Avatar/Delete" method="post" class="m-0">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                                        <i class="bi bi-trash me-1"></i>
+                                        إزالة الصورة الحالية والعودة للافتراضية
+                                    </button>
+                                </form>
+                            <% } %>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-7">
+                        <h5 class="fw-bold mb-3" style="color:#4B3621;">
+                            <i class="bi bi-person-lines-fill me-1"></i>
+                            البيانات الشخصية وبيانات الحساب
+                        </h5>
+
+                        <form action="/Profile/Update" method="post">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="prof-label" for="profileFullName">الاسم الكامل</label>
+                                    <input type="text"
+                                           id="profileFullName"
+                                           name="FullName"
+                                           value="<%= user.fullName %>"
+                                           class="form-control prof-input <%= fieldErrors.FullName ? 'is-invalid' : '' %>"
+                                           required />
+                                    <% if (fieldErrors.FullName) { %>
+                                        <div class="invalid-feedback d-block"><%= fieldErrors.FullName %></div>
+                                    <% } %>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="prof-label" for="profileEmail">البريد الإلكتروني</label>
+                                    <input type="email"
+                                           id="profileEmail"
+                                           name="Email"
+                                           value="<%= user.email %>"
+                                           class="form-control prof-input <%= fieldErrors.Email ? 'is-invalid' : '' %>"
+                                           required />
+                                    <% if (fieldErrors.Email) { %>
+                                        <div class="invalid-feedback d-block"><%= fieldErrors.Email %></div>
+                                    <% } %>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <div class="prof-label">الكود الجامعي</div>
+                                    <div class="prof-readonly"><%= user.code %></div>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <div class="prof-label">الصفة / الدور</div>
+                                    <div class="prof-readonly"><%= roleLabel %></div>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <div class="prof-label">الفرقة الدراسية</div>
+                                    <div class="prof-readonly"><%= user.grade ? user.grade.name : '—' %></div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4 pt-3" style="border-top:1px solid #E6D8C9;">
+                                <button type="submit" class="btn text-white fw-semibold px-4" style="background:#6F4E37;">
+                                    <i class="bi bi-check2-circle me-1"></i>
+                                    حفظ البيانات الشخصية
+                                </button>
+                                <a href="/Account/ChangePassword" class="btn btn-outline-secondary">
+                                    <i class="bi bi-key me-1"></i>
+                                    إعدادات تغيير كلمة المرور
+                                </a>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/avatarCropperModal') %>
+<script>
+    if (window.initAvatarCropper) {
+        window.initAvatarCropper({
+            inputId: 'selfAvatarInput',
+            uploadUrl: '/Profile/Avatar'
+        });
+    }
+</script>
+
+<%- include('../partials/layoutBottom') %>

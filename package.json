@@ -8,7 +8,8 @@
     "dev": "tsx server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/second-round.test.ts tests/admission.test.ts tests/profile.test.ts"
   },
   "dependencies": {
     "@types/bcryptjs": "^2.4.6",
