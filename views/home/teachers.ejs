@@ -40,13 +40,26 @@
             </div>
         <% } else { %>
             <div class="row">
-                <% _teachers.forEach(function(t) { %>
+                <%
+                    const _thumbWebpFn = typeof resolveStaticThumbWebpUrl === 'function' ? resolveStaticThumbWebpUrl : function(){ return null; };
+                    const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };
+                %>
+                <% _teachers.forEach(function(t) {
+                    const fallbackSrc = t.thumbUrl || t.imageUrl || '/images/teachers/crossiconesec.png';
+                    const webpCandidate = _thumbWebpFn(t.imageUrl) || _webpFn(fallbackSrc);
+                %>
                     <div class="col-md-6 col-lg-3" data-teacher-uid="<%= t.uid %>">
                         <div class="teacher-card-item">
                             <div class="image">
-                                <img src="<%= t.thumbUrl || t.imageUrl || '/images/teachers/crossiconesec.png' %>"
-                                     alt="<%= t.name %>"
-                                     loading="lazy">
+                                <picture>
+                                    <% if (webpCandidate) { %><source srcset="<%= webpCandidate %>" type="image/webp"><% } %>
+                                    <img src="<%= fallbackSrc %>"
+                                         width="320"
+                                         height="350"
+                                         decoding="async"
+                                         alt="<%= t.name %>"
+                                         loading="lazy">
+                                </picture>
                             </div>
                             <div class="info">
                                 <h6><%= t.name %></h6>

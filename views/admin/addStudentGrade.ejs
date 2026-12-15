@@ -112,6 +112,20 @@
                 </div>
 
                 <div class="form-group">
+                    <label class="form-label">الفرقة التاريخية للسجل <span>*</span></label>
+                    <select name="GradeId" id="gradeSelect" class="form-control-adm" required>
+                        <option value="">— اختر الفرقة —</option>
+                        <% gradeOptions.forEach(function(gr) { %>
+                            <option value="<%= gr.id %>" <%= formValues && formValues.GradeId === String(gr.id) ? 'selected' : '' %>>
+                                فرقة <%= gr.name %>
+                            </option>
+                        <% }); %>
+                    </select>
+                    <div class="text-muted small mt-1">يتم تعيينها تلقائياً من فرقة الطالب الحالية، ويمكن تغييرها لإضافة سجل تاريخي لسنة سابقة.</div>
+                    <div class="validation-msg" id="gradeErr">يرجى اختيار الفرقة الدراسية للسجل</div>
+                </div>
+
+                <div class="form-group">
                     <label class="form-label">المادة الدراسية <span>*</span></label>
                     <select name="SubjectId" id="subjectSelect" class="form-control-adm" required>
                         <option value="">— اختر المادة —</option>
@@ -124,7 +138,7 @@
                             </option>
                         <% }); %>
                     </select>
-                    <div class="validation-msg" id="subErr">يرجى اختيار مادة تنتمي لفرقة الطالب</div>
+                    <div class="validation-msg" id="subErr">يرجى اختيار مادة تنتمي للفرقة المحددة للسجل</div>
                 </div>
 
                 <div class="form-group">
@@ -159,15 +173,15 @@
                         <option value="">— اختر السنة الدراسية —</option>
                         <% availableYears.forEach(function(y) { %>
                             <option value="<%= y %>" <%= formValues && formValues.YearSelect === String(y) ? 'selected' : '' %>>
-                                <%= y === 0 ? '0 (السنة المسجلة / الأساسية)' : y %>
+                                <%= formatAcademicYearLabel(y) %>
                             </option>
                         <% }); %>
                         <option value="__custom__" <%= formValues && formValues.YearSelect === '__custom__' ? 'selected' : '' %>>إدخال سنة أخرى...</option>
                     </select>
-                    <input type="number" name="YearCustom" id="yearCustom" min="0" max="9999"
+                    <input type="text" name="YearCustom" id="yearCustom"
                            value="<%= formValues ? formValues.YearCustom : '' %>"
                            class="form-control-adm mt-2"
-                           placeholder="أدخل السنة الدراسية يدوياً (مثال: 2025)"
+                           placeholder="أدخل السنة الدراسية يدوياً (مثال: 2025 أو 2025/2026)"
                            style="display:<%= formValues && formValues.YearSelect === '__custom__' ? 'block' : 'none' %>;" />
                     <div class="validation-msg" id="yearErr">يرجى تحديد السنة الدراسية صراحةً</div>
                 </div>
@@ -198,18 +212,18 @@
     const barFill = document.getElementById('scoreBarFill');
     const pill = document.getElementById('scorePill');
     const studentSelect = document.getElementById('studentSelect');
+    const gradeSelect = document.getElementById('gradeSelect');
     const subjectSelect = document.getElementById('subjectSelect');
     const roundSelect = document.getElementById('roundSelect');
     const isPublishedSelect = document.getElementById('isPublishedSelect');
     const yearSelect = document.getElementById('yearSelect');
     const yearCustom = document.getElementById('yearCustom');
 
-    function filterSubjectsByStudent() {
-        const selOpt = studentSelect.options[studentSelect.selectedIndex];
-        const stuGrade = selOpt ? selOpt.dataset.grade : '';
+    function filterSubjectsByGrade() {
+        const targetGrade = gradeSelect.value;
         [...subjectSelect.options].forEach((opt, idx) => {
             if (idx === 0) return;
-            const match = !stuGrade || opt.dataset.grade === stuGrade;
+            const match = !targetGrade || opt.dataset.grade === targetGrade;
             opt.hidden = !match;
             opt.disabled = !match;
         });
@@ -219,8 +233,23 @@
         }
     }
 
-    studentSelect.addEventListener('change', filterSubjectsByStudent);
-    filterSubjectsByStudent();
+    studentSelect.addEventListener('change', () => {
+        const selOpt = studentSelect.options[studentSelect.selectedIndex];
+        const stuGrade = selOpt ? selOpt.dataset.grade : '';
+        if (stuGrade) {
+            gradeSelect.value = stuGrade;
+        }
+        filterSubjectsByGrade();
+    });
+
+    gradeSelect.addEventListener('change', filterSubjectsByGrade);
+    if (!gradeSelect.value && studentSelect.value) {
+        const selOpt = studentSelect.options[studentSelect.selectedIndex];
+        if (selOpt && selOpt.dataset.grade) {
+            gradeSelect.value = selOpt.dataset.grade;
+        }
+    }
+    filterSubjectsByGrade();
 
     roundSelect.addEventListener('change', () => {
         isPublishedSelect.value = roundSelect.value === '2' ? 'false' : 'true';
@@ -258,19 +287,19 @@
     });
 
     document.getElementById('gradeForm').addEventListener('submit', function(e) {
-        const stuOpt = studentSelect.options[studentSelect.selectedIndex];
         const subOpt = subjectSelect.options[subjectSelect.selectedIndex];
         const subMax = subOpt && subOpt.dataset.max ? parseFloat(subOpt.dataset.max) : 100;
         const scoreVal = parseFloat(scoreInput.value);
-        const gradeMismatch = stuOpt?.dataset.grade && subOpt?.dataset.grade && stuOpt.dataset.grade !== subOpt.dataset.grade;
+        const gradeMismatch = gradeSelect.value && subOpt?.dataset.grade && gradeSelect.value !== subOpt.dataset.grade;
         const yearMissing = !yearSelect.value || (yearSelect.value === '__custom__' && yearCustom.value.trim() === '');
 
         document.getElementById('stuErr').style.display = !studentSelect.value ? 'block' : 'none';
+        document.getElementById('gradeErr').style.display = !gradeSelect.value ? 'block' : 'none';
         document.getElementById('subErr').style.display = (!subjectSelect.value || gradeMismatch) ? 'block' : 'none';
         document.getElementById('scoreErr').style.display = (isNaN(scoreVal) || scoreVal < 0 || scoreVal > subMax) ? 'block' : 'none';
         document.getElementById('yearErr').style.display = yearMissing ? 'block' : 'none';
 
-        if (!studentSelect.value || !subjectSelect.value || gradeMismatch || isNaN(scoreVal) || scoreVal < 0 || scoreVal > subMax || yearMissing) {
+        if (!studentSelect.value || !gradeSelect.value || !subjectSelect.value || gradeMismatch || isNaN(scoreVal) || scoreVal < 0 || scoreVal > subMax || yearMissing) {
             e.preventDefault();
         }
     });

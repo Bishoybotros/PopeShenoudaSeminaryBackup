@@ -98,6 +98,19 @@
                 </div>
 
                 <div class="form-group">
+                    <label class="form-label">الفرقة التاريخية للسجل <span>*</span></label>
+                    <select name="GradeId" id="gradeSelect" class="form-control-adm" required>
+                        <option value="">— اختر الفرقة —</option>
+                        <% gradeOptions.forEach(function(gr) { %>
+                            <option value="<%= gr.id %>" <%= gr.id === grade.gradeId ? 'selected' : '' %>>
+                                فرقة <%= gr.name %>
+                            </option>
+                        <% }); %>
+                    </select>
+                    <div class="text-muted small mt-1">تحفظ هذه القيمة الفرقة التي دُرست فيها المادة وقت الاختبار حتى بعد ترقية الطالب.</div>
+                </div>
+
+                <div class="form-group">
                     <label class="form-label">المادة الدراسية <span>*</span></label>
                     <select name="SubjectId" id="subjectSelect" class="form-control-adm" required>
                         <option value="">— اختر المادة —</option>
@@ -125,15 +138,15 @@
                         <option value="">— اختر السنة الدراسية —</option>
                         <% availableYears.forEach(function(y) { %>
                             <option value="<%= y %>" <%= hasCurrentYearInList && grade.year === y ? 'selected' : '' %>>
-                                <%= y === 0 ? '0 (السنة المسجلة / الأساسية)' : y %>
+                                <%= formatAcademicYearLabel(y) %>
                             </option>
                         <% }); %>
                         <option value="__custom__" <%= !hasCurrentYearInList ? 'selected' : '' %>>إدخال سنة أخرى...</option>
                     </select>
-                    <input type="number" name="YearCustom" id="yearCustom" min="0" max="9999"
+                    <input type="text" name="YearCustom" id="yearCustom"
                            value="<%= !hasCurrentYearInList ? grade.year : '' %>"
                            class="form-control-adm mt-2"
-                           placeholder="أدخل السنة الدراسية يدوياً"
+                           placeholder="أدخل السنة الدراسية يدوياً (مثال: 2025 أو 2025/2026)"
                            style="display:<%= !hasCurrentYearInList ? 'block' : 'none' %>;" />
                 </div>
 
@@ -164,23 +177,26 @@
 </div>
 
 <script>
-    const studentSelect = document.getElementById('studentSelect');
+    const gradeSelect = document.getElementById('gradeSelect');
     const subjectSelect = document.getElementById('subjectSelect');
     const yearSelect = document.getElementById('yearSelect');
     const yearCustom = document.getElementById('yearCustom');
 
-    function filterSubjectsByStudent() {
-        const selOpt = studentSelect.options[studentSelect.selectedIndex];
-        const stuGrade = selOpt ? selOpt.dataset.grade : '';
+    function filterSubjectsByHistoricalGrade() {
+        const targetGrade = gradeSelect.value;
         [...subjectSelect.options].forEach((opt, idx) => {
             if (idx === 0) return;
-            const match = !stuGrade || opt.dataset.grade === stuGrade;
+            const match = !targetGrade || opt.dataset.grade === targetGrade;
             opt.hidden = !match;
             opt.disabled = !match;
         });
+        const curSub = subjectSelect.options[subjectSelect.selectedIndex];
+        if (curSub && curSub.disabled) {
+            subjectSelect.value = '';
+        }
     }
-    studentSelect.addEventListener('change', filterSubjectsByStudent);
-    filterSubjectsByStudent();
+    gradeSelect.addEventListener('change', filterSubjectsByHistoricalGrade);
+    filterSubjectsByHistoricalGrade();
 
     yearSelect.addEventListener('change', () => {
         const isCustom = yearSelect.value === '__custom__';

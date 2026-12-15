@@ -1,0 +1,256 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    .search-page-shell {
+        background: #F7F1EA;
+        min-height: 75vh;
+        padding-bottom: 3rem;
+    }
+    .search-hero-bar {
+        background: linear-gradient(135deg, #5C4033 0%, #7C583E 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 0;
+        border-bottom: 3px solid #C69C6D;
+    }
+    .search-filter-card {
+        background: #FFFDF9;
+        border: 1px solid #E6D8C9;
+        border-radius: 14px;
+        padding: 1.25rem;
+        box-shadow: 0 4px 16px rgba(92,64,51,.08);
+    }
+    .search-entity-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+        margin-bottom: 1rem;
+    }
+    .search-entity-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: .4rem;
+        padding: .45rem .9rem;
+        border-radius: 9px;
+        border: 1px solid #DFD2C0;
+        background: #FFFDF9;
+        color: #5C4033;
+        font-size: .84rem;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .search-entity-tab.active {
+        background: #6F4E37;
+        border-color: #6F4E37;
+        color: #FFFFFF;
+    }
+    .search-result-card {
+        background: #FFFDF9;
+        border: 1px solid #E6D8C9;
+        border-radius: 12px;
+        padding: .95rem 1.1rem;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .search-result-card:hover {
+        border-color: #C69C6D;
+        box-shadow: 0 4px 12px rgba(92,64,51,.09);
+    }
+    .search-result-thumb {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        object-fit: cover;
+        background: #EFE4D6;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #6F4E37;
+        font-size: 1.1rem;
+        flex-shrink: 0;
+    }
+</style>
+
+<div class="search-page-shell" dir="rtl">
+    <div class="search-hero-bar">
+        <div class="container">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <div>
+                    <h1 class="h3 fw-bold mb-1">البحث الذكي والتصفية المتقدمة</h1>
+                    <p class="mb-0 small" style="color:#F5E6D3;">
+                        ابحث مع تطبيع الهمزات والأرقام العربية/الإنجليزية وتصفية النتائج بدقة حسب صلاحيات حسابك
+                    </p>
+                </div>
+                <a href="<%= role === 'Admin' ? '/Admin/Dashboard' : role === 'Student' ? '/Student/Dashboard' : '/Home/Index' %>"
+                   class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-arrow-right"></i>
+                    العودة للوحة الرئيسية
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="container pt-4">
+        <div class="search-filter-card mb-4">
+            <form action="/Search" method="get" id="advancedSearchForm" class="row g-3 align-items-end">
+                <input type="hidden" name="entity" value="<%= filters.entity %>" />
+                <input type="hidden" name="pageSize" value="<%= pagination.pageSize %>" />
+
+                <div class="col-md-5">
+                    <label for="searchPageQueryInput" class="form-label fw-semibold small" style="color:#4B3621;">كلمة البحث أو الكود</label>
+                    <input type="search"
+                           id="searchPageQueryInput"
+                           name="q"
+                           class="form-control"
+                           value="<%= filters.q %>"
+                           placeholder="الاسم، الكود (٧٤١ / 741)، البريد، المادة، الكتاب..." />
+                </div>
+
+                <div class="col-6 col-md-2">
+                    <label for="searchGradeFilter" class="form-label fw-semibold small" style="color:#4B3621;">الفرقة</label>
+                    <select id="searchGradeFilter" name="gradeId" class="form-select">
+                        <option value="">كل الفرق</option>
+                        <% grades.forEach(function(g) { %>
+                            <option value="<%= g.id %>" <%= filters.gradeId === String(g.id) ? 'selected' : '' %>><%= g.name %></option>
+                        <% }); %>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-2">
+                    <label for="searchYearFilter" class="form-label fw-semibold small" style="color:#4B3621;">السنة الدراسية</label>
+                    <select id="searchYearFilter" name="year" class="form-select">
+                        <option value="">كل السنوات</option>
+                        <% availableYears.forEach(function(yr) { %>
+                            <option value="<%= yr %>" <%= filters.year === String(yr) ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                        <% }); %>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-2">
+                    <label for="searchRoundFilter" class="form-label fw-semibold small" style="color:#4B3621;">الدور</label>
+                    <select id="searchRoundFilter" name="round" class="form-select">
+                        <option value="">كل الأدوار</option>
+                        <option value="1" <%= filters.round === '1' ? 'selected' : '' %>>الدور الأول</option>
+                        <option value="2" <%= filters.round === '2' ? 'selected' : '' %>>الدور الثاني</option>
+                    </select>
+                </div>
+
+                <% if (role === 'Admin') { %>
+                    <div class="col-6 col-md-2">
+                        <label for="searchRoleFilter" class="form-label fw-semibold small" style="color:#4B3621;">الدور الوظيفي</label>
+                        <select id="searchRoleFilter" name="roleId" class="form-select">
+                            <option value="">كل الأدوار</option>
+                            <% roles.forEach(function(r) { %>
+                                <option value="<%= r.id %>" <%= filters.roleId === String(r.id) ? 'selected' : '' %>>
+                                    <%= r.name === 'Admin' ? 'مشرف' : r.name === 'Doctor' ? 'معلم' : 'طالب' %>
+                                </option>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label for="searchPubFilter" class="form-label fw-semibold small" style="color:#4B3621;">حالة النشر</label>
+                        <select id="searchPubFilter" name="isPublished" class="form-select">
+                            <option value="all" <%= filters.isPublished === 'all' ? 'selected' : '' %>>الكل</option>
+                            <option value="1" <%= filters.isPublished === '1' ? 'selected' : '' %>>منشور</option>
+                            <option value="0" <%= filters.isPublished === '0' ? 'selected' : '' %>>قيد المراجعة</option>
+                        </select>
+                    </div>
+                <% } %>
+
+                <div class="col-12 col-md-auto d-flex gap-2">
+                    <button type="submit" class="btn btn-saint px-4 py-2">
+                        <i class="bi bi-search"></i>
+                        تطبيق البحث
+                    </button>
+                    <% if (hasCriteria) { %>
+                        <a href="/Search" class="btn btn-outline-secondary px-3 py-2">إعادة ضبط</a>
+                    <% } %>
+                </div>
+            </form>
+        </div>
+
+        <% if (hasCriteria) { %>
+            <div class="search-entity-tabs">
+                <% entityTabs.forEach(function(tab) {
+                    const tabHref = paginationBasePath + buildPaginationQuery(paginationQuery, { entity: tab.key === 'all' ? null : tab.key, page: 1 });
+                %>
+                    <a href="<%= tabHref %>" class="search-entity-tab <%= filters.entity === tab.key ? 'active' : '' %>">
+                        <span><%= tab.label %></span>
+                        <span class="badge <%= filters.entity === tab.key ? 'bg-light text-dark' : 'bg-secondary' %>"><%= tab.count %></span>
+                    </a>
+                <% }); %>
+            </div>
+        <% } %>
+
+        <div id="searchPendingSkeleton" class="d-none search-filter-card mb-3">
+            <%- include('../partials/skeletons', { skeletonType: 'table-rows', skeletonCount: 5 }) %>
+        </div>
+
+        <div id="searchResultsContainer">
+            <% if (!hasCriteria) { %>
+                <div class="search-filter-card text-center py-5">
+                    <i class="bi bi-search fs-1 mb-2 d-block" style="color:#C69C6D;"></i>
+                    <h5 class="fw-bold" style="color:#4B3621;">ابدأ كتابة اسم أو كود أو اختر معايير التصفية</h5>
+                    <p class="text-muted small mb-0">
+                        يدعم البحث تطابق الهمزات (إبراهيم / ابراهيم)، التاء المربوطة، والأرقام العربية/الإنجليزية.
+                    </p>
+                </div>
+            <% } else if (!results || results.length === 0) { %>
+                <div class="search-filter-card text-center py-5">
+                    <i class="bi bi-inbox fs-1 mb-2 d-block text-muted"></i>
+                    <h5 class="fw-bold" style="color:#4B3621;">لا توجد نتائج مطابقة</h5>
+                    <p class="text-muted small mb-3">جرّب تعديل كلمات البحث أو إزالة بعض المرشحات.</p>
+                    <a href="/Search" class="btn btn-outline-secondary btn-sm">مسح كل المرشحات</a>
+                </div>
+            <% } else { %>
+                <div class="d-flex flex-column gap-2 mb-3">
+                    <% results.forEach(function(item) { %>
+                        <a href="<%= item.url %>" class="search-result-card text-decoration-none d-flex align-items-center gap-3">
+                            <% if (item.thumbUrl) { %>
+                                <img src="<%= item.thumbUrl %>" alt="<%= item.title %>" width="44" height="44" loading="lazy" class="search-result-thumb" />
+                            <% } else { %>
+                                <span class="search-result-thumb">
+                                    <i class="bi <%= item.entityType === 'books' ? 'bi-book' : item.entityType === 'subjects' ? 'bi-journal-bookmark' : item.entityType === 'grades' ? 'bi-award' : item.entityType === 'admissions' ? 'bi-file-earmark-person' : 'bi-person' %>"></i>
+                                </span>
+                            <% } %>
+                            <div class="flex-grow-1" style="min-width:0;">
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                    <strong style="color:#4B3621;"><%= item.title %></strong>
+                                    <span class="badge" style="background:#EFE4D6; color:#5C4033;"><%= item.entityLabel %></span>
+                                    <% if (item.badgeText) { %>
+                                        <span class="badge <%= item.badgeClass || 'bg-light text-dark border' %>"><%= item.badgeText %></span>
+                                    <% } %>
+                                    <% if (item.meta) { %>
+                                        <span class="badge bg-light text-dark border"><%= item.meta %></span>
+                                    <% } %>
+                                </div>
+                                <% if (item.subtitle) { %>
+                                    <div class="text-muted small text-truncate"><%= item.subtitle %></div>
+                                <% } %>
+                            </div>
+                            <i class="bi bi-chevron-left text-muted"></i>
+                        </a>
+                    <% }); %>
+                </div>
+
+                <div class="search-filter-card p-0 overflow-hidden">
+                    <%- include('../partials/pagination') %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var form = document.getElementById('advancedSearchForm');
+        var skel = document.getElementById('searchPendingSkeleton');
+        var container = document.getElementById('searchResultsContainer');
+        if (form && skel && container) {
+            form.addEventListener('submit', function () {
+                skel.classList.remove('d-none');
+                container.style.opacity = '0.45';
+            });
+        }
+    })();
+</script>
+
+<%- include('../partials/layoutBottom') %>

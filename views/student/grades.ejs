@@ -97,20 +97,53 @@
 
 <div class="page-header">
     <div class="container">
-        <a href="/Student/Dashboard" class="back-link">
+        <a href="/Student/Dashboard<%= selectedYear !== null ? '?year=' + selectedYear : '' %>" class="back-link">
             <i class="bi bi-arrow-right"></i> العودة للوحة الطالب
         </a>
-        <h1 class="mt-2">درجاتي</h1>
-        <p>نتائجك الأكاديمية للفصل الدراسي الحالي</p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+            <div>
+                <h1>درجاتي</h1>
+                <p>
+                    نتائجك الأكاديمية
+                    <% if (typeof selectedYearLabel !== 'undefined' && selectedYear !== null) { %>
+                        — العام الدراسي <strong><%= selectedYearLabel %></strong>
+                        (<span id="historicalLevelBadge">الفرقة: <%= historicalLevelLabel %></span>)
+                    <% } %>
+                </p>
+            </div>
+            <% if (typeof historicalLevelLabel !== 'undefined' && selectedYear !== null) { %>
+                <span class="badge px-3 py-2" style="background:rgba(255,255,255,.16); color:#fff; border:1px solid rgba(255,255,255,.3); font-size:.82rem;">
+                    <i class="bi bi-mortarboard-fill me-1" style="color:var(--gold-light);"></i>
+                    المستوى الدراسي في <%= selectedYearLabel %>: <strong class="ms-1"><%= historicalLevelLabel %></strong>
+                </span>
+            <% } %>
+        </div>
     </div>
 </div>
 
 <%
-  const passedGrades = grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length;
-  const failedGrades = grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length;
-  const generalAvg = grades.length > 0
-    ? (Math.round((grades.reduce((acc, g) => acc + (g.score / (g.subject?.maxScore || 100)) * 100, 0) / grades.length) * 10) / 10) + '%'
-    : '—';
+  const r1Passed = typeof firstRoundStats !== 'undefined' && firstRoundStats
+    ? firstRoundStats.passedCount
+    : grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length;
+  const r1Failed = typeof firstRoundStats !== 'undefined' && firstRoundStats
+    ? firstRoundStats.failedCount
+    : grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length;
+  const r1Avg = typeof firstRoundStats !== 'undefined' && firstRoundStats
+    ? firstRoundStats.generalAvgPercent
+    : (grades.length > 0
+      ? (Math.round((grades.reduce((acc, g) => acc + (g.score / (g.subject?.maxScore || 100)) * 100, 0) / grades.length) * 10) / 10) + '%'
+      : '—');
+
+  const _overall = typeof overallStats !== 'undefined' && overallStats
+    ? overallStats
+    : {
+        totalSubjectsCount: grades.length,
+        passedSubjectsCount: r1Passed,
+        failedSubjectsCount: r1Failed,
+        overallAvgPercent: r1Avg,
+        hasPublishedSecondRound: false,
+        promotedBySecondRoundCount: 0,
+      };
 
   const orderedSubjects = [...grades].sort((a, b) => {
     const pa = a.subject?.maxScore > 0 ? (a.score / a.subject.maxScore) * 100 : 0;
@@ -120,39 +153,96 @@
 %>
 
 <div class="container pb-4">
-    <div class="preloader">
-        <span>LOADING</span>
-        <span class="loader"></span>
-    </div>
+    <% if (typeof availableYears !== 'undefined' && availableYears.length > 0) { %>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 p-3 grades-card" id="academicYearSelectorBar">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="fw-bold" style="color:var(--navy); font-size:.9rem;">
+                    <i class="bi bi-calendar-range me-1" style="color:var(--gold);"></i>
+                    السنة الدراسية:
+                </span>
+                <% if (typeof yearHistory !== 'undefined' && yearHistory.length > 0) { %>
+                    <div class="d-flex flex-wrap gap-1">
+                        <% yearHistory.forEach(function(yh) { %>
+                            <a href="/Student/Grades?year=<%= yh.year %><%= typeof pagination !== 'undefined' && pagination ? '&pageSize=' + pagination.pageSize : '' %>"
+                               class="btn btn-sm <%= selectedYear === yh.year ? 'btn-dark' : 'btn-outline-secondary' %>"
+                               style="<%= selectedYear === yh.year ? 'background:var(--navy); border-color:var(--navy);' : '' %>">
+                                <%= yh.label %>
+                                <span class="opacity-75 small">(<%= yh.historicalLevelLabel %>)</span>
+                            </a>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+            <form method="get" action="/Student/Grades" class="d-flex align-items-center gap-2">
+                <% if (typeof pagination !== 'undefined' && pagination) { %>
+                    <input type="hidden" name="pageSize" value="<%= pagination.pageSize %>" />
+                <% } %>
+                <select name="year" id="studentYearSelect" class="form-select form-select-sm" style="min-width:190px;" onchange="this.form.submit()">
+                    <% availableYears.forEach(function(yr) { %>
+                        <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>>
+                            <%= formatAcademicYearLabel(yr) %>
+                        </option>
+                    <% }); %>
+                </select>
+            </form>
+        </div>
+    <% } %>
+
+    <% if (typeof hasMissingHistoricalLevel !== 'undefined' && hasMissingHistoricalLevel) { %>
+        <div class="alert alert-warning mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+            توجد سجلات درجات في هذه السنة لا تحتوي على فرقة تاريخية مكتملة؛ يرجى مراجعة الإدارة لتأكيد الفرقة الدراسية المسجلة.
+        </div>
+    <% } %>
 
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
             <div class="summary-box">
-                <div class="summary-val"><%= grades.length %></div>
+                <div class="summary-val" id="overallTotalSubjects"><%= _overall.totalSubjectsCount %></div>
                 <div class="summary-lbl">إجمالي المواد</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
             <div class="summary-box">
-                <div class="summary-val" style="color:#16803c"><%= passedGrades %></div>
+                <div class="summary-val" id="overallPassedSubjects" style="color:#16803c"><%= _overall.passedSubjectsCount %></div>
                 <div class="summary-lbl">مواد ناجحة</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
             <div class="summary-box">
-                <div class="summary-val" style="color:#dc2626"><%= failedGrades %></div>
+                <div class="summary-val" id="overallFailedSubjects" style="color:#dc2626"><%= _overall.failedSubjectsCount %></div>
                 <div class="summary-lbl">مواد راسبة</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
             <div class="summary-box">
-                <div class="summary-val" style="color:var(--gold)"><%= generalAvg %></div>
+                <div class="summary-val" id="overallGeneralAvg" style="color:var(--gold)"><%= _overall.overallAvgPercent %></div>
                 <div class="summary-lbl">المتوسط العام</div>
             </div>
         </div>
     </div>
 
+    <% if (typeof secondRoundGrades !== 'undefined' && secondRoundGrades.length > 0) { %>
+        <div class="grades-card p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2" id="firstRoundStatsBar" style="background:#fbf7f0;">
+            <div class="fw-bold" style="color:var(--navy); font-size:.9rem;">
+                <i class="bi bi-journal-check me-1" style="color:var(--gold);"></i>
+                إحصائيات الدور الأول:
+            </div>
+            <div class="d-flex flex-wrap gap-3 small fw-semibold" style="color:var(--text-main);">
+                <span>مواد الدور الأول: <strong><%= r1Passed + r1Failed %></strong></span>
+                <span style="color:#16803c;">ناجح: <strong><%= r1Passed %></strong></span>
+                <span style="color:#dc2626;">راسب: <strong><%= r1Failed %></strong></span>
+                <span style="color:var(--gold);">متوسط الدور الأول: <strong><%= r1Avg %></strong></span>
+            </div>
+        </div>
+    <% } %>
+
     <div class="grades-card">
+        <% if (typeof secondRoundGrades !== 'undefined' && secondRoundGrades.length > 0) { %>
+            <div class="px-3 py-2 border-bottom fw-bold" style="color:var(--navy); background:rgba(92,64,51,.03); font-size:.95rem;">
+                نتائج الدور الأول
+            </div>
+        <% } %>
         <table class="table grades-table">
             <thead>
                 <tr>
@@ -214,6 +304,7 @@
                 <% } %>
             </tbody>
         </table>
+        <%- include('../partials/pagination') %>
     </div>
 
     <% if (typeof secondRoundGrades !== 'undefined' && secondRoundGrades.length > 0) { %>
@@ -241,9 +332,7 @@
                                 <td style="color:#6b7280;font-size:.8rem"><%= idx + 1 %></td>
                                 <td>
                                     <span class="subject-name"><%= g.subject?.name %></span>
-                                    <% if (g.year > 0) { %>
-                                        <small class="text-muted d-block">السنة: <%= g.year %></small>
-                                    <% } %>
+                                    <small class="text-muted d-block">السنة الدراسية: <%= formatAcademicYearLabel(g.year) %></small>
                                 </td>
                                 <td class="bar-cell d-none d-md-table-cell">
                                     <div class="mini-bar-wrap">

@@ -11,6 +11,7 @@
 
 <%
     const _sections = (typeof sections !== 'undefined' && Array.isArray(sections)) ? sections : [];
+    const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };
     let _usedPlayerId = false;
 %>
 
@@ -19,10 +20,17 @@
     const nextSec = _sections[i + 1];
 %>
     <% if (sec.sectionType === 'hero') { %>
-        <% const heroNextIsAbout = nextSec && nextSec.sectionType === 'about_intro'; %>
+        <%
+            const heroNextIsAbout = nextSec && nextSec.sectionType === 'about_intro';
+            const heroSrc = sec.imageUrl || '/images/slider/slide-1.jpeg';
+            const heroWebp = _webpFn(heroSrc);
+        %>
         <div class="hero-section" data-cms-uid="<%= sec.uid %>" style="<%= heroNextIsAbout ? '' : 'overflow: hidden;' %>">
             <div class="hero-section-inner">
-                <img src="<%= sec.imageUrl || '/images/slider/slide-1.jpeg' %>" alt="<%= sec.title || 'slider-image' %>">
+                <picture>
+                    <% if (heroWebp) { %><source srcset="<%= heroWebp %>" type="image/webp"><% } %>
+                    <img src="<%= heroSrc %>" width="1600" height="710" fetchpriority="high" decoding="async" alt="<%= sec.title || 'slider-image' %>">
+                </picture>
             </div>
         </div>
     <% } else if (sec.sectionType === 'about_intro') { %>
@@ -67,8 +75,12 @@
                                 referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
                     </div>
                 <% } else if (sec.imageUrl) { %>
+                    <% const aboutWebp = _webpFn(sec.imageUrl); %>
                     <div class="mt-4 text-center">
-                        <img src="<%= sec.imageUrl %>" alt="<%= sec.title %>" class="img-fluid rounded-4" style="max-height:460px; object-fit:cover;">
+                        <picture>
+                            <% if (aboutWebp) { %><source srcset="<%= aboutWebp %>" type="image/webp"><% } %>
+                            <img src="<%= sec.imageUrl %>" loading="lazy" decoding="async" alt="<%= sec.title %>" class="img-fluid rounded-4" style="max-height:460px; object-fit:cover;">
+                        </picture>
                     </div>
                 <% } %>
             </div>
@@ -85,13 +97,21 @@
                     <% if (academicSec.sectionType === 'media_pair') { %>
                         <div class="academic-info-section-row student-schedule" data-cms-uid="<%= academicSec.uid %>">
                             <% if (academicSec.imageUrl) { %>
+                                <% const pairImg1Webp = _webpFn(academicSec.imageUrl); %>
                                 <div class="image section-content section-wide section-abs-content rounded-4">
-                                    <img src="<%= academicSec.imageUrl %>" class="rounded img-fluid" alt="<%= academicSec.title || 'image' %>">
+                                    <picture>
+                                        <% if (pairImg1Webp) { %><source srcset="<%= pairImg1Webp %>" type="image/webp"><% } %>
+                                        <img src="<%= academicSec.imageUrl %>" loading="lazy" decoding="async" class="rounded img-fluid" alt="<%= academicSec.title || 'image' %>">
+                                    </picture>
                                 </div>
                             <% } %>
                             <% if (academicSec.secondaryImageUrl) { %>
+                                <% const pairImg2Webp = _webpFn(academicSec.secondaryImageUrl); %>
                                 <div class="card-img rounded-5">
-                                    <img src="<%= academicSec.secondaryImageUrl %>" class="rounded img-fluid" alt="<%= academicSec.subtitle || academicSec.title || 'image' %>">
+                                    <picture>
+                                        <% if (pairImg2Webp) { %><source srcset="<%= pairImg2Webp %>" type="image/webp"><% } %>
+                                        <img src="<%= academicSec.secondaryImageUrl %>" loading="lazy" decoding="async" class="rounded img-fluid" alt="<%= academicSec.subtitle || academicSec.title || 'image' %>">
+                                    </picture>
                                 </div>
                             <% } %>
                         </div>
@@ -113,8 +133,12 @@
                                 <% } %>
                             </div>
                             <% if (academicSec.imageUrl) { %>
+                                <% const schedWebp = _webpFn(academicSec.imageUrl); %>
                                 <div class="image">
-                                    <img src="<%= academicSec.imageUrl %>" class="img-fluid" alt="<%= academicSec.title || 'image' %>">
+                                    <picture>
+                                        <% if (schedWebp) { %><source srcset="<%= schedWebp %>" type="image/webp"><% } %>
+                                        <img src="<%= academicSec.imageUrl %>" loading="lazy" decoding="async" class="img-fluid" alt="<%= academicSec.title || 'image' %>">
+                                    </picture>
                                 </div>
                             <% } %>
                         </div>
@@ -177,8 +201,12 @@
                 <div class="p-4 p-md-5 rounded-4" style="background: #FFFDF9; border: 1px solid #E6D8C9;">
                     <div class="row align-items-center g-4">
                         <% if (sec.imageUrl) { %>
+                            <% const customWebp = _webpFn(sec.imageUrl); %>
                             <div class="col-md-5">
-                                <img src="<%= sec.imageUrl %>" alt="<%= sec.title %>" class="img-fluid rounded-4 w-100" style="max-height:360px; object-fit:cover;">
+                                <picture>
+                                    <% if (customWebp) { %><source srcset="<%= customWebp %>" type="image/webp"><% } %>
+                                    <img src="<%= sec.imageUrl %>" loading="lazy" decoding="async" alt="<%= sec.title %>" class="img-fluid rounded-4 w-100" style="max-height:360px; object-fit:cover;">
+                                </picture>
                             </div>
                         <% } %>
                         <div class="<%= sec.imageUrl ? 'col-md-7' : 'col-12' %>">

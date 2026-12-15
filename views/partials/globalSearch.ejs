@@ -1,0 +1,289 @@
+<% if (sessionUser) { %>
+<div class="nav-global-search-wrap" id="globalSmartSearchWrap" dir="rtl">
+    <form action="/Search" method="get" class="nav-global-search-input-group" autocomplete="off" role="search">
+        <input type="search"
+               name="q"
+               id="globalSmartSearchInput"
+               class="nav-global-search-input"
+               placeholder="بحث سريع (اسم، كود، مادة، كتاب)..."
+               aria-label="البحث الذكي السريع"
+               aria-autocomplete="list"
+               aria-expanded="false"
+               aria-controls="globalSmartSearchDropdown" />
+        <button type="submit" class="nav-global-search-btn" title="انتقال لصفحة البحث المتقدم" aria-label="بحث">
+            <i class="bi bi-search"></i>
+        </button>
+    </form>
+
+    <div id="globalSmartSearchDropdown"
+         class="nav-global-search-dropdown d-none"
+         role="listbox"
+         aria-label="نتائج البحث المقترحة">
+        <div id="globalSearchSkeleton" class="d-none">
+            <%- include('./skeletons', { skeletonType: 'search-dropdown', skeletonCount: 4 }) %>
+        </div>
+        <div id="globalSearchBody"></div>
+    </div>
+</div>
+
+<script>
+(function () {
+    if (window.__seminaryGlobalSearchInit) return;
+    window.__seminaryGlobalSearchInit = true;
+
+    function initGlobalSearch() {
+        var wrap = document.getElementById('globalSmartSearchWrap');
+        var input = document.getElementById('globalSmartSearchInput');
+        var dropdown = document.getElementById('globalSmartSearchDropdown');
+        var skeleton = document.getElementById('globalSearchSkeleton');
+        var body = document.getElementById('globalSearchBody');
+        if (!wrap || !input || !dropdown || !body) return;
+
+        var debounceTimer = null;
+        var activeAbort = null;
+        var activeIndex = -1;
+        var flatLinks = [];
+
+        function shouldSuggest(val) {
+            var trimmed = (val || '').trim();
+            if (!trimmed) return false;
+            if (/^[\d\u0660-\u0669\u06F0-\u06F9]+$/.test(trimmed)) return trimmed.length >= 1;
+            return trimmed.length >= 2;
+        }
+
+        function hideDropdown() {
+            dropdown.classList.add('d-none');
+            input.setAttribute('aria-expanded', 'false');
+            activeIndex = -1;
+        }
+
+        function showLoading() {
+            dropdown.classList.remove('d-none');
+            input.setAttribute('aria-expanded', 'true');
+            if (skeleton) skeleton.classList.remove('d-none');
+            body.textContent = '';
+        }
+
+        function appendHighlightedText(parentEl, text, query) {
+            var str = String(text || '');
+            var q = String(query || '').trim();
+            if (!q) {
+                parentEl.textContent = str;
+                return;
+            }
+            var idx = str.toLowerCase().indexOf(q.toLowerCase());
+            if (idx === -1) {
+                parentEl.textContent = str;
+                return;
+            }
+            if (idx > 0) {
+                parentEl.appendChild(document.createTextNode(str.slice(0, idx)));
+            }
+            var mark = document.createElement('mark');
+            mark.className = 'search-mark';
+            mark.textContent = str.slice(idx, idx + q.length);
+            parentEl.appendChild(mark);
+            if (idx + q.length < str.length) {
+                parentEl.appendChild(document.createTextNode(str.slice(idx + q.length)));
+            }
+        }
+
+        function renderError(query) {
+            if (skeleton) skeleton.classList.add('d-none');
+            body.textContent = '';
+            var box = document.createElement('div');
+            box.className = 'p-3 text-center small text-danger';
+            var msg = document.createElement('div');
+            msg.className = 'mb-2';
+            msg.textContent = 'تعذر تحميل الاقتراحات الآن.';
+            var retryBtn = document.createElement('button');
+            retryBtn.type = 'button';
+            retryBtn.className = 'btn btn-sm btn-outline-secondary';
+            retryBtn.textContent = 'إعادة المحاولة';
+            retryBtn.addEventListener('click', function () {
+                runSuggest(query);
+            });
+            box.appendChild(msg);
+            box.appendChild(retryBtn);
+            body.appendChild(box);
+            dropdown.classList.remove('d-none');
+        }
+
+        function renderResults(suggestions, query) {
+            if (skeleton) skeleton.classList.add('d-none');
+            body.textContent = '';
+            flatLinks = [];
+            activeIndex = -1;
+
+            if (!suggestions || suggestions.length === 0) {
+                var emptyDiv = document.createElement('div');
+                emptyDiv.className = 'p-3 text-center small text-muted';
+                emptyDiv.textContent = 'لا توجد نتائج مطابقة لـ "' + query + '"';
+                body.appendChild(emptyDiv);
+            } else {
+                var groups = {};
+                var groupOrder = [];
+                suggestions.forEach(function (item) {
+                    var key = item.entityLabel || item.entityType || 'نتائج';
+                    if (!groups[key]) {
+                        groups[key] = [];
+                        groupOrder.push(key);
+                    }
+                    groups[key].push(item);
+                });
+
+                groupOrder.forEach(function (gLabel) {
+                    var hdr = document.createElement('div');
+                    hdr.className = 'global-search-group-hdr';
+                    hdr.textContent = gLabel;
+                    body.appendChild(hdr);
+
+                    groups[gLabel].forEach(function (item) {
+                        var a = document.createElement('a');
+                        a.className = 'global-search-item';
+                        a.href = item.url || ('/Search?q=' + encodeURIComponent(query));
+                        a.setAttribute('role', 'option');
+
+                        if (item.thumbUrl) {
+                            var img = document.createElement('img');
+                            img.className = 'global-search-thumb';
+                            img.src = item.thumbUrl;
+                            img.alt = item.title || '';
+                            img.width = 34;
+                            img.height = 34;
+                            a.appendChild(img);
+                        } else {
+                            var iconBox = document.createElement('span');
+                            iconBox.className = 'global-search-thumb';
+                            var ic = document.createElement('i');
+                            ic.className = item.entityType === 'books' ? 'bi bi-book'
+                                : item.entityType === 'subjects' ? 'bi bi-journal-bookmark'
+                                : item.entityType === 'grades' ? 'bi bi-award'
+                                : item.entityType === 'admissions' ? 'bi bi-file-earmark-person'
+                                : 'bi bi-person';
+                            iconBox.appendChild(ic);
+                            a.appendChild(iconBox);
+                        }
+
+                        var textWrap = document.createElement('div');
+                        textWrap.style.minWidth = '0';
+                        textWrap.style.flex = '1';
+
+                        var titleEl = document.createElement('div');
+                        titleEl.className = 'fw-semibold small text-truncate';
+                        appendHighlightedText(titleEl, item.title || '', query);
+                        textWrap.appendChild(titleEl);
+
+                        if (item.subtitle) {
+                            var subEl = document.createElement('div');
+                            subEl.className = 'text-muted text-truncate';
+                            subEl.style.fontSize = '.74rem';
+                            appendHighlightedText(subEl, item.subtitle, query);
+                            textWrap.appendChild(subEl);
+                        }
+
+                        a.appendChild(textWrap);
+                        if (item.meta) {
+                            var badge = document.createElement('span');
+                            badge.className = 'badge bg-light text-dark border';
+                            badge.style.fontSize = '.68rem';
+                            badge.textContent = item.meta;
+                            a.appendChild(badge);
+                        }
+
+                        body.appendChild(a);
+                        flatLinks.push(a);
+                    });
+                });
+            }
+
+            var footer = document.createElement('a');
+            footer.className = 'global-search-footer text-decoration-none';
+            footer.href = '/Search?q=' + encodeURIComponent(query);
+            var ftText = document.createElement('span');
+            ftText.textContent = 'عرض كل النتائج في البحث المتقدم';
+            var ftIcon = document.createElement('i');
+            ftIcon.className = 'bi bi-arrow-left';
+            footer.appendChild(ftText);
+            footer.appendChild(ftIcon);
+            body.appendChild(footer);
+            flatLinks.push(footer);
+
+            dropdown.classList.remove('d-none');
+            input.setAttribute('aria-expanded', 'true');
+        }
+
+        function runSuggest(query) {
+            if (activeAbort) {
+                activeAbort.abort();
+            }
+            activeAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            showLoading();
+
+            fetch('/Api/Search/Suggest?q=' + encodeURIComponent(query), {
+                signal: activeAbort ? activeAbort.signal : undefined,
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(function (data) {
+                if (input.value.trim() !== query) return;
+                renderResults(data && Array.isArray(data.suggestions) ? data.suggestions : [], query);
+            })
+            .catch(function (err) {
+                if (err && err.name === 'AbortError') return;
+                renderError(query);
+            });
+        }
+
+        input.addEventListener('input', function () {
+            var q = input.value.trim();
+            clearTimeout(debounceTimer);
+            if (!shouldSuggest(q)) {
+                if (activeAbort) activeAbort.abort();
+                hideDropdown();
+                return;
+            }
+            debounceTimer = setTimeout(function () {
+                runSuggest(q);
+            }, 300);
+        });
+
+        input.addEventListener('keydown', function (e) {
+            if (dropdown.classList.contains('d-none')) return;
+            if (e.key === 'Escape') {
+                hideDropdown();
+                return;
+            }
+            if (!flatLinks.length) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                activeIndex = (activeIndex + 1) % flatLinks.length;
+                flatLinks.forEach(function (el, idx) { el.classList.toggle('active', idx === activeIndex); });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                activeIndex = (activeIndex - 1 + flatLinks.length) % flatLinks.length;
+                flatLinks.forEach(function (el, idx) { el.classList.toggle('active', idx === activeIndex); });
+            } else if (e.key === 'Enter' && activeIndex >= 0 && flatLinks[activeIndex]) {
+                e.preventDefault();
+                window.location.href = flatLinks[activeIndex].href;
+            }
+        });
+
+        document.addEventListener('click', function (e) {
+            if (!wrap.contains(e.target)) {
+                hideDropdown();
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initGlobalSearch);
+    } else {
+        initGlobalSearch();
+    }
+})();
+</script>
+<% } %>

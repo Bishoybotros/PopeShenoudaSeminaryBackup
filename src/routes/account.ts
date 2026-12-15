@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
+import { deriveThumbFilename } from '../imageService.js';
 import { requireAuth } from '../middleware/auth.js';
 import { verifyPassword } from '../password.js';
 import { resolvePrivateAvatarPath } from '../profileHelper.js';
@@ -104,7 +105,13 @@ router.get('/Account/Avatar/:userId', requireAuth, async (req, res, next) => {
     }
 
     if (user.profilePicture) {
-      const filePath = resolvePrivateAvatarPath(user.profilePicture);
+      const wantThumb = String(req.query.size ?? '') === 'thumb';
+      let filePath = wantThumb
+        ? resolvePrivateAvatarPath(deriveThumbFilename(user.profilePicture))
+        : null;
+      if (!filePath || !fs.existsSync(filePath)) {
+        filePath = resolvePrivateAvatarPath(user.profilePicture);
+      }
       if (filePath && fs.existsSync(filePath)) {
         const ext = path.extname(filePath).toLowerCase();
         const mimeMap: Record<string, string> = {

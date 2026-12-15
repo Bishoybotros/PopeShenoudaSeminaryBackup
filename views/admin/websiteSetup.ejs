@@ -1502,6 +1502,12 @@
                 var rawFile = fileInput && fileInput.files && fileInput.files[0];
                 if (!rawFile) return;
                 e.preventDefault();
+                var submitBtn = mediaUploadForm.querySelector('button[type="submit"]');
+                var originalBtnText = submitBtn ? submitBtn.textContent : '';
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'جاري الضغط والرفع...';
+                }
                 Promise.all([
                     optimizeImageFile(rawFile, 1600, 0.86),
                     optimizeImageFile(rawFile, 480, 0.82)
@@ -1519,6 +1525,10 @@
                         if (data && data.ok) {
                             window.location.href = '/Admin/WebsiteSetup?tab=media';
                         } else {
+                            if (submitBtn) {
+                                submitBtn.disabled = false;
+                                submitBtn.textContent = originalBtnText;
+                            }
                             showLiveStatus((data && data.message) || 'تعذر رفع الصورة.', true);
                         }
                     })

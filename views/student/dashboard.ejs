@@ -128,6 +128,7 @@
     .icon-navy { background: rgba(26,58,92,.1); color: var(--navy); }
     .icon-gold { background: rgba(184,147,58,.12); color: var(--gold); }
     .icon-green { background: rgba(22,128,60,.1); color: var(--success); }
+    .icon-red { background: rgba(220,38,38,.1); color: #dc2626; }
     .icon-blue { background: rgba(37,99,235,.1); color: #2563eb; }
 
     .dash-card-header h5 {
@@ -237,10 +238,19 @@
 
 <%
   const yearLabel = ({ 1: 'الفرقة الأول', 2: 'الفرقة الثاني', 3: 'الفرقة الثالث', 4: 'الفرقة الرابع', 5: 'خريج' })[model.student.gradeId] || '';
-  const avgScore = model.grades.length > 0
+  const firstRoundAvg = model.dashboardStats?.avgScore ?? (model.grades.length > 0
     ? (Math.round((model.grades.reduce((s, g) => s + g.score, 0) / model.grades.length) * 10) / 10)
-    : '—';
-  const passedCount = model.grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length;
+    : '—');
+  const overallStats = model.overallStats || {
+    totalSubjectsCount: model.grades.length,
+    passedSubjectsCount: model.grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length,
+    failedSubjectsCount: model.grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length,
+    overallAvgScore: firstRoundAvg,
+    hasPublishedSecondRound: false,
+  };
+  const avgScore = overallStats.overallAvgScore;
+  const passedCount = overallStats.passedSubjectsCount;
+  const failedCount = overallStats.failedSubjectsCount;
 
   const scheduleMap = new Map();
   for (const s of model.schedule) {
@@ -268,6 +278,12 @@
                     <h2>الاكليريكي ، <%= model.student.fullName %></h2>
                     <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
                         <span class="badge-year"><%= yearLabel %></span>
+                        <% if (model.selectedYear !== null && model.selectedYear !== undefined) { %>
+                            <span class="badge-year" style="background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.35);">
+                                <i class="bi bi-calendar3 me-1"></i>
+                                <%= model.selectedYearLabel || formatAcademicYearLabel(model.selectedYear) %>
+                            </span>
+                        <% } %>
                         <a href="/Profile" class="btn btn-sm btn-outline-light py-0 px-2" style="font-size:.76rem;">
                             <i class="bi bi-person-circle me-1"></i> الملف الشخصي
                         </a>
@@ -275,6 +291,17 @@
                             <i class="bi bi-shield-lock me-1"></i> تغيير كلمة المرور
                         </a>
                     </div>
+                    <% if (model.yearHistory && model.yearHistory.length > 1) { %>
+                        <div class="d-flex flex-wrap align-items-center gap-1 mt-2">
+                            <% model.yearHistory.forEach(function(yh) { %>
+                                <a href="/Student/Dashboard?year=<%= yh.year %>"
+                                   class="btn btn-sm py-0 px-2 <%= model.selectedYear === yh.year ? 'btn-light fw-bold' : 'btn-outline-light' %>"
+                                   style="font-size:.72rem;">
+                                    <%= yh.label %> (<%= yh.historicalLevelLabel %>)
+                                </a>
+                            <% }); %>
+                        </div>
+                    <% } %>
                 </div>
                 <div class="d-flex gap-4 me-auto flex-wrap">
                     <div class="hero-divider d-none d-md-block"></div>
@@ -290,8 +317,15 @@
                     <div class="hero-divider d-none d-md-block"></div>
                     <div class="hero-stat">
                         <span class="val"><%= avgScore %></span>
-                        <span class="lbl">متوسط الدرجات</span>
+                        <span class="lbl">متوسط الدرجات العام</span>
                     </div>
+                    <% if (overallStats.hasPublishedSecondRound) { %>
+                        <div class="hero-divider d-none d-md-block"></div>
+                        <div class="hero-stat">
+                            <span class="val"><%= firstRoundAvg %></span>
+                            <span class="lbl">متوسط الدور الأول</span>
+                        </div>
+                    <% } %>
                 </div>
             </div>
         </div>
@@ -301,7 +335,7 @@
     <div class="container">
         <!-- QUICK STATS ROW -->
         <div class="row g-3 mb-4">
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4 col-lg">
                 <div class="quick-stat-card">
                     <div class="qs-icon icon-navy"><i class="bi bi-journal-bookmark-fill"></i></div>
                     <div>
@@ -310,7 +344,7 @@
                     </div>
                 </div>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4 col-lg">
                 <div class="quick-stat-card">
                     <div class="qs-icon icon-gold"><i class="bi bi-book-fill"></i></div>
                     <div>
@@ -319,16 +353,25 @@
                     </div>
                 </div>
             </div>
-            <div class="col-6 col-md-3">
-                <div class="quick-stat-card">
+            <div class="col-6 col-md-4 col-lg">
+                <div class="quick-stat-card" data-stat="passed-subjects">
                     <div class="qs-icon icon-green"><i class="bi bi-patch-check-fill"></i></div>
                     <div>
-                        <div class="qs-val"><%= passedCount %></div>
+                        <div class="qs-val" id="dashPassedSubjectsCount"><%= passedCount %></div>
                         <div class="qs-label">مواد ناجحة</div>
                     </div>
                 </div>
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-6 col-md-4 col-lg">
+                <div class="quick-stat-card" data-stat="failed-subjects">
+                    <div class="qs-icon icon-red"><i class="bi bi-x-circle-fill"></i></div>
+                    <div>
+                        <div class="qs-val" id="dashFailedSubjectsCount" style="color:#dc2626;"><%= failedCount %></div>
+                        <div class="qs-label">مواد راسبة</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-lg">
                 <div class="quick-stat-card">
                     <div class="qs-icon icon-blue"><i class="bi bi-calendar3"></i></div>
                     <div>

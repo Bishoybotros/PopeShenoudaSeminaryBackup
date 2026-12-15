@@ -3,6 +3,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
+import { deriveThumbFilename, optimizeUploadedImage } from '../imageService.js';
 import { requireAuth, setFlash } from '../middleware/auth.js';
 import { hashPassword, verifyPassword } from '../password.js';
 import {
@@ -56,6 +57,14 @@ function safeDeleteOldAvatar(previousFilename: string | null, newFilename: strin
   if (oldPath && fs.existsSync(oldPath)) {
     try {
       fs.unlinkSync(oldPath);
+    } catch {
+      // ignore cleanup failures
+    }
+  }
+  const thumbPath = resolvePrivateAvatarPath(deriveThumbFilename(previousFilename));
+  if (thumbPath && fs.existsSync(thumbPath)) {
+    try {
+      fs.unlinkSync(thumbPath);
     } catch {
       // ignore cleanup failures
     }
@@ -138,10 +147,35 @@ router.post('/Profile/Avatar', requireAuth, handleAvatarMulter, async (req, res,
       return res.redirect('/Profile');
     }
 
+    let optimized;
+    try {
+      optimized = await optimizeUploadedImage(req.file!.buffer, {
+        maxWidth: 512,
+        maxHeight: 512,
+        thumbWidth: 96,
+        thumbHeight: 96,
+        quality: 84,
+        fallbackExt: validation.ext,
+        fallbackMime: validation.mime,
+      });
+    } catch {
+      const msg = 'تعذر معالجة الصورة المرفوعة. يرجى التأكد من سلامة ملف الصورة.';
+      if (wantsJson(req)) {
+        return res.status(400).json({ ok: false, message: msg });
+      }
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      return res.redirect('/Profile');
+    }
+
     fs.mkdirSync(PRIVATE_AVATARS_DIR, { recursive: true });
-    const storedFilename = `u${userId}_${crypto.randomUUID()}${validation.ext}`;
+    const storedFilename = `u${userId}_${crypto.randomUUID()}${optimized.mainExt}`;
     const targetPath = path.join(PRIVATE_AVATARS_DIR, storedFilename);
-    fs.writeFileSync(targetPath, req.file!.buffer);
+    fs.writeFileSync(targetPath, optimized.mainBuffer);
+
+    if (optimized.thumbBuffer) {
+      const thumbPath = path.join(PRIVATE_AVATARS_DIR, deriveThumbFilename(storedFilename));
+      fs.writeFileSync(thumbPath, optimized.thumbBuffer);
+    }
 
     const { updated, previousFilename } = await repo.updateUserAvatar(userId, storedFilename);
     if (!updated) {
@@ -161,6 +195,8 @@ router.post('/Profile/Avatar', requireAuth, handleAvatarMulter, async (req, res,
         ok: true,
         message: 'تم تحديث الصورة الشخصية بنجاح.',
         avatarUrl: newAvatarUrl,
+        optimizedBytes: optimized.optimizedSizeBytes,
+        originalBytes: optimized.originalSizeBytes,
       });
     }
 

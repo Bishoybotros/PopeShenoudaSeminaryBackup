@@ -1,0 +1,64 @@
+<%
+    const _pg = typeof pagination !== 'undefined' && pagination ? pagination : null;
+    const _base = typeof paginationBasePath !== 'undefined' ? paginationBasePath : '';
+    const _query = typeof paginationQuery !== 'undefined' ? paginationQuery : {};
+    const _win = typeof pageWindow !== 'undefined' ? pageWindow : [];
+%>
+<% if (_pg && _pg.totalCount > 0) { %>
+<div class="rtl-pagination-bar" data-pagination-bar>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <span class="fw-semibold" data-pagination-summary>
+            عرض <strong><%= _pg.startItem %></strong> إلى <strong><%= _pg.endItem %></strong> من أصل <strong><%= _pg.totalCount %></strong>
+        </span>
+
+        <div class="d-inline-flex align-items-center gap-2">
+            <label for="rtlPageSizeSelect" class="small text-muted mb-0">لكل صفحة:</label>
+            <select id="rtlPageSizeSelect"
+                    class="form-select form-select-sm rtl-page-size-select"
+                    aria-label="عدد العناصر في الصفحة"
+                    onchange="window.location.href=this.value;">
+                <% [20, 50, 100].forEach(function(sz) {
+                    const href = _base + buildPaginationQuery(_query, { page: 1, pageSize: sz });
+                %>
+                    <option value="<%= href %>" <%= _pg.pageSize === sz ? 'selected' : '' %>><%= sz %></option>
+                <% }); %>
+            </select>
+        </div>
+    </div>
+
+    <% if (_pg.totalPages > 1) { %>
+    <nav aria-label="التنقل بين الصفحات">
+        <ul class="pagination pagination-sm">
+            <li class="page-item <%= _pg.hasPrev ? '' : 'disabled' %>">
+                <a class="page-link"
+                   href="<%= _pg.hasPrev ? (_base + buildPaginationQuery(_query, { page: _pg.page - 1 })) : '#' %>"
+                   aria-label="السابق">
+                    <i class="bi bi-chevron-right"></i>
+                    السابق
+                </a>
+            </li>
+
+            <% _win.forEach(function(item) { %>
+                <% if (item === 'ellipsis') { %>
+                    <li class="page-item disabled"><span class="page-link">...</span></li>
+                <% } else { %>
+                    <li class="page-item <%= item === _pg.page ? 'active' : '' %>">
+                        <a class="page-link"
+                           href="<%= _base + buildPaginationQuery(_query, { page: item }) %>"><%= item %></a>
+                    </li>
+                <% } %>
+            <% }); %>
+
+            <li class="page-item <%= _pg.hasNext ? '' : 'disabled' %>">
+                <a class="page-link"
+                   href="<%= _pg.hasNext ? (_base + buildPaginationQuery(_query, { page: _pg.page + 1 })) : '#' %>"
+                   aria-label="التالي">
+                    التالي
+                    <i class="bi bi-chevron-left"></i>
+                </a>
+            </li>
+        </ul>
+    </nav>
+    <% } %>
+</div>
+<% } %>

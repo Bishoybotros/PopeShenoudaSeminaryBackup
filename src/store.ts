@@ -275,7 +275,7 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
     gradeId: 1,
     score: 88,
     round: 1,
-    year: 2026,
+    year: 2025,
     isPublished: true,
   },
   {
@@ -285,7 +285,7 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
     gradeId: 1,
     score: 92,
     round: 1,
-    year: 2026,
+    year: 2025,
     isPublished: true,
   },
   {
@@ -295,7 +295,7 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
     gradeId: 1,
     score: 76,
     round: 1,
-    year: 2026,
+    year: 2025,
     isPublished: true,
   },
   {
@@ -305,7 +305,7 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
     gradeId: 1,
     score: 42,
     round: 1,
-    year: 2026,
+    year: 2025,
     isPublished: true,
   },
   {
@@ -315,7 +315,7 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
     gradeId: 1,
     score: 68,
     round: 2,
-    year: 2026,
+    year: 2025,
     isPublished: false,
   },
   {
@@ -325,7 +325,7 @@ const studentSubjectGrades: StudentSubjectGrade[] = [
     gradeId: 1,
     score: 81,
     round: 1,
-    year: 2026,
+    year: 2025,
     isPublished: true,
   },
 ];

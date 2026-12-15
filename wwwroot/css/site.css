@@ -1401,3 +1401,239 @@ h4.section-title {
     font-weight: 500;
     margin-bottom: 18px;
 }
+
+/* -------------------------------------------------------------------------------------- */
+/* =========>   SKELETON LOADING (NON-BLOCKING ASYNC / FILTER STATES) */
+/* -------------------------------------------------------------------------------------- */
+.skeleton-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.skeleton-box,
+.skeleton-line {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(90deg, #EFE7DC 25%, #F8F3EC 50%, #EFE7DC 75%);
+    background-size: 200% 100%;
+    border-radius: 8px;
+    animation: seminarySkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+.skeleton-line {
+    height: 12px;
+    width: 100%;
+}
+
+.skeleton-line.w-75 { width: 75%; }
+.skeleton-line.w-50 { width: 50%; }
+.skeleton-line.w-35 { width: 35%; }
+.skeleton-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+@keyframes seminarySkeletonShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton-box,
+    .skeleton-line {
+        animation: none;
+        background: #EFE7DC;
+    }
+}
+
+/* -------------------------------------------------------------------------------------- */
+/* =========>   RTL SERVER-SIDE PAGINATION BAR */
+/* -------------------------------------------------------------------------------------- */
+.rtl-pagination-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .85rem;
+    padding: .9rem 1.15rem;
+    border-top: 1px solid #E6D8C9;
+    background: #FFFDF9;
+    font-size: .84rem;
+    color: #5C4033;
+}
+
+.rtl-pagination-bar .pagination {
+    margin: 0;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.rtl-pagination-bar .page-link {
+    border-radius: 8px;
+    color: #5C4033;
+    border-color: #E2D4C3;
+    padding: .35rem .7rem;
+    font-size: .82rem;
+    font-weight: 600;
+}
+
+.rtl-pagination-bar .page-item.active .page-link {
+    background-color: #6F4E37;
+    border-color: #6F4E37;
+    color: #FFFFFF;
+}
+
+.rtl-pagination-bar .page-item.disabled .page-link {
+    background-color: #F7F2EC;
+    color: #B4A290;
+}
+
+.rtl-page-size-select {
+    width: auto;
+    min-width: 78px;
+    border-radius: 8px;
+    border-color: #D9CCB8;
+    font-size: .82rem;
+    font-weight: 600;
+    color: #4B3621;
+}
+
+/* -------------------------------------------------------------------------------------- */
+/* =========>   NAVBAR GLOBAL SMART SEARCH & HIGHLIGHTING */
+/* -------------------------------------------------------------------------------------- */
+.nav-global-search-wrap {
+    position: relative;
+    min-width: 240px;
+    max-width: 340px;
+    width: 100%;
+    margin-block: 6px;
+}
+
+.nav-global-search-input-group {
+    display: flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(75, 54, 33, 0.2);
+    border-radius: 10px;
+    padding: 0 .65rem;
+    transition: box-shadow .18s ease, border-color .18s ease;
+}
+
+.nav-global-search-input-group:focus-within {
+    border-color: #4B3621;
+    box-shadow: 0 0 0 3px rgba(75, 54, 33, 0.18);
+}
+
+.nav-global-search-input {
+    border: none;
+    background: transparent;
+    color: #2B1C0E;
+    font-size: .84rem;
+    padding: .42rem .45rem;
+    width: 100%;
+    outline: none;
+}
+
+.nav-global-search-input::placeholder {
+    color: #8B7355;
+}
+
+.nav-global-search-btn {
+    border: none;
+    background: transparent;
+    color: #6F4E37;
+    padding: .2rem .3rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.nav-global-search-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: 0;
+    min-width: 320px;
+    background: #FFFDF9;
+    border: 1px solid #DFD2C0;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(43, 28, 14, 0.22);
+    z-index: 1060;
+    color: #3D2B1F;
+    overflow: hidden;
+    text-align: right;
+}
+
+@media (max-width: 991px) {
+    .nav-global-search-wrap {
+        max-width: 100%;
+        margin: 8px 0;
+    }
+    .nav-global-search-dropdown {
+        min-width: 100%;
+    }
+}
+
+.global-search-group-hdr {
+    background: #F6EFE6;
+    color: #6F4E37;
+    font-size: .74rem;
+    font-weight: 700;
+    padding: .38rem .85rem;
+    border-bottom: 1px solid #EDE3D5;
+}
+
+.global-search-item {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    padding: .58rem .85rem;
+    text-decoration: none;
+    color: #2B1C0E;
+    border-bottom: 1px solid #F3ECE2;
+    transition: background-color .14s ease;
+}
+
+.global-search-item:hover,
+.global-search-item.active {
+    background-color: #F6EDE1;
+    color: #2B1C0E;
+}
+
+.global-search-thumb {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: #EFE4D6;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #6F4E37;
+    font-weight: 700;
+    font-size: .82rem;
+}
+
+.global-search-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .55rem .85rem;
+    background: #FAF5EE;
+    border-top: 1px solid #E6D8C9;
+    font-size: .8rem;
+    font-weight: 700;
+    color: #6F4E37;
+}
+
+mark.search-mark {
+    background: #FDE68A;
+    color: #3D2B1F;
+    padding: 0 2px;
+    border-radius: 3px;
+}

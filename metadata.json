@@ -1,5 +1,8 @@
 {
   "name": "Pope Shenouda Seminary",
   "description": "كلية البابا شنودة الثالث الإكليريكية بشبرا الخيمة - منصة تعليمية وإدارية للطلاب وهيئة التدريس",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

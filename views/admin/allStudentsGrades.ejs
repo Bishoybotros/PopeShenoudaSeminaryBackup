@@ -128,6 +128,34 @@
         display: flex; align-items: center; justify-content: space-between;
         font-size: .8rem; color: #6b7280; flex-wrap: wrap; gap: .5rem;
     }
+    .view-mode-tabs {
+        display: flex; gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap;
+    }
+    .view-mode-tab {
+        display: inline-flex; align-items: center; gap: .4rem;
+        padding: .45rem 1rem; border-radius: 9px; font-size: .83rem; font-weight: 600;
+        text-decoration: none; border: 1px solid var(--border);
+        background: var(--card); color: #4b5563; transition: all .15s;
+    }
+    .view-mode-tab:hover { border-color: var(--navy); color: var(--navy); }
+    .view-mode-tab.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .student-history-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); padding: 1rem 1.25rem;
+        margin-bottom: 1.25rem; box-shadow: var(--shadow);
+    }
+    .year-history-pills {
+        display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem;
+    }
+    .year-history-pill {
+        display: inline-flex; align-items: center; gap: .4rem;
+        padding: .38rem .85rem; border-radius: 8px; font-size: .8rem; font-weight: 600;
+        text-decoration: none; border: 1px solid var(--border);
+        background: var(--surface); color: var(--navy);
+    }
+    .year-history-pill.active {
+        background: var(--navy); color: #fff; border-color: var(--navy);
+    }
 </style>
 
 <% if (tempData && tempData.alertMessage) { %>
@@ -139,15 +167,36 @@
     </div>
 <% } %>
 
+<%
+  const _pg = typeof pagination !== 'undefined' && pagination ? pagination : { totalCount: grades.length, page: 1, pageSize: 20, startItem: 1, endItem: grades.length };
+  const _kpis = typeof kpis !== 'undefined' && kpis ? kpis : {
+    totalCount: grades.length,
+    passedCount: grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length,
+    failedCount: grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length,
+    pendingR2Count: grades.filter(g => g.round === 2 && !g.isPublished).length,
+    avgPercent: grades.length > 0 ? Math.round((grades.reduce((s, g) => s + g.score, 0) / grades.length) * 10) / 10 : '—'
+  };
+  const _filters = typeof filters !== 'undefined' && filters ? filters : { viewMode: 'all', q: '', studentId: '', gradeId: '', subjectId: '', year: '', round: '', published: 'all', scoreBand: 'all' };
+  const _studentOpts = typeof studentOptions !== 'undefined' ? studentOptions : [];
+  const _subjectOpts = typeof subjectOptions !== 'undefined' ? subjectOptions : [];
+  const _selectedStudent = typeof selectedStudent !== 'undefined' ? selectedStudent : null;
+  const _selectedHistory = typeof selectedStudentHistory !== 'undefined' ? selectedStudentHistory : [];
+  const _exportQuery = typeof exportQuery !== 'undefined' ? exportQuery : '';
+  const hasActiveFilters = Boolean(_filters.q || _filters.studentId || _filters.gradeId || _filters.subjectId || _filters.year !== '' || _filters.round || _filters.published !== 'all' || _filters.scoreBand !== 'all');
+%>
+
 <div class="adm-page-header">
     <div>
-        <h1 class="adm-page-title">درجات جميع الطلاب</h1>
-        <div class="adm-page-sub"><%= grades.length %> سجل إجمالي</div>
+        <h1 class="adm-page-title">درجات جميع الطلاب والسجل الأكاديمي</h1>
+        <div class="adm-page-sub"><%= _kpis.totalCount %> سجل مطابق</div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <a href="/Admin/Dashboard" class="btn-adm-secondary">
             <i class="bi bi-house-door-fill"></i>
             لوحة التحكم
+        </a>
+        <a href="/Admin/ExportGrades<%= _exportQuery ? '?' + _exportQuery : '' %>" class="btn-adm-secondary" id="exportExcelBtn" style="background:#16803c;">
+            <i class="bi bi-file-earmark-spreadsheet-fill"></i> تصدير Excel
         </a>
         <a href="/Import" class="btn-adm-secondary">
             <i class="bi bi-file-earmark-excel-fill"></i> استيراد Excel
@@ -158,35 +207,26 @@
     </div>
 </div>
 
-<%
-  const passedCnt = grades.filter(g => g.score >= (g.subject?.minScore ?? 50)).length;
-  const failedCnt = grades.filter(g => g.score < (g.subject?.minScore ?? 50)).length;
-  const pendingR2Cnt = grades.filter(g => g.round === 2 && !g.isPublished).length;
-  const avgVal = grades.length > 0
-    ? Math.round((grades.reduce((s, g) => s + g.score, 0) / grades.length) * 10) / 10
-    : '—';
-%>
-
 <div class="adm-content">
     <div class="summary-strip">
         <div class="ss-box">
-            <div class="ss-val"><%= grades.length %></div>
+            <div class="ss-val"><%= _kpis.totalCount %></div>
             <div class="ss-lbl">إجمالي السجلات</div>
         </div>
         <div class="ss-box">
-            <div class="ss-val" style="color:#16803c"><%= passedCnt %></div>
+            <div class="ss-val" style="color:#16803c"><%= _kpis.passedCount %></div>
             <div class="ss-lbl">ناجحون</div>
         </div>
         <div class="ss-box">
-            <div class="ss-val" style="color:#dc2626"><%= failedCnt %></div>
+            <div class="ss-val" style="color:#dc2626"><%= _kpis.failedCount %></div>
             <div class="ss-lbl">راسبون</div>
         </div>
         <div class="ss-box">
-            <div class="ss-val" style="color:#b45309"><%= pendingR2Cnt %></div>
+            <div class="ss-val" style="color:#b45309"><%= _kpis.pendingR2Count %></div>
             <div class="ss-lbl">دور ثانٍ قيد المراجعة</div>
         </div>
         <div class="ss-box">
-            <div class="ss-val" style="color:var(--gold)"><%= avgVal %></div>
+            <div class="ss-val" style="color:var(--gold)"><%= _kpis.avgPercent %></div>
             <div class="ss-lbl">متوسط الدرجات</div>
         </div>
     </div>
@@ -204,169 +244,323 @@
                 <% }); %>
             </select>
             <select name="YearSelect" id="bulkYearSelect" required>
-                <option value="">— اختر السنة —</option>
+                <option value="">— اختر السنة الدراسية —</option>
                 <% availableYears.forEach(function(y) { %>
-                    <option value="<%= y %>"><%= y === 0 ? '0 (السنة الأساسية)' : y %></option>
+                    <option value="<%= y %>"><%= formatAcademicYearLabel(y) %></option>
                 <% }); %>
                 <option value="__custom__">سنة أخرى...</option>
             </select>
-            <input type="number" name="YearCustom" id="bulkYearCustom" min="0" max="9999"
-                   placeholder="السنة" style="width:95px; display:none;" />
+            <input type="text" name="YearCustom" id="bulkYearCustom"
+                   placeholder="2025 أو 2025/2026" style="width:130px; display:none;" />
             <button type="submit" class="btn btn-sm btn-warning fw-bold">
                 <i class="bi bi-check2-all"></i> نشر الدور الثاني للفرقة
             </button>
         </form>
     </div>
 
-    <div class="filter-bar">
-        <i class="bi bi-search" style="color:#6b7280"></i>
-        <input type="text" id="searchInput" placeholder="بحث باسم الطالب أو المادة...">
-        <select id="filterRound">
-            <option value="">كل الأدوار</option>
-            <option value="1">الدور الأول</option>
-            <option value="2">الدور الثاني</option>
-        </select>
-        <select id="filterPublish">
-            <option value="">كل حالات النشر</option>
-            <option value="published">منشور</option>
-            <option value="pending">قيد المراجعة</option>
-        </select>
-        <select id="filterScore">
-            <option value="">كل الدرجات</option>
-            <option value="85">ممتاز (85% فأعلى)</option>
-            <option value="75">جيد جداً (75–84%)</option>
-            <option value="60">جيد (60–74%)</option>
-            <option value="50">مقبول (ناجح وأقل من 60%)</option>
-            <option value="0">راسب (أقل من درجة النجاح)</option>
-        </select>
+    <div class="view-mode-tabs" id="adminGradesViewModes">
+        <a href="/Admin/AllStudentsGrades?viewMode=all&pageSize=<%= _pg.pageSize %>"
+           class="view-mode-tab <%= _filters.viewMode === 'all' ? 'active' : '' %>">
+            <i class="bi bi-people-fill"></i> جميع الطلاب
+        </a>
+        <a href="/Admin/AllStudentsGrades?viewMode=byLevel&pageSize=<%= _pg.pageSize %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %><%= _filters.gradeId ? '&gradeId=' + encodeURIComponent(_filters.gradeId) : '' %>"
+           class="view-mode-tab <%= _filters.viewMode === 'byLevel' ? 'active' : '' %>">
+            <i class="bi bi-layers-fill"></i> حسب الفرقة الدراسية
+        </a>
+        <a href="/Admin/AllStudentsGrades?viewMode=student&pageSize=<%= _pg.pageSize %><%= _filters.studentId ? '&studentId=' + encodeURIComponent(_filters.studentId) : '' %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
+           class="view-mode-tab <%= _filters.viewMode === 'student' ? 'active' : '' %>">
+            <i class="bi bi-person-badge-fill"></i> طالب محدد (السجل التاريخي)
+        </a>
     </div>
 
-    <div class="table-card">
-        <table class="table adm-table" id="gradesTable">
-            <thead>
-                <tr>
-                    <th style="width:42px">#</th>
-                    <th>الطالب</th>
-                    <th>المادة</th>
-                    <th style="width:75px">السنة</th>
-                    <th style="width:85px">الدور</th>
-                    <th style="width:95px">الحالة</th>
-                    <th style="width:170px">التقدم</th>
-                    <th style="width:90px">الدرجة</th>
-                    <th style="width:95px">التقدير</th>
-                    <th style="width:170px">إجراءات</th>
-                </tr>
-            </thead>
-            <tbody>
-                <% grades.forEach(function(g, idx) {
-                    const maxScore = g.subject?.maxScore ?? 100;
-                    const minScore = g.subject?.minScore ?? 50;
-                    const percentage = maxScore > 0 ? (g.score / maxScore) * 100 : 0;
-                    const pct = Math.min(percentage, 100);
-                    const isPassed = g.score >= minScore;
+    <% if (_selectedStudent) { %>
+        <div class="student-history-card" id="selectedStudentHistoryCard">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div>
+                    <strong style="color:var(--navy); font-size:.98rem;">
+                        <i class="bi bi-journal-bookmark-fill me-1" style="color:var(--gold);"></i>
+                        السجل التاريخي للطالب: <%= _selectedStudent.fullName %>
+                    </strong>
+                    <div class="text-muted small mt-1">
+                        كود الطالب: <strong><%= _selectedStudent.code %></strong> ·
+                        الفرقة الحالية المسجلة بحساب الطالب: <strong><%= _selectedStudent.grade?.name || ('فرقة ' + (_selectedStudent.gradeId || '—')) %></strong>
+                    </div>
+                </div>
+                <a href="/Admin/ExportGrades?studentId=<%= _selectedStudent.id %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
+                   class="btn btn-sm btn-outline-success">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> تصدير سجل الطالب
+                </a>
+            </div>
+            <% if (_selectedHistory.length > 0) { %>
+                <div class="year-history-pills">
+                    <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= _selectedStudent.id %>&pageSize=<%= _pg.pageSize %>"
+                       class="year-history-pill <%= _filters.year === '' ? 'active' : '' %>">
+                        كل السنوات (<%= _selectedHistory.reduce((s, h) => s + h.totalRecords, 0) %>)
+                    </a>
+                    <% _selectedHistory.forEach(function(yh) { %>
+                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= _selectedStudent.id %>&year=<%= yh.year %>&pageSize=<%= _pg.pageSize %>"
+                           class="year-history-pill <%= _filters.year === String(yh.year) ? 'active' : '' %>">
+                            <span><%= yh.label %></span>
+                            <small style="opacity:.85;">(<%= yh.historicalLevelLabel %>)</small>
+                        </a>
+                    <% }); %>
+                </div>
+            <% } else { %>
+                <div class="text-muted small mt-2">لا توجد درجات مسجلة لهذا الطالب حتى الآن.</div>
+            <% } %>
+        </div>
+    <% } %>
 
-                    const bar = !isPassed ? '#dc2626'
-                      : percentage >= 85 ? '#16803c'
-                      : percentage >= 75 ? '#2563eb'
-                      : percentage >= 60 ? '#b8933a'
-                      : '#92400e';
-
-                    const cls = !isPassed ? 'sc-fl'
-                      : percentage >= 85 ? 'sc-ex'
-                      : percentage >= 75 ? 'sc-gd'
-                      : percentage >= 60 ? 'sc-av'
-                      : 'sc-ps';
-
-                    const lbl = !isPassed ? (g.round === 2 ? 'دور ثانٍ / راسب' : 'راسب')
-                      : percentage >= 85 ? 'ممتاز'
-                      : percentage >= 75 ? 'جيد جداً'
-                      : percentage >= 60 ? 'جيد'
-                      : 'مقبول';
-
-                    const init = g.student?.fullName?.length > 0 ? g.student.fullName[0] : '؟';
-                %>
-                    <tr data-name="<%= (g.student?.fullName || '').toLowerCase() %>"
-                        data-subject="<%= (g.subject?.name || '').toLowerCase() %>"
-                        data-score="<%= percentage %>"
-                        data-passed="<%= isPassed ? 'true' : 'false' %>"
-                        data-round="<%= g.round %>"
-                        data-published="<%= g.isPublished ? 'published' : 'pending' %>">
-                        <td style="color:#9ca3af;font-size:.8rem"><%= idx + 1 %></td>
-                        <td>
-                            <div class="student-cell">
-                                <% if (g.student?.profilePicture) { %>
-                                    <img src="/Account/Avatar/<%= g.student.id %>?v=<%= encodeURIComponent(g.student.profilePicture) %>"
-                                         alt="<%= g.student?.fullName %>"
-                                         class="stu-avatar"
-                                         style="object-fit:cover; background:none;" />
-                                <% } else { %>
-                                    <div class="stu-avatar"><%= init %></div>
-                                <% } %>
-                                <span class="stu-name"><%= g.student?.fullName %></span>
-                            </div>
-                        </td>
-                        <td style="color:#4b5563"><%= g.subject?.name %></td>
-                        <td><%= g.year %></td>
-                        <td>
-                            <span class="badge <%= g.round === 2 ? 'bg-info text-dark' : 'bg-secondary' %>">
-                                <%= g.round === 2 ? 'دور ثانٍ' : 'دور أول' %>
-                            </span>
-                        </td>
-                        <td>
-                            <span class="badge <%= g.isPublished ? 'bg-success' : 'bg-warning text-dark' %>">
-                                <%= g.isPublished ? 'منشور' : 'قيد المراجعة' %>
-                            </span>
-                        </td>
-                        <td>
-                            <div class="prog-wrap">
-                                <div class="prog-bar-bg">
-                                    <div class="prog-bar-fill" style="width:<%= pct %>%;background:<%= bar %>;"></div>
-                                </div>
-                                <span style="font-size:.75rem;color:#6b7280;min-width:28px"><%= g.score %></span>
-                            </div>
-                        </td>
-                        <td><strong><%= g.score %> / <%= maxScore %></strong></td>
-                        <td><span class="score-badge <%= cls %>"><%= lbl %></span></td>
-                        <td>
-                            <% if (!g.isPublished) { %>
-                                <form action="/Admin/PublishGrade" method="post" style="display:inline">
-                                    <input type="hidden" name="id" value="<%= g.id %>" />
-                                    <button type="submit" class="btn btn-sm btn-success" title="اعتماد ونشر">
-                                        <i class="bi bi-check-circle"></i> اعتماد
-                                    </button>
-                                </form>
-                            <% } %>
-                            <a href="/Grades/EditStudentGrade/<%= g.id %>" class="btn btn-sm btn-outline-primary" title="تعديل">
-                                <i class="bi bi-pencil"></i>
-                            </a>
-                            <a href="/Grades/Delete/<%= g.id %>" class="btn btn-sm btn-outline-danger" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
-                                <i class="bi bi-trash"></i>
-                            </a>
-                        </td>
-                    </tr>
-                <% }); %>
-                <% if (grades.length === 0) { %>
-                    <tr>
-                        <td colspan="10" class="empty-row">
-                            <i class="bi bi-bar-chart" style="font-size:2rem;display:block;margin-bottom:.5rem;color:#d1d5db"></i>
-                            لا توجد درجات مسجّلة بعد
-                        </td>
-                    </tr>
-                <% } %>
-            </tbody>
-        </table>
-        <div class="table-footer">
-            <span id="countLabel">عرض <%= grades.length %> من <%= grades.length %></span>
-            <div class="d-flex align-items-center gap-2">
-                <button type="button" id="prevPage" class="btn btn-sm btn-outline-secondary">السابق</button>
-                <span id="pageInfo" style="font-weight:600;color:var(--navy);"></span>
-                <button type="button" id="nextPage" class="btn btn-sm btn-outline-secondary">التالي</button>
+    <% if (typeof studentSummaries !== 'undefined' && studentSummaries.length > 0) { %>
+        <div class="table-card mb-3" id="studentAcademicSummaryPanel">
+            <div class="px-3 py-2 d-flex align-items-center justify-content-between flex-wrap gap-2"
+                 style="background:rgba(26,58,92,.04); border-bottom:1px solid var(--border);">
+                <div>
+                    <strong style="color:var(--navy); font-size:.9rem;">
+                        <i class="bi bi-calculator me-1" style="color:var(--gold);"></i>
+                        ملخص الحالة الأكاديمية النهائية للطلاب (المواد المقيمة المنشورة)
+                    </strong>
+                    <small class="text-muted d-block" style="font-size:.75rem;">
+                        يُحسب تلقائياً من قاعدة البيانات للمواد المميزة (بأحدث نتيجة منشورة بين الدور الأول والثاني لكل سنة دراسية)
+                    </small>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary"
+                        data-bs-toggle="collapse" data-bs-target="#studentSummaryCollapse"
+                        aria-expanded="false">
+                    <i class="bi bi-table"></i> عرض / إخفاء الملخص (<%= studentSummaries.length %>)
+                </button>
+            </div>
+            <div class="collapse" id="studentSummaryCollapse">
+                <div class="table-responsive">
+                    <table class="table adm-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>الطالب</th>
+                                <th>الفرقة (التاريخية)</th>
+                                <th>السنة الدراسية</th>
+                                <th>إجمالي المواد</th>
+                                <th>مواد ناجحة</th>
+                                <th>مواد راسبة</th>
+                                <th>المتوسط العام</th>
+                                <th>دور ثانٍ قيد المراجعة</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% studentSummaries.forEach(function(st) { %>
+                                <tr data-summary-student="<%= st.studentId %>" data-summary-year="<%= st.year %>">
+                                    <td class="fw-semibold">
+                                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= st.studentId %>&year=<%= st.year %>"
+                                           style="color:var(--navy); text-decoration:none;">
+                                            <%= st.studentName %>
+                                        </a>
+                                    </td>
+                                    <td><%= st.gradeName %></td>
+                                    <td><%= st.yearLabel || formatAcademicYearLabel(st.year) %></td>
+                                    <td><strong><%= st.totalSubjectsCount %></strong></td>
+                                    <td><span class="badge bg-success"><%= st.passedSubjectsCount %></span></td>
+                                    <td><span class="badge <%= st.failedSubjectsCount > 0 ? 'bg-danger' : 'bg-secondary' %>"><%= st.failedSubjectsCount %></span></td>
+                                    <td><strong><%= st.overallAvgPercent %></strong></td>
+                                    <td>
+                                        <% if (st.pendingRoundTwoCount > 0) { %>
+                                            <span class="badge bg-warning text-dark"><%= st.pendingRoundTwoCount %> قيد المراجعة</span>
+                                        <% } else { %>
+                                            <span class="text-muted small">—</span>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }); %>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
-        <div class="preloader">
-            <span>LOADING</span>
-            <span class="loader"></span>
+    <% } %>
+
+    <form action="/Admin/AllStudentsGrades" method="get" class="filter-bar">
+        <input type="hidden" name="viewMode" value="<%= _filters.viewMode %>" />
+        <input type="hidden" name="pageSize" value="<%= _pg.pageSize %>" />
+        <i class="bi bi-search" style="color:#6b7280"></i>
+        <input type="search" name="q" value="<%= _filters.q %>" placeholder="بحث باسم الطالب أو كوده أو المادة...">
+        <select name="studentId" aria-label="تصفية حسب الطالب">
+            <option value="">كل الطلاب</option>
+            <% _studentOpts.forEach(function(stu) { %>
+                <option value="<%= stu.id %>" <%= _filters.studentId === String(stu.id) ? 'selected' : '' %>>
+                    <%= stu.fullName %> (<%= stu.code %>)
+                </option>
+            <% }); %>
+        </select>
+        <select name="gradeId" aria-label="تصفية حسب الفرقة">
+            <option value="">كل الفرق</option>
+            <% gradeOptions.forEach(function(gr) { %>
+                <option value="<%= gr.id %>" <%= _filters.gradeId === String(gr.id) ? 'selected' : '' %>><%= gr.name %></option>
+            <% }); %>
+        </select>
+        <select name="subjectId" aria-label="تصفية حسب المادة">
+            <option value="">كل المواد</option>
+            <% _subjectOpts.forEach(function(sub) { %>
+                <option value="<%= sub.id %>" <%= _filters.subjectId === String(sub.id) ? 'selected' : '' %>>
+                    <%= sub.name %> (فرقة <%= sub.gradeId %>)
+                </option>
+            <% }); %>
+        </select>
+        <select name="year" aria-label="تصفية حسب السنة الدراسية">
+            <option value="">كل السنوات</option>
+            <% availableYears.forEach(function(y) { %>
+                <option value="<%= y %>" <%= _filters.year === String(y) ? 'selected' : '' %>><%= formatAcademicYearLabel(y) %></option>
+            <% }); %>
+        </select>
+        <select name="round" aria-label="تصفية حسب الدور">
+            <option value="">كل الأدوار</option>
+            <option value="1" <%= _filters.round === '1' ? 'selected' : '' %>>الدور الأول</option>
+            <option value="2" <%= _filters.round === '2' ? 'selected' : '' %>>الدور الثاني</option>
+        </select>
+        <select name="published" aria-label="تصفية حسب حالة النشر">
+            <option value="all" <%= _filters.published === 'all' ? 'selected' : '' %>>كل حالات النشر</option>
+            <option value="published" <%= _filters.published === 'published' ? 'selected' : '' %>>منشور</option>
+            <option value="pending" <%= _filters.published === 'pending' ? 'selected' : '' %>>قيد المراجعة</option>
+        </select>
+        <select name="scoreBand" aria-label="تصفية حسب النتيجة">
+            <option value="all" <%= _filters.scoreBand === 'all' ? 'selected' : '' %>>كل النتائج</option>
+            <option value="passed" <%= _filters.scoreBand === 'passed' ? 'selected' : '' %>>الناجحون</option>
+            <option value="failed" <%= _filters.scoreBand === 'failed' ? 'selected' : '' %>>الراسبون</option>
+        </select>
+        <button type="submit" class="btn-adm-primary">تصفية</button>
+        <% if (hasActiveFilters) { %>
+            <a href="/Admin/AllStudentsGrades?viewMode=<%= encodeURIComponent(_filters.viewMode) %>&pageSize=<%= _pg.pageSize %>" class="btn-adm-secondary">مسح</a>
+        <% } %>
+    </form>
+
+    <div class="table-card">
+        <div class="table-responsive">
+            <table class="table adm-table" id="gradesTable">
+                <thead>
+                    <tr>
+                        <th style="width:42px">#</th>
+                        <th>الطالب</th>
+                        <th>الفرقة</th>
+                        <th>المادة</th>
+                        <th style="width:105px">السنة الدراسية</th>
+                        <th style="width:85px">الدور</th>
+                        <th style="width:95px">الحالة</th>
+                        <th style="width:170px">التقدم</th>
+                        <th style="width:90px">الدرجة</th>
+                        <th style="width:95px">التقدير</th>
+                        <th style="width:170px">إجراءات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% grades.forEach(function(g, idx) {
+                        const maxScore = g.subject?.maxScore ?? 100;
+                        const minScore = g.subject?.minScore ?? 50;
+                        const percentage = maxScore > 0 ? (g.score / maxScore) * 100 : 0;
+                        const pct = Math.min(percentage, 100);
+                        const isPassed = g.score >= minScore;
+
+                        const bar = !isPassed ? '#dc2626'
+                          : percentage >= 85 ? '#16803c'
+                          : percentage >= 75 ? '#2563eb'
+                          : percentage >= 60 ? '#b8933a'
+                          : '#92400e';
+
+                        const cls = !isPassed ? 'sc-fl'
+                          : percentage >= 85 ? 'sc-ex'
+                          : percentage >= 75 ? 'sc-gd'
+                          : percentage >= 60 ? 'sc-av'
+                          : 'sc-ps';
+
+                        const lbl = !isPassed ? (g.round === 2 ? 'دور ثانٍ / راسب' : 'راسب')
+                          : percentage >= 85 ? 'ممتاز'
+                          : percentage >= 75 ? 'جيد جداً'
+                          : percentage >= 60 ? 'جيد'
+                          : 'مقبول';
+
+                        const init = g.student?.fullName?.length > 0 ? g.student.fullName[0] : '؟';
+                        const rowNumber = (_pg.startItem > 0 ? _pg.startItem - 1 : 0) + idx + 1;
+                    %>
+                        <tr>
+                            <td style="color:#9ca3af;font-size:.8rem"><%= rowNumber %></td>
+                            <td>
+                                <div class="student-cell">
+                                    <% if (g.student?.profilePicture) { %>
+                                        <img src="/Account/Avatar/<%= g.student.id %>?size=thumb&v=<%= encodeURIComponent(g.student.profilePicture) %>"
+                                             alt="<%= g.student?.fullName %>"
+                                             width="32"
+                                             height="32"
+                                             loading="lazy"
+                                             decoding="async"
+                                             class="stu-avatar"
+                                             style="object-fit:cover; background:none;" />
+                                    <% } else { %>
+                                        <div class="stu-avatar"><%= init %></div>
+                                    <% } %>
+                                    <div>
+                                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= g.studentId %>&year=<%= g.year %>"
+                                           class="stu-name" style="text-decoration:none; color:#1e2535;">
+                                            <%= g.student?.fullName %>
+                                        </a>
+                                        <% if (g.student?.code) { %>
+                                            <div style="font-size:.73rem;color:#6b7280;"><%= g.student.code %></div>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="badge bg-light text-dark border">
+                                    <%= g.grade?.name || (g.gradeId ? ('الفرقة ' + g.gradeId) : 'غير محددة') %>
+                                </span>
+                            </td>
+                            <td style="color:#4b5563"><%= g.subject?.name %></td>
+                            <td><strong><%= formatAcademicYearLabel(g.year) %></strong></td>
+                            <td>
+                                <span class="badge <%= g.round === 2 ? 'bg-info text-dark' : 'bg-secondary' %>">
+                                    <%= g.round === 2 ? 'دور ثانٍ' : 'دور أول' %>
+                                </span>
+                            </td>
+                            <td>
+                                <span class="badge <%= g.isPublished ? 'bg-success' : 'bg-warning text-dark' %>">
+                                    <%= g.isPublished ? 'منشور' : 'قيد المراجعة' %>
+                                </span>
+                            </td>
+                            <td>
+                                <div class="prog-wrap">
+                                    <div class="prog-bar-bg">
+                                        <div class="prog-bar-fill" style="width:<%= pct %>%;background:<%= bar %>;"></div>
+                                    </div>
+                                    <span style="font-size:.75rem;color:#6b7280;min-width:28px"><%= g.score %></span>
+                                </div>
+                            </td>
+                            <td><strong><%= g.score %> / <%= maxScore %></strong></td>
+                            <td><span class="score-badge <%= cls %>"><%= lbl %></span></td>
+                            <td>
+                                <% if (!g.isPublished) { %>
+                                    <form action="/Admin/PublishGrade" method="post" style="display:inline">
+                                        <input type="hidden" name="id" value="<%= g.id %>" />
+                                        <button type="submit" class="btn btn-sm btn-success" title="اعتماد ونشر">
+                                            <i class="bi bi-check-circle"></i> اعتماد
+                                        </button>
+                                    </form>
+                                <% } %>
+                                <a href="/Grades/EditStudentGrade/<%= g.id %>" class="btn btn-sm btn-outline-primary" title="تعديل">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                <a href="/Grades/Delete/<%= g.id %>" class="btn btn-sm btn-outline-danger" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
+                                    <i class="bi bi-trash"></i>
+                                </a>
+                            </td>
+                        </tr>
+                    <% }); %>
+                    <% if (grades.length === 0) { %>
+                        <tr>
+                            <td colspan="11" class="empty-row">
+                                <i class="bi bi-bar-chart" style="font-size:2rem;display:block;margin-bottom:.5rem;color:#d1d5db"></i>
+                                لا توجد درجات مطابقة لمعايير التصفية الحالية
+                            </td>
+                        </tr>
+                    <% } %>
+                </tbody>
+            </table>
         </div>
+        <%- include('../partials/pagination') %>
     </div>
 </div>
 
@@ -380,70 +574,6 @@
             bulkYearCustom.required = isCustom;
         });
     }
-
-    const searchInput = document.getElementById('searchInput');
-    const filterRound = document.getElementById('filterRound');
-    const filterPublish = document.getElementById('filterPublish');
-    const filterSelect = document.getElementById('filterScore');
-    const rows = [...document.querySelectorAll('#gradesTable tbody tr[data-name]')];
-    const countLabel = document.getElementById('countLabel');
-    const pageInfo = document.getElementById('pageInfo');
-    const prevPageBtn = document.getElementById('prevPage');
-    const nextPageBtn = document.getElementById('nextPage');
-    const pageSize = 25;
-    let currentPage = 1;
-    let filteredRows = [...rows];
-
-    function renderPage() {
-        rows.forEach(r => r.style.display = 'none');
-        const start = (currentPage - 1) * pageSize;
-        filteredRows.slice(start, start + pageSize).forEach(r => r.style.display = '');
-        const totalPages = Math.ceil(filteredRows.length / pageSize) || 1;
-        pageInfo.textContent = `صفحة ${currentPage} من ${totalPages}`;
-        countLabel.textContent = `عرض ${filteredRows.length} من ${rows.length}`;
-        prevPageBtn.disabled = currentPage === 1;
-        nextPageBtn.disabled = currentPage === totalPages;
-    }
-
-    function applyFilter() {
-        const q = searchInput.value.toLowerCase().trim();
-        const rnd = filterRound.value;
-        const pub = filterPublish.value;
-        const rng = filterSelect.value;
-
-        filteredRows = rows.filter(r => {
-            const name = r.dataset.name || '';
-            const subject = r.dataset.subject || '';
-            const score = parseFloat(r.dataset.score) || 0;
-            const passed = r.dataset.passed === 'true';
-
-            const matchQ = !q || name.includes(q) || subject.includes(q);
-            const matchRnd = !rnd || r.dataset.round === rnd;
-            const matchPub = !pub || r.dataset.published === pub;
-            let matchRng = true;
-            if (rng === '85') matchRng = score >= 85;
-            else if (rng === '75') matchRng = score >= 75 && score < 85;
-            else if (rng === '60') matchRng = score >= 60 && score < 75;
-            else if (rng === '50') matchRng = passed && score < 60;
-            else if (rng === '0') matchRng = !passed;
-
-            return matchQ && matchRnd && matchPub && matchRng;
-        });
-
-        currentPage = 1;
-        renderPage();
-    }
-
-    prevPageBtn.addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(); } });
-    nextPageBtn.addEventListener('click', () => {
-        const totalPages = Math.ceil(filteredRows.length / pageSize);
-        if (currentPage < totalPages) { currentPage++; renderPage(); }
-    });
-    searchInput.addEventListener('input', applyFilter);
-    filterRound.addEventListener('change', applyFilter);
-    filterPublish.addEventListener('change', applyFilter);
-    filterSelect.addEventListener('change', applyFilter);
-    applyFilter();
 
     document.addEventListener("DOMContentLoaded", function () {
         const alert = document.querySelector(".custom-alert");

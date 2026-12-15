@@ -33,7 +33,36 @@
         </div>
     </div>
 
-    <div class="card">
+<%
+  const _pg = typeof pagination !== 'undefined' && pagination ? pagination : { totalCount: subjects.length, pageSize: 20, startItem: 1 };
+  const _filters = typeof filters !== 'undefined' && filters ? filters : { q: '', gradeId: '' };
+%>
+    <div class="card mb-3">
+        <div class="card-body py-2">
+            <form action="/Subjects" method="get" class="row g-2 align-items-center">
+                <input type="hidden" name="pageSize" value="<%= _pg.pageSize %>" />
+                <div class="col-md-5">
+                    <input type="search" name="q" value="<%= _filters.q %>" class="form-control form-control-sm" placeholder="بحث باسم المادة..." />
+                </div>
+                <div class="col-md-4">
+                    <select name="gradeId" class="form-select form-select-sm">
+                        <option value="">كل الفرق</option>
+                        <% grades.forEach(function(g) { %>
+                            <option value="<%= g.id %>" <%= _filters.gradeId === String(g.id) ? 'selected' : '' %>><%= g.name %></option>
+                        <% }); %>
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary flex-grow-1" style="background:#6F4E37;border-color:#6F4E37;">تصفية</button>
+                    <% if (_filters.q || _filters.gradeId) { %>
+                        <a href="/Subjects?pageSize=<%= _pg.pageSize %>" class="btn btn-sm btn-outline-secondary">مسح</a>
+                    <% } %>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card overflow-hidden">
         <div class="card-body p-0">
             <table class="table table-hover mb-0">
                 <thead>
@@ -46,20 +75,25 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <% subjects.forEach(function(s, idx) { %>
+                    <% subjects.forEach(function(s, idx) {
+                        const rowNumber = (_pg.startItem > 0 ? _pg.startItem - 1 : 0) + idx + 1;
+                    %>
                         <tr>
-                            <td><%= idx + 1 %></td>
+                            <td><%= rowNumber %></td>
                             <td><%= s.name %></td>
                             <td><%= s.grade ? s.grade.name : '-' %></td>
                             <td><%= s.minScore %> / <%= s.maxScore %></td>
                             <td><a href="/Subjects/Delete/<%= s.id %>" class="btn btn-sm btn-outline-danger" onclick="return confirm('هل أنت متأكد؟')">حذف</a></td>
                         </tr>
                     <% }); %>
+                    <% if (subjects.length === 0) { %>
+                        <tr><td colspan="5" class="text-center p-4 text-muted">لا توجد مواد مطابقة للبحث</td></tr>
+                    <% } %>
                 </tbody>
             </table>
         </div>
+        <%- include('../partials/pagination') %>
     </div>
-    <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
 </div>
 
 <%- include('../partials/layoutBottom') %>

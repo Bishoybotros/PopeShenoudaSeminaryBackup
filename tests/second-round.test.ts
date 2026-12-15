@@ -13,6 +13,7 @@ import { createApp } from '../src/app.js';
 import {
   classifySecondRoundResult,
   computeFirstRoundDashboardStats,
+  computeOverallAcademicStatus,
   resolveExplicitAcademicYear,
   splitStudentGradesByRound,
 } from '../src/gradesHelper.js';
@@ -423,5 +424,186 @@ describe('Second Round Exam Results Regression Suite', () => {
     const dashAfter = await request('/Student/Dashboard', { cookie: studentCookie });
     assert.equal(dashAfter.status, 200);
     assert.ok(dashAfter.body.includes('74.5'));
+  });
+
+  it('7. computeOverallAcademicStatus calculates distinct-subject Passed/Failed counters and scopes accurately', () => {
+    // Build 18 distinct subjects in Grade 1 Year 2026: 16 passed (>=50), 2 failed (<50)
+    const records = Array.from({ length: 18 }, (_, i) => ({
+      id: i + 1,
+      studentId: 99,
+      subjectId: 100 + i,
+      gradeId: 1,
+      score: i < 16 ? 70 : 40,
+      round: 1,
+      year: 2026,
+      isPublished: true,
+      subject: { id: 100 + i, name: `Subj-${i}`, maxScore: 100, minScore: 50, gradeId: 1 },
+    }));
+    // Add an unrelated record in another gradeId & another year to verify scoping
+    records.push({
+      id: 901,
+      studentId: 99,
+      subjectId: 999,
+      gradeId: 2,
+      score: 95,
+      round: 1,
+      year: 2026,
+      isPublished: true,
+      subject: { id: 999, name: 'OtherGrade', maxScore: 100, minScore: 50, gradeId: 2 },
+    });
+    records.push({
+      id: 902,
+      studentId: 99,
+      subjectId: 100,
+      gradeId: 1,
+      score: 30,
+      round: 1,
+      year: 2024,
+      isPublished: true,
+      subject: { id: 100, name: 'Subj-0', maxScore: 100, minScore: 50, gradeId: 1 },
+    });
+
+    const baseline = computeOverallAcademicStatus(records, { studentId: 99, gradeId: 1, year: 2026 });
+    assert.equal(baseline.totalSubjectsCount, 18);
+    assert.equal(baseline.passedSubjectsCount, 16);
+    assert.equal(baseline.failedSubjectsCount, 2);
+
+    // Unpublished Round 2 passing grade for failed subject 116 must NOT change counters
+    records.push({
+      id: 200,
+      studentId: 99,
+      subjectId: 116,
+      gradeId: 1,
+      score: 65,
+      round: 2,
+      year: 2026,
+      isPublished: false,
+      subject: { id: 116, name: 'Subj-16', maxScore: 100, minScore: 50, gradeId: 1 },
+    });
+    const withUnpublishedR2 = computeOverallAcademicStatus(records, { studentId: 99, gradeId: 1, year: 2026 });
+    assert.equal(withUnpublishedR2.passedSubjectsCount, 16);
+    assert.equal(withUnpublishedR2.failedSubjectsCount, 2);
+    assert.equal(withUnpublishedR2.totalSubjectsCount, 18);
+
+    // Publishing that passing Round 2 grade increases Passed 16->17 and decreases Failed 2->1
+    records[records.length - 1].isPublished = true;
+    const afterPassR2 = computeOverallAcademicStatus(records, { studentId: 99, gradeId: 1, year: 2026 });
+    assert.equal(afterPassR2.totalSubjectsCount, 18);
+    assert.equal(afterPassR2.passedSubjectsCount, 17);
+    assert.equal(afterPassR2.failedSubjectsCount, 1);
+
+    // Failing Round 2 grade (35 < 50) for subject 117 keeps Failed=1, Passed=17, Total=18 (no double-counting)
+    records.push({
+      id: 201,
+      studentId: 99,
+      subjectId: 117,
+      gradeId: 1,
+      score: 35,
+      round: 2,
+      year: 2026,
+      isPublished: true,
+      subject: { id: 117, name: 'Subj-17', maxScore: 100, minScore: 50, gradeId: 1 },
+    });
+    const afterFailR2 = computeOverallAcademicStatus(records, { studentId: 99, gradeId: 1, year: 2026 });
+    assert.equal(afterFailR2.totalSubjectsCount, 18);
+    assert.equal(afterFailR2.passedSubjectsCount, 17);
+    assert.equal(afterFailR2.failedSubjectsCount, 1);
+
+    // First round stats remain untouched (still 16 passed, 2 failed)
+    const r1Only = computeFirstRoundDashboardStats(
+      records.filter((r) => r.gradeId === 1 && r.year === 2026)
+    );
+    assert.equal(r1Only.passedCount, 16);
+    assert.equal(r1Only.failedCount, 2);
+  });
+
+  it('8. Student Dashboard & Grades automatically recalculate counters after Add, Edit, Import, and Publish', async () => {
+    // Restore Student 2's reconciled 2025/2026 baseline (id<=6, with id=5 unpublished) before verifying recalculation
+    store.studentSubjectGrades = store.studentSubjectGrades.filter((g) => g.id <= 6);
+    const r2Five = store.studentSubjectGrades.find((g) => g.id === 5);
+    if (r2Five) {
+      r2Five.isPublished = false;
+      r2Five.score = 68;
+      r2Five.year = 2025;
+    }
+
+    const adminCookie = await loginAs('admin@seminary.edu', 'admin123');
+    const studentCookie = await loginAs('student@seminary.edu', 'student123');
+
+    // Scope test strictly to Year 2025 (2025/2026) for Student 2:
+    // Currently in Year 2025, Student 2 has 4 Round 1 subjects (88, 92, 76, 42 -> 3 passed, 1 failed, avg 74.5%)
+    // plus unpublished Round 2 for قبطية (id=5, score=68).
+    const beforeGrades = await request('/Student/Grades?year=2025', { cookie: studentCookie });
+    assert.equal(beforeGrades.status, 200);
+    assert.ok(beforeGrades.body.includes('id="overallPassedSubjects" style="color:#16803c">3<'));
+    assert.ok(beforeGrades.body.includes('id="overallFailedSubjects" style="color:#dc2626">1<'));
+    assert.ok(beforeGrades.body.includes('id="overallTotalSubjects">4<'));
+
+    const beforeDash = await request('/Student/Dashboard?year=2025', { cookie: studentCookie });
+    assert.equal(beforeDash.status, 200);
+    assert.ok(beforeDash.body.includes('id="dashPassedSubjectsCount">3<'));
+    assert.ok(beforeDash.body.includes('id="dashFailedSubjectsCount" style="color:#dc2626;">1<'));
+
+    // 1) Admin edits قبطية Round 2 (id=5) to failing score 35 AND publishes -> Passed=3, Failed=1 (still failed!)
+    const failEdit = await request('/Grades/EditStudentGrade', {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        Id: '5',
+        StudentId: '2',
+        SubjectId: String(store.studentSubjectGrades.find((g) => g.id === 5)!.subjectId),
+        Score: '35',
+        Round: '2',
+        YearSelect: '2025',
+        YearCustom: '',
+        IsPublished: 'true',
+      }).toString(),
+    });
+    assert.equal(failEdit.status, 302);
+
+    const afterFailGrades = await request('/Student/Grades?year=2025', { cookie: studentCookie });
+    assert.ok(afterFailGrades.body.includes('id="overallPassedSubjects" style="color:#16803c">3<'));
+    assert.ok(afterFailGrades.body.includes('id="overallFailedSubjects" style="color:#dc2626">1<'));
+    assert.ok(afterFailGrades.body.includes('id="overallTotalSubjects">4<'));
+
+    // 2) Admin edits قبطية Round 2 (id=5) to passing score 68 (still published) -> Passed=4, Failed=0!
+    const passEdit = await request('/Grades/EditStudentGrade', {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        Id: '5',
+        StudentId: '2',
+        SubjectId: String(store.studentSubjectGrades.find((g) => g.id === 5)!.subjectId),
+        Score: '68',
+        Round: '2',
+        YearSelect: '2025',
+        YearCustom: '',
+        IsPublished: 'true',
+      }).toString(),
+    });
+    assert.equal(passEdit.status, 302);
+
+    const afterPassGrades = await request('/Student/Grades?year=2025', { cookie: studentCookie });
+    assert.ok(afterPassGrades.body.includes('id="overallPassedSubjects" style="color:#16803c">4<'));
+    assert.ok(afterPassGrades.body.includes('id="overallFailedSubjects" style="color:#dc2626">0<'));
+    assert.ok(afterPassGrades.body.includes('id="overallTotalSubjects">4<'));
+    // Recalculated overall average: (88 + 92 + 76 + 68) / 4 = 81%
+    assert.ok(afterPassGrades.body.includes('id="overallGeneralAvg" style="color:var(--gold)">81%<'));
+    // First Round stats bar remains preserved at 74.5%, 3 passed, 1 failed
+    assert.ok(afterPassGrades.body.includes('متوسط الدور الأول: <strong>74.5%</strong>'));
+
+    const afterPassDash = await request('/Student/Dashboard?year=2025', { cookie: studentCookie });
+    assert.ok(afterPassDash.body.includes('id="dashPassedSubjectsCount">4<'));
+    assert.ok(afterPassDash.body.includes('id="dashFailedSubjectsCount" style="color:#dc2626;">0<'));
+    assert.ok(afterPassDash.body.includes('81'));
+    assert.ok(afterPassDash.body.includes('74.5'));
+
+    // Admin AllStudentsGrades summary reflects recalculated counters too
+    const adminAll = await request('/Admin/AllStudentsGrades', { cookie: adminCookie });
+    assert.equal(adminAll.status, 200);
+    assert.ok(adminAll.body.includes('studentAcademicSummaryPanel'));
+    assert.ok(adminAll.body.includes('81%'));
   });
 });

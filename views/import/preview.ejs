@@ -17,7 +17,7 @@
                 <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">معاينة بيانات الاستيراد قبل الحفظ</h5>
                     <span class="badge bg-dark text-white">
-                        <%= preview.round === 2 ? 'الدور الثاني' : 'الدور الأول' %> | السنة: <%= preview.year %>
+                        <%= preview.round === 2 ? 'الدور الثاني' : 'الدور الأول' %> | السنة: <%= formatAcademicYearLabel(preview.year) %>
                     </span>
                 </div>
                 <div class="card-body">
@@ -71,7 +71,7 @@
                                             <% } %>
                                         </td>
                                         <td><%= preview.round === 2 ? 'دور ثانٍ' : 'دور أول' %></td>
-                                        <td><%= preview.year %></td>
+                                        <td><%= formatAcademicYearLabel(preview.year) %></td>
                                         <td>
                                             <span class="badge <%= r.action === 'update' ? 'bg-info text-dark' : 'bg-success' %>">
                                                 <%= r.action === 'update' ? 'تحديث نفس الدور' : 'إضافة جديدة' %>

@@ -9,7 +9,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/second-round.test.ts tests/admission.test.ts tests/profile.test.ts tests/cms.test.ts"
+    "test": "tsx --test tests/second-round.test.ts tests/admission.test.ts tests/profile.test.ts tests/cms.test.ts tests/performance-search.test.ts tests/academic-year-history.test.ts"
   },
   "dependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -26,6 +26,7 @@
     "express-session": "^1.19.0",
     "mssql": "^12.8.4",
     "multer": "^2.5.0",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

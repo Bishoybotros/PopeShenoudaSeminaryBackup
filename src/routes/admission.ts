@@ -19,6 +19,7 @@ import {
   validateUploadedDocument,
 } from '../admissionHelper.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { buildPaginationQuery, getPaginationWindow, parsePaginationParams } from '../paginationHelper.js';
 import { repo } from '../repo.js';
 
 const router = Router();
@@ -259,15 +260,25 @@ router.get('/Admin/Admissions', async (req, res, next) => {
       ? rawStatus
       : 'all';
     const searchQuery = String(req.query.q ?? '').trim();
+    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
 
-    const [requests, counts] = await Promise.all([
-      repo.getAllAdmissionRequests({ status: statusFilter, search: searchQuery }),
+    const [paged, counts] = await Promise.all([
+      repo.getAdmissionRequestsPaged({ status: statusFilter, search: searchQuery, page, pageSize }),
       repo.getAdmissionStatusCounts(),
     ]);
 
     res.render('admin/admissions', {
       title: 'طلبات الالتحاق',
-      requests,
+      requests: paged.items,
+      pagination: paged,
+      pageWindow: getPaginationWindow(paged.page, paged.totalPages),
+      paginationBasePath: '/Admin/Admissions',
+      paginationQuery: {
+        status: statusFilter !== 'all' ? statusFilter : null,
+        q: searchQuery || null,
+        pageSize: paged.pageSize,
+      },
+      buildPaginationQuery,
       counts,
       statusFilter,
       searchQuery,

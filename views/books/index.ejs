@@ -9,7 +9,37 @@
         </div>
     </div>
 
-    <div class="card">
+<%
+  const _pg = typeof pagination !== 'undefined' && pagination ? pagination : { totalCount: books.length, pageSize: 20, startItem: 1 };
+  const _filters = typeof filters !== 'undefined' && filters ? filters : { q: '', gradeId: '' };
+  const _grades = typeof grades !== 'undefined' && Array.isArray(grades) ? grades : [];
+%>
+    <div class="card mb-3">
+        <div class="card-body py-2">
+            <form action="/Books" method="get" class="row g-2 align-items-center">
+                <input type="hidden" name="pageSize" value="<%= _pg.pageSize %>" />
+                <div class="col-md-5">
+                    <input type="search" name="q" value="<%= _filters.q %>" class="form-control form-control-sm" placeholder="بحث بعنوان الكتاب..." />
+                </div>
+                <div class="col-md-4">
+                    <select name="gradeId" class="form-select form-select-sm">
+                        <option value="">كل الفرق</option>
+                        <% _grades.forEach(function(g) { %>
+                            <option value="<%= g.id %>" <%= _filters.gradeId === String(g.id) ? 'selected' : '' %>><%= g.name %></option>
+                        <% }); %>
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary flex-grow-1" style="background:#6F4E37;border-color:#6F4E37;">تصفية</button>
+                    <% if (_filters.q || _filters.gradeId) { %>
+                        <a href="/Books?pageSize=<%= _pg.pageSize %>" class="btn btn-sm btn-outline-secondary">مسح</a>
+                    <% } %>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card overflow-hidden">
         <div class="card-body p-0">
             <table class="table table-hover mb-0">
                 <thead>
@@ -22,9 +52,11 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <% books.forEach(function(book, idx) { %>
+                    <% books.forEach(function(book, idx) {
+                        const rowNumber = (_pg.startItem > 0 ? _pg.startItem - 1 : 0) + idx + 1;
+                    %>
                         <tr>
-                            <td><%= idx + 1 %></td>
+                            <td><%= rowNumber %></td>
                             <td><%= book.title %></td>
                             <td><%= book.grade ? book.grade.name : '-' %></td>
                             <td><a href="<%= book.filePath %>" target="_blank" class="btn btn-sm btn-outline-primary">عرض / تحميل</a></td>
@@ -37,8 +69,8 @@
                 </tbody>
             </table>
         </div>
+        <%- include('../partials/pagination') %>
     </div>
-    <div class="preloader"><span>LOADING</span><span class="loader"></span></div>
 </div>
 
 <%- include('../partials/layoutBottom') %>

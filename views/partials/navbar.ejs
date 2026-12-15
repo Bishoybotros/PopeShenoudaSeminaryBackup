@@ -88,6 +88,12 @@
                                 </a>
                             </li>
                             <li>
+                                <a class="dropdown-item" href="/Search">
+                                    <i class="bi bi-search me-1"></i>
+                                    البحث المتقدم
+                                </a>
+                            </li>
+                            <li>
                                 <a class="dropdown-item" href="/Account/ChangePassword">
                                     <i class="bi bi-shield-lock me-1"></i>
                                     تغيير كلمة المرور
@@ -121,6 +127,12 @@
                     </li>
                 <% } %>
             </ul>
+
+            <% if (sessionUser) { %>
+                <div class="ms-lg-3">
+                    <%- include('./globalSearch') %>
+                </div>
+            <% } %>
         </div>
     </div>
 </nav>

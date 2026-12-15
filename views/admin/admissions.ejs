@@ -352,6 +352,9 @@
 
             <form action="/Admin/Admissions" method="get" class="adm-search-form">
                 <input type="hidden" name="status" value="<%= statusFilter %>" />
+                <% if (typeof pagination !== 'undefined' && pagination) { %>
+                    <input type="hidden" name="pageSize" value="<%= pagination.pageSize %>" />
+                <% } %>
                 <input type="text"
                        name="q"
                        value="<%= searchQuery %>"
@@ -470,6 +473,7 @@
                     </tbody>
                 </table>
             </div>
+            <%- include('../partials/pagination') %>
         </div>
     </div>
 </div>

@@ -5,13 +5,20 @@
     const _hdrLogo = _cfg.header_logo_url || '/images/logo.jpg';
     const _hdrLeft = _cfg.header_left_image_url || '/images/png/pope-2.png';
     const _hdrRight = _cfg.header_right_image_url || '/images/png/pope-1.png';
+    const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };
+    const _hdrLeftWebp = _webpFn(_hdrLeft);
+    const _hdrLogoWebp = _webpFn(_hdrLogo);
+    const _hdrRightWebp = _webpFn(_hdrRight);
 %>
 <header class="header">
     <div class="container">
         <div class="header-inner">
             <div class="row">
                 <div class="col-6 col-md-3 align-self-center order-2 order-md-1">
-                    <img src="<%= _hdrLeft %>" width="180" alt="popes">
+                    <picture>
+                        <% if (_hdrLeftWebp) { %><source srcset="<%= _hdrLeftWebp %>" type="image/webp"><% } %>
+                        <img src="<%= _hdrLeft %>" width="180" height="180" decoding="async" alt="popes" style="height:auto;">
+                    </picture>
                 </div>
                 <div class="col-12 col-md-6 align-self-center text-center order-1 order-md-2">
                     <h1 class="fw-bold h1 aref-ruqaa-regular text-center">
@@ -20,11 +27,17 @@
                     <p class="text-center text-uppercase jost-regular">
                         <%= _hdrSubEn %>
                     </p>
-                    <img src="<%= _hdrLogo %>" width="120" height="120" alt="logo">
+                    <picture>
+                        <% if (_hdrLogoWebp) { %><source srcset="<%= _hdrLogoWebp %>" type="image/webp"><% } %>
+                        <img src="<%= _hdrLogo %>" width="120" height="120" decoding="async" alt="logo">
+                    </picture>
                 </div>
                 <div class="col-6 col-md-3 align-self-center order-3 order-md-3">
                     <div class="text-end">
-                        <img src="<%= _hdrRight %>" width="180" alt="popes">
+                        <picture>
+                            <% if (_hdrRightWebp) { %><source srcset="<%= _hdrRightWebp %>" type="image/webp"><% } %>
+                            <img src="<%= _hdrRight %>" width="180" height="180" decoding="async" alt="popes" style="height:auto;">
+                        </picture>
                     </div>
                 </div>
             </div>

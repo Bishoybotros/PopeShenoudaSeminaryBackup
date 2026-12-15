@@ -15,6 +15,7 @@ import {
   type CmsSectionType,
 } from '../cmsHelper.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { optimizeUploadedImage } from '../imageService.js';
 import { repo } from '../repo.js';
 
 const router = Router();
@@ -205,16 +206,26 @@ router.post(
           setFlash(req, { alertType: 'danger', alertMessage: val.message });
           return res.redirect('/Admin/WebsiteSetup?tab=home');
         }
-        const fn = saveCmsBufferToDisk(files.imageFile[0].buffer, val.ext, 'sec');
+        const opt = await optimizeUploadedImage(files.imageFile[0].buffer, {
+          maxWidth: 1600,
+          maxHeight: 1000,
+          thumbWidth: 420,
+          thumbHeight: 280,
+          quality: 82,
+          fallbackExt: val.ext,
+          fallbackMime: val.mime,
+        });
+        const fn = saveCmsBufferToDisk(opt.mainBuffer, opt.mainExt, 'sec');
+        const thumbFn = opt.thumbBuffer ? saveCmsBufferToDisk(opt.thumbBuffer, '.webp', 'sec-thumb') : null;
         const createdMedia = await repo.createCmsMedia({
           title: title || 'صورة قسم بالموقع',
           category: pageKey === 'about' ? 'about' : 'home',
           filename: fn,
-          thumbFilename: null,
+          thumbFilename: thumbFn,
           url: `/CmsMedia/${fn}`,
-          thumbUrl: `/CmsMedia/${fn}`,
-          mimeType: val.mime,
-          sizeBytes: files.imageFile[0].size,
+          thumbUrl: thumbFn ? `/CmsMedia/${thumbFn}` : `/CmsMedia/${fn}`,
+          mimeType: opt.mainMime,
+          sizeBytes: opt.optimizedSizeBytes,
         });
         imageUrl = createdMedia.url;
       }
@@ -226,16 +237,26 @@ router.post(
           setFlash(req, { alertType: 'danger', alertMessage: val.message });
           return res.redirect('/Admin/WebsiteSetup?tab=home');
         }
-        const fn2 = saveCmsBufferToDisk(files.secondaryImageFile[0].buffer, val.ext, 'sec2');
+        const opt2 = await optimizeUploadedImage(files.secondaryImageFile[0].buffer, {
+          maxWidth: 1600,
+          maxHeight: 1000,
+          thumbWidth: 420,
+          thumbHeight: 280,
+          quality: 82,
+          fallbackExt: val.ext,
+          fallbackMime: val.mime,
+        });
+        const fn2 = saveCmsBufferToDisk(opt2.mainBuffer, opt2.mainExt, 'sec2');
+        const thumbFn2 = opt2.thumbBuffer ? saveCmsBufferToDisk(opt2.thumbBuffer, '.webp', 'sec2-thumb') : null;
         const createdMedia2 = await repo.createCmsMedia({
           title: (title ? `${title} - صورة ثانوية` : 'صورة ثانوية لقسم'),
           category: pageKey === 'about' ? 'about' : 'home',
           filename: fn2,
-          thumbFilename: null,
+          thumbFilename: thumbFn2,
           url: `/CmsMedia/${fn2}`,
-          thumbUrl: `/CmsMedia/${fn2}`,
-          mimeType: val.mime,
-          sizeBytes: files.secondaryImageFile[0].size,
+          thumbUrl: thumbFn2 ? `/CmsMedia/${thumbFn2}` : `/CmsMedia/${fn2}`,
+          mimeType: opt2.mainMime,
+          sizeBytes: opt2.optimizedSizeBytes,
         });
         secondaryImageUrl = createdMedia2.url;
       }
@@ -390,12 +411,31 @@ router.post(
           setFlash(req, { alertType: 'danger', alertMessage: val.message });
           return res.redirect('/Admin/WebsiteSetup?tab=teachers');
         }
-        const fn = saveCmsBufferToDisk(files.imageFile[0].buffer, val.ext, 'teacher');
-        let thumbFn: string | null = null;
+        const opt = await optimizeUploadedImage(files.imageFile[0].buffer, {
+          maxWidth: 800,
+          maxHeight: 800,
+          thumbWidth: 260,
+          thumbHeight: 260,
+          quality: 84,
+          fallbackExt: val.ext,
+          fallbackMime: val.mime,
+        });
+        const fn = saveCmsBufferToDisk(opt.mainBuffer, opt.mainExt, 'teacher');
+        let thumbFn: string | null = opt.thumbBuffer
+          ? saveCmsBufferToDisk(opt.thumbBuffer, '.webp', 'teacher-thumb')
+          : null;
         if (files.thumbFile?.[0]) {
           const thumbVal = validateCmsImageUpload(files.thumbFile[0]);
           if (thumbVal.ok) {
-            thumbFn = saveCmsBufferToDisk(files.thumbFile[0].buffer, thumbVal.ext, 'teacher-thumb');
+            const optThumb = await optimizeUploadedImage(files.thumbFile[0].buffer, {
+              maxWidth: 300,
+              maxHeight: 300,
+              quality: 80,
+              fallbackExt: thumbVal.ext,
+              fallbackMime: thumbVal.mime,
+            });
+            safeUnlinkCmsFile(thumbFn);
+            thumbFn = saveCmsBufferToDisk(optThumb.mainBuffer, optThumb.mainExt, 'teacher-thumb');
           }
         }
         const media = await repo.createCmsMedia({
@@ -405,8 +445,8 @@ router.post(
           thumbFilename: thumbFn,
           url: `/CmsMedia/${fn}`,
           thumbUrl: thumbFn ? `/CmsMedia/${thumbFn}` : `/CmsMedia/${fn}`,
-          mimeType: val.mime,
-          sizeBytes: files.imageFile[0].size,
+          mimeType: opt.mainMime,
+          sizeBytes: opt.optimizedSizeBytes,
         });
         imageUrl = media.url;
         thumbUrl = media.thumbUrl;
@@ -558,12 +598,31 @@ router.post(
 
       const category = parseCategory(req.body.category);
       const title = String(req.body.title ?? '').trim() || mainFile.originalname || 'صورة بالموقع';
-      const filename = saveCmsBufferToDisk(mainFile.buffer, val.ext, 'media');
-      let thumbFilename: string | null = null;
+      const opt = await optimizeUploadedImage(mainFile.buffer, {
+        maxWidth: 1600,
+        maxHeight: 1200,
+        thumbWidth: 360,
+        thumbHeight: 260,
+        quality: 82,
+        fallbackExt: val.ext,
+        fallbackMime: val.mime,
+      });
+      const filename = saveCmsBufferToDisk(opt.mainBuffer, opt.mainExt, 'media');
+      let thumbFilename: string | null = opt.thumbBuffer
+        ? saveCmsBufferToDisk(opt.thumbBuffer, '.webp', 'media-thumb')
+        : null;
       if (files.thumbFile?.[0]) {
         const thumbVal = validateCmsImageUpload(files.thumbFile[0]);
         if (thumbVal.ok) {
-          thumbFilename = saveCmsBufferToDisk(files.thumbFile[0].buffer, thumbVal.ext, 'media-thumb');
+          const optThumb = await optimizeUploadedImage(files.thumbFile[0].buffer, {
+            maxWidth: 360,
+            maxHeight: 260,
+            quality: 80,
+            fallbackExt: thumbVal.ext,
+            fallbackMime: thumbVal.mime,
+          });
+          safeUnlinkCmsFile(thumbFilename);
+          thumbFilename = saveCmsBufferToDisk(optThumb.mainBuffer, optThumb.mainExt, 'media-thumb');
         }
       }
 
@@ -574,8 +633,8 @@ router.post(
         thumbFilename,
         url: `/CmsMedia/${filename}`,
         thumbUrl: thumbFilename ? `/CmsMedia/${thumbFilename}` : `/CmsMedia/${filename}`,
-        mimeType: val.mime,
-        sizeBytes: mainFile.size,
+        mimeType: opt.mainMime,
+        sizeBytes: opt.optimizedSizeBytes,
       });
 
       if (wantsJson(req)) return res.json({ ok: true, media });
@@ -621,12 +680,31 @@ router.post(
         return res.redirect('/Admin/WebsiteSetup?tab=media');
       }
 
-      const filename = saveCmsBufferToDisk(mainFile.buffer, val.ext, 'media');
-      let thumbFilename: string | null = null;
+      const opt = await optimizeUploadedImage(mainFile.buffer, {
+        maxWidth: 1600,
+        maxHeight: 1200,
+        thumbWidth: 360,
+        thumbHeight: 260,
+        quality: 82,
+        fallbackExt: val.ext,
+        fallbackMime: val.mime,
+      });
+      const filename = saveCmsBufferToDisk(opt.mainBuffer, opt.mainExt, 'media');
+      let thumbFilename: string | null = opt.thumbBuffer
+        ? saveCmsBufferToDisk(opt.thumbBuffer, '.webp', 'media-thumb')
+        : null;
       if (files.thumbFile?.[0]) {
         const thumbVal = validateCmsImageUpload(files.thumbFile[0]);
         if (thumbVal.ok) {
-          thumbFilename = saveCmsBufferToDisk(files.thumbFile[0].buffer, thumbVal.ext, 'media-thumb');
+          const optThumb = await optimizeUploadedImage(files.thumbFile[0].buffer, {
+            maxWidth: 360,
+            maxHeight: 260,
+            quality: 80,
+            fallbackExt: thumbVal.ext,
+            fallbackMime: thumbVal.mime,
+          });
+          safeUnlinkCmsFile(thumbFilename);
+          thumbFilename = saveCmsBufferToDisk(optThumb.mainBuffer, optThumb.mainExt, 'media-thumb');
         }
       }
 
@@ -637,8 +715,8 @@ router.post(
         thumbFilename,
         url: `/CmsMedia/${filename}`,
         thumbUrl: thumbFilename ? `/CmsMedia/${thumbFilename}` : `/CmsMedia/${filename}`,
-        mimeType: val.mime,
-        sizeBytes: mainFile.size,
+        mimeType: opt.mainMime,
+        sizeBytes: opt.optimizedSizeBytes,
       });
 
       if (!result) {

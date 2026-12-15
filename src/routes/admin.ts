@@ -4,8 +4,20 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
-import { resolveExplicitAcademicYear } from '../gradesHelper.js';
+import {
+  buildStudentYearHistory,
+  classifySecondRoundResult,
+  computeAllStudentsAcademicSummaries,
+  formatAcademicYearLabel,
+  resolveExplicitAcademicYear,
+} from '../gradesHelper.js';
+import { deriveThumbFilename, optimizeUploadedImage } from '../imageService.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import {
+  buildPaginationQuery,
+  getPaginationWindow,
+  parsePaginationParams,
+} from '../paginationHelper.js';
 import { hashPassword } from '../password.js';
 import {
   MAX_AVATAR_FILE_BYTES,
@@ -79,6 +91,14 @@ function safeUnlinkOldAvatar(previousFilename: string | null, newFilename: strin
       // ignore cleanup failures
     }
   }
+  const thumbPath = resolvePrivateAvatarPath(deriveThumbFilename(previousFilename));
+  if (thumbPath && fs.existsSync(thumbPath)) {
+    try {
+      fs.unlinkSync(thumbPath);
+    } catch {
+      // ignore cleanup failures
+    }
+  }
 }
 
 const roleOptions = [
@@ -135,6 +155,7 @@ router.get('/Admin/AddStudentGrade', async (_req, res, next) => {
       students,
       subjects,
       availableYears,
+      gradeOptions,
       formError: null as string | null,
       formValues: null as Record<string, string> | null,
     });
@@ -166,9 +187,11 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
         students,
         subjects,
         availableYears,
+        gradeOptions,
         formError: msg,
         formValues: {
           StudentId: String(req.body.StudentId ?? ''),
+          GradeId: String(req.body.GradeId ?? ''),
           SubjectId: String(req.body.SubjectId ?? ''),
           Score: String(req.body.Score ?? ''),
           Round: String(req.body.Round ?? '1'),
@@ -191,12 +214,17 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
       return renderWithError('يرجى تحديد السنة الدراسية صراحةً من القائمة أو بإدخال قيمة صحيحة.');
     }
 
-    const [student, subject] = await Promise.all([
-      repo.getUserById(studentId),
-      repo.getSubjectById(subjectId),
-    ]);
+    const targetGradeIdRaw = Number(req.body.GradeId ?? 0);
+    const studentPromise = repo.getUserById(studentId);
+    const subjectPromise = repo.getSubjectById(subjectId);
+    const [student, subject] = await Promise.all([studentPromise, subjectPromise]);
 
-    if (!student || !student.gradeId || student.gradeId <= 0) {
+    const effectiveGradeId =
+      Number.isInteger(targetGradeIdRaw) && targetGradeIdRaw > 0
+        ? targetGradeIdRaw
+        : student?.gradeId ?? 0;
+
+    if (!student || !effectiveGradeId || effectiveGradeId <= 0) {
       return renderWithError('الطالب المحدد غير موجود أو غير مسجل في فرقة دراسية.');
     }
 
@@ -204,7 +232,7 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
       return renderWithError('المادة الدراسية المحددة غير موجودة.');
     }
 
-    if (subject.gradeId !== student.gradeId) {
+    if (subject.gradeId !== effectiveGradeId) {
       return renderWithError(
         `المادة (${subject.name}) لا تنتمي إلى الفرقة الدراسية الخاصة بالطالب (${student.fullName}).`
       );
@@ -214,23 +242,36 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
       return renderWithError(`يجب أن تكون الدرجة بين 0 و ${subject.maxScore}.`);
     }
 
+    // Ensure Round 2 uses the same academic year and historical academic level as Round 1 if present
+    if (round === 2) {
+      const studentGrades = await repo.getStudentGradesByStudentId(studentId);
+      const existingR1ForSubjYear = studentGrades.find(
+        (g) => g.subjectId === subjectId && g.year === year && g.round === 1
+      );
+      if (existingR1ForSubjYear && existingR1ForSubjYear.gradeId !== effectiveGradeId) {
+        return renderWithError(
+          `يجب أن يطابق الدور الثاني نفس الفرقة التاريخية للدور الأول للسنة (${formatAcademicYearLabel(year)}).`
+        );
+      }
+    }
+
     const hasDup = await repo.findExistingGradeConflict({
       studentId,
       subjectId,
-      gradeId: student.gradeId,
+      gradeId: effectiveGradeId,
       year,
       round,
     });
     if (hasDup) {
       return renderWithError(
-        `يوجد سجل مسجل بالفعل لنفس الطالب والمادة والفرقة والسنة (${year}) والدور (${round === 2 ? 'الثاني' : 'الأول'}).`
+        `يوجد سجل مسجل بالفعل لنفس الطالب والمادة والفرقة والسنة (${formatAcademicYearLabel(year)}) والدور (${round === 2 ? 'الثاني' : 'الأول'}).`
       );
     }
 
     await repo.createStudentGrade({
       studentId,
       subjectId,
-      gradeId: student.gradeId,
+      gradeId: effectiveGradeId,
       score,
       round,
       year,
@@ -244,19 +285,210 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
   }
 });
 
-router.get('/Admin/AllStudentsGrades', async (_req, res, next) => {
+function parseAdminGradesFilters(query: Record<string, unknown>) {
+  const viewModeRaw = String(query.viewMode ?? 'all').trim();
+  const viewMode = (['all', 'byLevel', 'student'].includes(viewModeRaw)
+    ? viewModeRaw
+    : 'all') as 'all' | 'byLevel' | 'student';
+  const search = String(query.q ?? '').trim();
+  const studentIdRaw = Number(query.studentId ?? 0);
+  const studentId = Number.isInteger(studentIdRaw) && studentIdRaw > 0 ? studentIdRaw : null;
+  const gradeIdRaw = Number(query.gradeId ?? 0);
+  const gradeId = Number.isInteger(gradeIdRaw) && gradeIdRaw > 0 ? gradeIdRaw : null;
+  const subjectIdRaw = Number(query.subjectId ?? 0);
+  const subjectId = Number.isInteger(subjectIdRaw) && subjectIdRaw > 0 ? subjectIdRaw : null;
+  const yearStr = query.year !== undefined && query.year !== null ? String(query.year).trim() : '';
+  const yearParsed = yearStr !== '' ? Number(yearStr) : NaN;
+  const year =
+    yearStr !== '' && Number.isInteger(yearParsed) && yearParsed >= 0 && yearParsed <= 9999
+      ? yearParsed
+      : null;
+  const roundRaw = Number(query.round ?? 0);
+  const round = roundRaw === 1 || roundRaw === 2 ? roundRaw : null;
+  const pubRaw = String(query.published ?? 'all').trim();
+  const published = (['all', 'published', 'pending'].includes(pubRaw)
+    ? pubRaw
+    : 'all') as 'all' | 'published' | 'pending';
+  const bandRaw = String(query.scoreBand ?? 'all').trim();
+  const scoreBand = (['all', 'passed', 'failed'].includes(bandRaw)
+    ? bandRaw
+    : 'all') as 'all' | 'passed' | 'failed';
+
+  return {
+    viewMode,
+    search,
+    studentId,
+    gradeId,
+    subjectId,
+    year,
+    round,
+    published,
+    scoreBand,
+  };
+}
+
+router.get('/Admin/AllStudentsGrades', async (req, res, next) => {
   try {
-    const [grades, allGradesList, availableYears] = await Promise.all([
-      repo.getAllStudentGrades(),
-      repo.getAllGrades(),
-      repo.getDistinctGradeYears(),
-    ]);
+    const f = parseAdminGradesFilters(req.query as Record<string, unknown>);
+    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
+
+    const [{ paged, kpis }, allGradesList, availableYears, allStudents, allSubjects, selectedStudent, selectedStudentAllGrades] =
+      await Promise.all([
+        repo.getStudentGradesPaged({
+          search: f.search,
+          studentId: f.studentId,
+          gradeId: f.gradeId,
+          subjectId: f.subjectId,
+          year: f.year,
+          round: f.round,
+          published: f.published,
+          scoreBand: f.scoreBand,
+          page,
+          pageSize,
+        }),
+        repo.getAllGrades(),
+        repo.getDistinctGradeYears(),
+        repo.getStudentsOnly(),
+        repo.getAllSubjects(),
+        f.studentId ? repo.getUserById(f.studentId) : Promise.resolve(null),
+        f.studentId ? repo.getStudentGradesByStudentId(f.studentId) : Promise.resolve([]),
+      ]);
+
+    const visibleStudentIds = Array.from(
+      new Set(paged.items.map((g) => g.studentId).filter((id) => id > 0))
+    );
+    const summaryGrades = f.studentId
+      ? selectedStudentAllGrades.filter((g) => f.year === null || g.year === f.year)
+      : await repo.getStudentGradesByStudentIds(visibleStudentIds, f.year);
+    const studentSummaries = computeAllStudentsAcademicSummaries(summaryGrades);
+    const selectedStudentHistory = f.studentId
+      ? buildStudentYearHistory(selectedStudentAllGrades, { includeUnpublished: true })
+      : [];
+
+    const exportQuery = buildPaginationQuery({
+      q: f.search || null,
+      studentId: f.studentId ?? null,
+      gradeId: f.gradeId ?? null,
+      subjectId: f.subjectId ?? null,
+      year: f.year !== null ? f.year : null,
+      round: f.round ?? null,
+      published: f.published !== 'all' ? f.published : null,
+      scoreBand: f.scoreBand !== 'all' ? f.scoreBand : null,
+    });
+
     res.render('admin/allStudentsGrades', {
       title: 'درجات الطلاب',
-      grades,
+      grades: paged.items,
+      kpis,
+      studentSummaries,
       gradeOptions: allGradesList.filter((g) => g.id >= 1 && g.id <= 4),
       availableYears,
+      studentOptions: allStudents,
+      subjectOptions: allSubjects,
+      selectedStudent,
+      selectedStudentHistory,
+      exportQuery,
+      filters: {
+        viewMode: f.viewMode,
+        q: f.search,
+        studentId: f.studentId ? String(f.studentId) : '',
+        gradeId: f.gradeId ? String(f.gradeId) : '',
+        subjectId: f.subjectId ? String(f.subjectId) : '',
+        year: f.year !== null ? String(f.year) : '',
+        round: f.round ? String(f.round) : '',
+        published: f.published,
+        scoreBand: f.scoreBand,
+      },
+      pagination: paged,
+      pageWindow: getPaginationWindow(paged.page, paged.totalPages),
+      paginationBasePath: '/Admin/AllStudentsGrades',
+      paginationQuery: {
+        viewMode: f.viewMode !== 'all' ? f.viewMode : null,
+        q: f.search || null,
+        studentId: f.studentId ?? null,
+        gradeId: f.gradeId ?? null,
+        subjectId: f.subjectId ?? null,
+        year: f.year !== null ? f.year : null,
+        round: f.round ?? null,
+        published: f.published !== 'all' ? f.published : null,
+        scoreBand: f.scoreBand !== 'all' ? f.scoreBand : null,
+        pageSize: paged.pageSize,
+      },
+      buildPaginationQuery,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Admin/ExportGrades', async (req, res, next) => {
+  try {
+    const f = parseAdminGradesFilters(req.query as Record<string, unknown>);
+    const records = await repo.getStudentGradesForExport({
+      search: f.search,
+      studentId: f.studentId,
+      gradeId: f.gradeId,
+      subjectId: f.subjectId,
+      year: f.year,
+      round: f.round,
+      published: f.published,
+      scoreBand: f.scoreBand,
+    });
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Grades', {
+      views: [{ rightToLeft: true }],
+    });
+
+    ws.columns = [
+      { header: 'كود الطالب', key: 'code', width: 16 },
+      { header: 'اسم الطالب', key: 'fullName', width: 28 },
+      { header: 'السنة الدراسية', key: 'yearLabel', width: 16 },
+      { header: 'الفرقة الدراسية (التاريخية)', key: 'gradeName', width: 22 },
+      { header: 'المادة الدراسية', key: 'subjectName', width: 28 },
+      { header: 'الدور', key: 'roundLabel', width: 14 },
+      { header: 'الدرجة', key: 'score', width: 12 },
+      { header: 'الدرجة العظمى', key: 'maxScore', width: 14 },
+      { header: 'النسبة المئوية', key: 'percentage', width: 15 },
+      { header: 'التقدير', key: 'appreciation', width: 18 },
+      { header: 'حالة النشر', key: 'pubStatus', width: 16 },
+    ];
+
+    ws.getRow(1).font = { bold: true };
+
+    for (const r of records) {
+      const minS = r.subject?.minScore ?? 50;
+      const maxS = r.subject?.maxScore ?? 100;
+      const cls = classifySecondRoundResult(r.score, minS, maxS);
+      const appreciation =
+        !cls.isPassed && r.round === 1 ? 'راسب' : cls.label;
+
+      ws.addRow({
+        code: r.student?.code ?? '',
+        fullName: r.student?.fullName ?? `طالب #${r.studentId}`,
+        yearLabel: formatAcademicYearLabel(r.year),
+        gradeName: r.grade?.name ?? `الفرقة ${r.gradeId}`,
+        subjectName: r.subject?.name ?? `مادة #${r.subjectId}`,
+        roundLabel: r.round === 2 ? 'الدور الثاني' : 'الدور الأول',
+        score: r.score,
+        maxScore: cls.maxScore,
+        percentage: `${cls.roundedPercentage}%`,
+        appreciation,
+        pubStatus: r.isPublished ? 'منشور' : 'قيد المراجعة',
+      });
+    }
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const yearSlug = f.year !== null ? formatAcademicYearLabel(f.year).replace('/', '-') : 'all';
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="grades-export-${yearSlug}.xlsx"`
+    );
+    return res.send(buf);
   } catch (err) {
     next(err);
   }
@@ -376,12 +608,43 @@ router.get('/Admin/Delete/:id', (req, res) => {
 // =========================
 // STUDENTS CONTROLLER
 // =========================
-router.get(['/Students', '/Students/Index'], async (_req, res, next) => {
+router.get(['/Students', '/Students/Index'], async (req, res, next) => {
   try {
-    const students = await repo.getAllUsersForManagement();
+    const search = String(req.query.q ?? '').trim();
+    const gradeIdRaw = Number(req.query.gradeId ?? 0);
+    const gradeId = Number.isInteger(gradeIdRaw) && gradeIdRaw > 0 ? gradeIdRaw : null;
+    const roleIdRaw = Number(req.query.roleId ?? 0);
+    const roleId = Number.isInteger(roleIdRaw) && roleIdRaw > 0 ? roleIdRaw : null;
+    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
+
+    const paged = await repo.getUsersPaged({
+      search,
+      gradeId,
+      roleId,
+      page,
+      pageSize,
+    });
+
     res.render('students/index', {
       title: 'إدارة الطلاب',
-      students,
+      students: paged.items,
+      gradeOptions,
+      roleOptions,
+      filters: {
+        q: search,
+        gradeId: gradeId ? String(gradeId) : '',
+        roleId: roleId ? String(roleId) : '',
+      },
+      pagination: paged,
+      pageWindow: getPaginationWindow(paged.page, paged.totalPages),
+      paginationBasePath: '/Students',
+      paginationQuery: {
+        q: search || null,
+        gradeId: gradeId ?? null,
+        roleId: roleId ?? null,
+        pageSize: paged.pageSize,
+      },
+      buildPaginationQuery,
     });
   } catch (err) {
     next(err);
@@ -670,9 +933,35 @@ router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, ne
       return res.redirect(`/Students/Edit/${id}`);
     }
 
+    let optimized;
+    try {
+      optimized = await optimizeUploadedImage(req.file!.buffer, {
+        maxWidth: 512,
+        maxHeight: 512,
+        thumbWidth: 96,
+        thumbHeight: 96,
+        quality: 84,
+        fallbackExt: validation.ext,
+        fallbackMime: validation.mime,
+      });
+    } catch {
+      const msg = 'تعذر معالجة الصورة المرفوعة.';
+      if (wantsJson(req)) {
+        return res.status(400).json({ ok: false, message: msg });
+      }
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      return res.redirect(`/Students/Edit/${id}`);
+    }
+
     fs.mkdirSync(PRIVATE_AVATARS_DIR, { recursive: true });
-    const storedFilename = `u${id}_${crypto.randomUUID()}${validation.ext}`;
-    fs.writeFileSync(path.join(PRIVATE_AVATARS_DIR, storedFilename), req.file!.buffer);
+    const storedFilename = `u${id}_${crypto.randomUUID()}${optimized.mainExt}`;
+    fs.writeFileSync(path.join(PRIVATE_AVATARS_DIR, storedFilename), optimized.mainBuffer);
+    if (optimized.thumbBuffer) {
+      fs.writeFileSync(
+        path.join(PRIVATE_AVATARS_DIR, deriveThumbFilename(storedFilename)),
+        optimized.thumbBuffer
+      );
+    }
 
     const { updated, previousFilename } = await repo.updateUserAvatar(id, storedFilename);
     if (!updated) {
@@ -691,6 +980,8 @@ router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, ne
         ok: true,
         message: 'تم تحديث الصورة الشخصية للمستخدم بنجاح.',
         avatarUrl: newAvatarUrl,
+        optimizedBytes: optimized.optimizedSizeBytes,
+        originalBytes: optimized.originalSizeBytes,
       });
     }
 
@@ -780,6 +1071,7 @@ router.get('/Grades/EditStudentGrade/:id', async (req, res, next) => {
       students,
       subjects,
       availableYears,
+      gradeOptions,
       formError: null as string | null,
     });
   } catch (err) {
@@ -813,6 +1105,7 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
           ...existingGrade,
           studentId: Number.isInteger(studentId) && studentId > 0 ? studentId : existingGrade.studentId,
           subjectId: Number.isInteger(subjectId) && subjectId > 0 ? subjectId : existingGrade.subjectId,
+          gradeId: Number(req.body.GradeId) > 0 ? Number(req.body.GradeId) : existingGrade.gradeId,
           score: Number.isFinite(score) ? score : existingGrade.score,
           round: round === 1 || round === 2 ? round : existingGrade.round,
           year: year ?? existingGrade.year,
@@ -821,6 +1114,7 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
         students,
         subjects,
         availableYears,
+        gradeOptions,
         formError: msg,
       });
     };
@@ -837,12 +1131,20 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
       return renderEditError('يرجى تحديد السنة الدراسية صراحةً.');
     }
 
+    const requestedGradeId = Number(req.body.GradeId ?? 0);
     const [student, subject] = await Promise.all([
       repo.getUserById(studentId),
       repo.getSubjectById(subjectId),
     ]);
 
-    if (!student || !student.gradeId || student.gradeId <= 0) {
+    const targetGradeId =
+      Number.isInteger(requestedGradeId) && requestedGradeId > 0
+        ? requestedGradeId
+        : studentId === existingGrade.studentId && existingGrade.gradeId > 0
+          ? existingGrade.gradeId
+          : student?.gradeId ?? 0;
+
+    if (!student || !targetGradeId || targetGradeId <= 0) {
       return renderEditError('الطالب المحدد غير موجود أو ليس له فرقة دراسية.');
     }
 
@@ -850,9 +1152,9 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
       return renderEditError('المادة الدراسية المحددة غير موجودة.');
     }
 
-    if (subject.gradeId !== student.gradeId) {
+    if (subject.gradeId !== targetGradeId) {
       return renderEditError(
-        `المادة (${subject.name}) لا تنتمي إلى الفرقة الدراسية الخاصة بالطالب (${student.fullName}).`
+        `المادة (${subject.name}) لا تنتمي إلى الفرقة التاريخية المحددة للسجل.`
       );
     }
 
@@ -863,21 +1165,21 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
     const hasDup = await repo.findExistingGradeConflict({
       studentId,
       subjectId,
-      gradeId: student.gradeId,
+      gradeId: targetGradeId,
       year,
       round,
       excludeId: id,
     });
     if (hasDup) {
       return renderEditError(
-        `يوجد سجل آخر مطابق لنفس الطالب والمادة والفرقة والسنة (${year}) والدور (${round === 2 ? 'الثاني' : 'الأول'}).`
+        `يوجد سجل آخر مطابق لنفس الطالب والمادة والفرقة والسنة (${formatAcademicYearLabel(year)}) والدور (${round === 2 ? 'الثاني' : 'الأول'}).`
       );
     }
 
     const ok = await repo.updateStudentGrade(id, {
       studentId,
       subjectId,
-      gradeId: student.gradeId,
+      gradeId: targetGradeId,
       score,
       round,
       year,
@@ -914,12 +1216,32 @@ router.get('/Grades/Delete/:id', async (req, res, next) => {
 // =========================
 // BOOKS CONTROLLER
 // =========================
-router.get(['/Books', '/Books/Index'], async (_req, res, next) => {
+router.get(['/Books', '/Books/Index'], async (req, res, next) => {
   try {
-    const books = await repo.getAllBooks();
+    const search = String(req.query.q ?? '').trim();
+    const gradeIdRaw = Number(req.query.gradeId ?? 0);
+    const gradeId = Number.isInteger(gradeIdRaw) && gradeIdRaw > 0 ? gradeIdRaw : null;
+    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
+
+    const [paged, grades] = await Promise.all([
+      repo.getBooksPaged({ search, gradeId, page, pageSize }),
+      repo.getAllGrades(),
+    ]);
+
     res.render('books/index', {
       title: 'إدارة الكتب',
-      books,
+      books: paged.items,
+      grades,
+      filters: { q: search, gradeId: gradeId ? String(gradeId) : '' },
+      pagination: paged,
+      pageWindow: getPaginationWindow(paged.page, paged.totalPages),
+      paginationBasePath: '/Books',
+      paginationQuery: {
+        q: search || null,
+        gradeId: gradeId ?? null,
+        pageSize: paged.pageSize,
+      },
+      buildPaginationQuery,
     });
   } catch (err) {
     next(err);
@@ -945,13 +1267,31 @@ router.get('/Books/Delete/:id', async (req, res, next) => {
 // =========================
 // SUBJECTS CONTROLLER
 // =========================
-router.get(['/Subjects', '/Subjects/Index'], async (_req, res, next) => {
+router.get(['/Subjects', '/Subjects/Index'], async (req, res, next) => {
   try {
-    const [subjects, grades] = await Promise.all([repo.getAllSubjects(), repo.getAllGrades()]);
+    const search = String(req.query.q ?? '').trim();
+    const gradeIdRaw = Number(req.query.gradeId ?? 0);
+    const gradeId = Number.isInteger(gradeIdRaw) && gradeIdRaw > 0 ? gradeIdRaw : null;
+    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
+
+    const [paged, grades] = await Promise.all([
+      repo.getSubjectsPaged({ search, gradeId, page, pageSize }),
+      repo.getAllGrades(),
+    ]);
     res.render('subjects/index', {
       title: 'إدارة المواد',
-      subjects,
+      subjects: paged.items,
       grades,
+      filters: { q: search, gradeId: gradeId ? String(gradeId) : '' },
+      pagination: paged,
+      pageWindow: getPaginationWindow(paged.page, paged.totalPages),
+      paginationBasePath: '/Subjects',
+      paginationQuery: {
+        q: search || null,
+        gradeId: gradeId ?? null,
+        pageSize: paged.pageSize,
+      },
+      buildPaginationQuery,
     });
   } catch (err) {
     next(err);
@@ -1264,7 +1604,7 @@ router.post('/Import/ConfirmImport', async (req, res, next) => {
     const roundLabel = preview.round === 2 ? 'الدور الثاني' : 'الدور الأول';
     setFlash(req, {
       alertType: 'success',
-      alertMessage: `تم حفظ نتائج ${roundLabel} للسنة (${preview.year}) بنجاح: إضافة ${insertedCount} وتحديث ${updatedCount}.`,
+      alertMessage: `تم حفظ نتائج ${roundLabel} للسنة (${formatAcademicYearLabel(preview.year)}) بنجاح: إضافة ${insertedCount} وتحديث ${updatedCount}.`,
     });
     res.redirect('/Admin/AllStudentsGrades');
   } catch (err) {

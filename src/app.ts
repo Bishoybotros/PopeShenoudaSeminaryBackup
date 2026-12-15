@@ -10,7 +10,10 @@ import studentRoutes from './routes/student.js';
 import adminRoutes from './routes/admin.js';
 import admissionRoutes from './routes/admission.js';
 import cmsRoutes from './routes/cms.js';
+import searchRoutes from './routes/search.js';
 import { repo } from './repo.js';
+import { formatAcademicYearLabel } from './gradesHelper.js';
+import { resolveStaticThumbWebpUrl, resolveStaticWebpUrl } from './imageService.js';
 
 export function createApp() {
   const app = express();
@@ -20,9 +23,23 @@ export function createApp() {
   app.set('view engine', 'ejs');
   app.set('views', path.join(process.cwd(), 'views'));
 
+  app.locals.resolveStaticWebpUrl = resolveStaticWebpUrl;
+  app.locals.resolveStaticThumbWebpUrl = resolveStaticThumbWebpUrl;
+  app.locals.formatAcademicYearLabel = formatAcademicYearLabel;
+
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
-  app.use(express.static(path.join(process.cwd(), 'wwwroot')));
+  app.use(
+    express.static(path.join(process.cwd(), 'wwwroot'), {
+      maxAge: '7d',
+      etag: true,
+      setHeaders: (res, filePath) => {
+        if (/\.(webp|jpg|jpeg|png|woff2|ico)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800');
+        }
+      },
+    })
+  );
 
   app.use(
     session({
@@ -69,6 +86,7 @@ export function createApp() {
   app.use(studentRoutes);
   app.use(admissionRoutes);
   app.use(cmsRoutes);
+  app.use(searchRoutes);
   app.use(adminRoutes);
 
   app.use(async (_req, res, next) => {
