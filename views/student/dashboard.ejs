@@ -523,6 +523,66 @@
                 </div>
             </div>
 
+            <!-- CARRIED-OVER SUBJECTS -->
+            <%
+              const _dashCarried = Array.isArray(model.carriedOverSubjects) ? model.carriedOverSubjects : [];
+              const _dashPendingCount = _dashCarried.filter(c => c.status === 'Pending').length;
+            %>
+            <div class="col-12" id="dashboardCarriedOverSection">
+                <div class="dash-card">
+                    <div class="dash-card-header">
+                        <div class="icon icon-red"><i class="bi bi-arrow-repeat"></i></div>
+                        <h5>مواد التخلف (Carried-Over Subjects)</h5>
+                        <span class="badge <%= _dashPendingCount > 0 ? 'bg-danger' : 'bg-success' %> me-2" style="font-variant-numeric:tabular-nums;">
+                            <%= _dashPendingCount %> قيد الانتظار
+                        </span>
+                        <a href="/Student/Grades#carriedOverSection" class="view-all">عرض التفاصيل ←</a>
+                    </div>
+                    <div class="dash-card-body">
+                        <% if (_dashCarried.length === 0) { %>
+                            <p class="text-muted text-center py-2 mb-0">لا توجد مواد تخلف مسجلة في سجلك الأكاديمي.</p>
+                        <% } else { %>
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle mb-0" style="font-variant-numeric:tabular-nums;">
+                                    <thead>
+                                        <tr>
+                                            <th>المادة</th>
+                                            <th>الفرقة الأصلية</th>
+                                            <th>السنة الأصلية</th>
+                                            <th>أحدث محاولة</th>
+                                            <th>الدرجة</th>
+                                            <th>الصغرى / العظمى</th>
+                                            <th>المحاولات</th>
+                                            <th>الحالة</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <% _dashCarried.forEach(function(item) { %>
+                                            <tr>
+                                                <td class="fw-semibold"><%= item.subjectName %></td>
+                                                <td><%= item.originalGradeName %></td>
+                                                <td><%= item.originalAcademicYearLabel %></td>
+                                                <td>#<%= item.latestAttemptNumber %> (<%= item.latestExamRoundLabel %>)</td>
+                                                <td><strong><%= item.latestScore %></strong></td>
+                                                <td><%= item.minPassingScore %> / <%= item.maxScore %></td>
+                                                <td><%= item.attemptsCount %></td>
+                                                <td>
+                                                    <% if (item.status === 'Passed') { %>
+                                                        <span class="badge bg-success">تم الاجتياز (Passed)</span>
+                                                    <% } else { %>
+                                                        <span class="badge bg-danger">قيد الانتظار (Pending)</span>
+                                                    <% } %>
+                                                </td>
+                                            </tr>
+                                        <% }); %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+
             <div class="preloader">
                 <span>LOADING</span>
                 <span class="loader"></span>

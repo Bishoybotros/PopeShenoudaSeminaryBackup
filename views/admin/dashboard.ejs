@@ -241,6 +241,15 @@
                 </a>
             </li>
             <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Admin/Graduates">
+                    <i class="bi bi-mortarboard-fill nav-icon"></i>
+                    الخريجون
+                    <% if ((stats.graduatesCount || 0) > 0) { %>
+                        <span class="ms-auto" style="font-size:.74rem; color:#F3D2A2; font-weight:700;">(<%= stats.graduatesCount %>)</span>
+                    <% } %>
+                </a>
+            </li>
+            <li class="adm-nav-item">
                 <a class="adm-nav-link" href="/Subjects">
                     <i class="bi bi-journal-bookmark-fill nav-icon"></i>
                     إدارة المواد
@@ -250,6 +259,12 @@
                 <a class="adm-nav-link" href="/Admin/AllStudentsGrades">
                     <i class="bi bi-bar-chart-fill nav-icon"></i>
                     إدارة الدرجات
+                </a>
+            </li>
+            <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Admin/AcademicPromotion">
+                    <i class="bi bi-diagram-3-fill nav-icon"></i>
+                    الترقية الأكاديمية والتخلف
                 </a>
             </li>
             <li class="adm-nav-item">
@@ -278,9 +293,15 @@
         <div class="adm-section-lbl">أدوات وحسابي</div>
         <ul class="adm-nav">
             <li class="adm-nav-item">
+                <a class="adm-nav-link" href="/Students/Import">
+                    <i class="bi bi-person-plus-fill nav-icon"></i>
+                    استيراد طلاب Excel
+                </a>
+            </li>
+            <li class="adm-nav-item">
                 <a class="adm-nav-link" href="/Import">
                     <i class="bi bi-file-earmark-excel-fill nav-icon"></i>
-                    استيراد Excel
+                    استيراد الدرجات Excel
                 </a>
             </li>
             <li class="adm-nav-item">
@@ -325,7 +346,16 @@
                     <div class="adm-stat-icon"><i class="bi bi-people-fill"></i></div>
                     <div>
                         <div class="adm-stat-val"><%= stats.studentsCount %></div>
-                        <div class="adm-stat-lbl">الطلاب المسجّلون</div>
+                        <div class="adm-stat-lbl">الطلاب المقيدون</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <a href="/Admin/Graduates" class="adm-stat-card">
+                    <div class="adm-stat-icon" style="background:rgba(91,33,182,.12);color:#5B21B6;"><i class="bi bi-mortarboard-fill"></i></div>
+                    <div>
+                        <div class="adm-stat-val" style="color:#5B21B6;"><%= stats.graduatesCount || 0 %></div>
+                        <div class="adm-stat-lbl">قسم الخريجون</div>
                     </div>
                 </a>
             </div>
@@ -335,6 +365,15 @@
                     <div>
                         <div class="adm-stat-val"><%= stats.gradesCount %></div>
                         <div class="adm-stat-lbl">سجلات الدرجات</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <a href="/Admin/AcademicPromotion" class="adm-stat-card">
+                    <div class="adm-stat-icon" style="background:rgba(198,156,109,.18);color:#6F4E37;"><i class="bi bi-diagram-3-fill"></i></div>
+                    <div>
+                        <div class="adm-stat-val" style="font-size:1.15rem;">الترقية الأكاديمية</div>
+                        <div class="adm-stat-lbl">مواد التخلف وقرارات النقل والتخرج</div>
                     </div>
                 </a>
             </div>

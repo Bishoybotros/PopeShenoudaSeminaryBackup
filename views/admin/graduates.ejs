@@ -1,0 +1,270 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #5C4033;
+        --purple: #5B21B6;
+        --surface: #F7F1EA;
+        --card: #FFFDF9;
+        --border: #E6D8C9;
+        --radius: 14px;
+        --shadow: 0 4px 16px rgba(92,64,51,.09);
+    }
+    body { background: #F5EFE6; }
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+    }
+    .adm-page-title { font-size: 1.15rem; font-weight: 800; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .82rem; color: #8B7355; margin-top: .15rem; }
+    .back-btn {
+        display: inline-flex; align-items: center; gap: .4rem; color: var(--navy);
+        text-decoration: none; font-size: .83rem; padding: .45rem .85rem; font-weight: 600;
+        border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .adm-content { padding: 1.5rem; max-width: 1220px; margin: 0 auto; }
+    .summary-strip { display: flex; gap: .85rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
+    .ss-box {
+        background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+        padding: .9rem 1.25rem; flex: 1; min-width: 180px; box-shadow: var(--shadow);
+        display: flex; align-items: center; gap: .8rem;
+    }
+    .ss-icon {
+        width: 42px; height: 42px; border-radius: 10px;
+        display: flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0;
+    }
+    .ss-val { font-size: 1.45rem; font-weight: 800; line-height: 1; }
+    .ss-lbl { font-size: .78rem; color: #8B7355; margin-top: .2rem; }
+    .filter-bar {
+        background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+        padding: .9rem 1.25rem; margin-bottom: 1.25rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap;
+    }
+    .filter-bar input, .filter-bar select {
+        border: 1px solid var(--border); border-radius: 8px;
+        padding: .45rem .85rem; font-size: .84rem; background: var(--surface); outline: none;
+    }
+    .filter-bar input { flex: 1; min-width: 220px; }
+    .grad-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 1.35rem;
+    }
+    .grad-card-header {
+        padding: 1rem 1.35rem; border-bottom: 1px solid var(--border);
+        background: rgba(91,33,182,.06); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+    }
+    .grad-card-header h5 { margin: 0; font-size: .96rem; font-weight: 800; color: var(--navy); }
+    .grad-badge {
+        display: inline-flex; align-items: center; gap: .3rem;
+        padding: .25rem .72rem; border-radius: 20px; font-size: .75rem; font-weight: 700;
+        background: #EDE9FE; color: #5B21B6;
+    }
+</style>
+
+<%
+  const _pg = typeof pagination !== 'undefined' && pagination ? pagination : { totalCount: graduates.length, page: 1, pageSize: 20, startItem: 1, endItem: graduates.length };
+  const _filters = typeof filters !== 'undefined' && filters ? filters : { q: '', year: '' };
+  const _years = typeof graduationYears !== 'undefined' && Array.isArray(graduationYears) ? graduationYears : [];
+  const _cands = typeof candidates !== 'undefined' && Array.isArray(candidates) ? candidates : [];
+  const _eligibleCount = typeof eligibleCount !== 'undefined' ? eligibleCount : 0;
+%>
+
+<div class="adm-page-header">
+    <div class="d-flex align-items-center gap-3">
+        <a href="/Admin/Dashboard" class="back-btn"><i class="bi bi-house-door-fill"></i> لوحة الإدارة</a>
+        <div>
+            <h1 class="adm-page-title">قسم الخريجين (Graduates)</h1>
+            <div class="adm-page-sub">إدارة الخريجين المستقلة عن الفرق الدراسية مع حفظ السجل التاريخي الكامل</div>
+        </div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="/Students" class="back-btn"><i class="bi bi-people-fill"></i> الطلاب المقيدون</a>
+        <a href="/Admin/Graduates/Export?q=<%= encodeURIComponent(_filters.q || '') %>&year=<%= encodeURIComponent(_filters.year || '') %>" class="btn btn-success btn-sm fw-bold">
+            <i class="bi bi-file-earmark-excel-fill me-1"></i> تصدير الخريجين إلى Excel
+        </a>
+    </div>
+</div>
+
+<div class="adm-content">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <div class="summary-strip">
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(91,33,182,.12);color:#5B21B6;"><i class="bi bi-mortarboard-fill"></i></div>
+            <div>
+                <div class="ss-val" style="color:#5B21B6;"><%= graduatesCount %></div>
+                <div class="ss-lbl">إجمالي الخريجين المعتمدين</div>
+            </div>
+        </div>
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(22,101,52,.12);color:#166534;"><i class="bi bi-check2-circle"></i></div>
+            <div>
+                <div class="ss-val text-success"><%= _eligibleCount %></div>
+                <div class="ss-lbl">مؤهلون للتخرج من الفرقة الرابعة</div>
+            </div>
+        </div>
+        <div class="ss-box">
+            <div class="ss-icon" style="background:rgba(111,78,55,.12);color:#6F4E37;"><i class="bi bi-calendar-check-fill"></i></div>
+            <div>
+                <div class="ss-val" style="color:#5C4033;"><%= _years.length %></div>
+                <div class="ss-lbl">دفعات / سنوات تخرج مسجلة</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search & Filter Graduates -->
+    <form action="/Admin/Graduates" method="get" class="filter-bar">
+        <input type="hidden" name="pageSize" value="<%= _pg.pageSize %>" />
+        <i class="bi bi-search text-muted"></i>
+        <input type="search" name="q" value="<%= _filters.q %>" placeholder="بحث في الخريجين بالاسم أو الكود أو الرقم القومي..." />
+        <select name="year">
+            <option value="">كل سنوات التخرج</option>
+            <% _years.forEach(function(y) { %>
+                <option value="<%= y %>" <%= _filters.year === String(y) ? 'selected' : '' %>><%= formatAcademicYearLabel(y) %></option>
+            <% }); %>
+        </select>
+        <button type="submit" class="btn btn-sm text-white fw-bold px-3" style="background:#6F4E37;">تطبيق</button>
+        <% if (_filters.q || _filters.year) { %>
+            <a href="/Admin/Graduates" class="btn btn-sm btn-outline-secondary">مسح</a>
+        <% } %>
+    </form>
+
+    <!-- Graduates List -->
+    <div class="grad-card">
+        <div class="grad-card-header">
+            <h5><i class="bi bi-award-fill me-2" style="color:#5B21B6;"></i>سجل الخريجين المعتمدين (<%= _pg.totalCount %>)</h5>
+            <span class="small text-muted">ملاحظة: يظل كل خريج مرتبطاً بسجله التاريخي في الفرقة الرابعة وجميع درجاته</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>#</th>
+                        <th>الخريج</th>
+                        <th>الرقم القومي</th>
+                        <th>سنة التخرج</th>
+                        <th>تاريخ التخرج</th>
+                        <th>الفرقة النهائية</th>
+                        <th>المواد المجتازة / المعدل</th>
+                        <th>إجراءات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (graduates.length === 0) { %>
+                        <tr>
+                            <td colspan="8" class="text-center py-5 text-muted">
+                                <i class="bi bi-mortarboard fs-2 d-block mb-2"></i>
+                                لا يوجد خريجون مطابقون للبحث الحالي.
+                            </td>
+                        </tr>
+                    <% } %>
+                    <% graduates.forEach(function(g, idx) {
+                        const rowNum = (_pg.startItem > 0 ? _pg.startItem - 1 : 0) + idx + 1;
+                    %>
+                        <tr>
+                            <td class="text-muted small"><%= rowNum %></td>
+                            <td>
+                                <div class="fw-bold" style="color:#5C4033;"><%= g.fullName %></div>
+                                <div class="small text-muted">كود: <%= g.code %> · <%= g.email %></div>
+                            </td>
+                            <td style="font-family:monospace;" class="small"><%= g.nationalId %></td>
+                            <td>
+                                <span class="grad-badge">
+                                    <i class="bi bi-calendar2-check"></i>
+                                    <%= formatGraduationSummaryYear(g.graduationYear) %>
+                                </span>
+                            </td>
+                            <td class="small"><%= g.graduationDate || '—' %></td>
+                            <td><span class="badge bg-secondary"><%= g.grade ? g.grade.name : 'الرابعة' %></span></td>
+                            <td class="small">
+                                <strong><%= g.overallStats.passedSubjectsCount %></strong> مادة
+                                · <span class="text-success fw-bold"><%= g.overallStats.overallAvgPercent %></span>
+                            </td>
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <a href="/Admin/Graduates/<%= g.id %>" class="btn btn-sm btn-outline-dark">
+                                        <i class="bi bi-file-earmark-text me-1"></i> السجل الكامل
+                                    </a>
+                                    <a href="/Students/Edit/<%= g.id %>" class="btn btn-sm btn-outline-secondary" title="تعديل / استعادة">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+        <%- include('../partials/pagination') %>
+    </div>
+
+    <!-- Active Level 4 Candidates for Graduation -->
+    <div class="grad-card">
+        <div class="grad-card-header" style="background:rgba(22,101,52,.07);">
+            <h5><i class="bi bi-person-check-fill me-2 text-success"></i>طلاب الفرقة الرابعة — فحص الأهلية والتخريج (<%= _cands.length %>)</h5>
+            <span class="small text-muted">لا يتم تخريج الطالب تلقائياً لمجرد الوصول للفرقة الرابعة؛ يلزم اجتياز جميع المواد واعتماد التخرج</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>الطالب</th>
+                        <th>مواد الفرقة الرابعة</th>
+                        <th>حالة الأهلية</th>
+                        <th>إجراء التخرج</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (_cands.length === 0) { %>
+                        <tr>
+                            <td colspan="4" class="text-center py-4 text-muted small">
+                                لا يوجد طلاب مقيدون في الفرقة الرابعة حالياً.
+                            </td>
+                        </tr>
+                    <% } %>
+                    <% _cands.forEach(function(item) { %>
+                        <tr>
+                            <td>
+                                <div class="fw-bold"><%= item.student.fullName %></div>
+                                <div class="small text-muted">كود: <%= item.student.code %> · <%= item.student.email %></div>
+                            </td>
+                            <td class="small">
+                                مجتاز: <strong><%= item.eligibility.level4PassedCount %> / <%= item.eligibility.level4TotalRecorded %></strong>
+                                · المعدل: <strong><%= item.eligibility.overallAvgPercent %></strong>
+                            </td>
+                            <td>
+                                <% if (item.eligibility.eligible) { %>
+                                    <span class="badge bg-success">مؤهل للتخرج</span>
+                                <% } else { %>
+                                    <span class="badge bg-warning text-dark">غير مستوفٍ</span>
+                                    <div class="small text-danger mt-1"><%= item.eligibility.reasons.join(' • ') %></div>
+                                <% } %>
+                            </td>
+                            <td>
+                                <% if (item.eligibility.eligible) { %>
+                                    <form action="/Admin/Graduates/<%= item.student.id %>/Graduate" method="post" class="d-flex gap-2 align-items-center flex-wrap m-0">
+                                        <input type="hidden" name="returnTo" value="/Admin/Graduates" />
+                                        <input type="date" name="GraduationDate" value="<%= new Date().toISOString().slice(0, 10) %>" class="form-control form-control-sm" style="width:145px;" required />
+                                        <input type="number" name="GraduationYear" value="<%= currentDefaultYear %>" min="2001" max="2100" class="form-control form-control-sm" style="width:92px;" title="سنة الدفعة" required />
+                                        <button type="submit" class="btn btn-sm text-white fw-bold" style="background:#5B21B6;">
+                                            <i class="bi bi-mortarboard-fill me-1"></i> تخريج
+                                        </button>
+                                    </form>
+                                <% } else { %>
+                                    <a href="/Admin/Graduates/<%= item.student.id %>" class="btn btn-sm btn-outline-secondary">عرض السجل</a>
+                                <% } %>
+                            </td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

@@ -8,6 +8,11 @@
 <%
   const insertCount = preview.validRows.filter(r => r.action === 'insert').length;
   const updateCount = preview.validRows.filter(r => r.action === 'update').length;
+  const distinctRounds = Array.from(new Set(preview.validRows.map(r => r.round ?? preview.round)));
+  const hasRoundTwoRows = distinctRounds.includes(2) || preview.round === 2;
+  const headerRoundLabel = distinctRounds.length > 1
+    ? 'مختلط (دور أول ودور ثانٍ)'
+    : (distinctRounds[0] === 2 ? 'الدور الثاني' : 'الدور الأول');
 %>
 
 <div class="container mt-4">
@@ -17,13 +22,19 @@
                 <div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">معاينة بيانات الاستيراد قبل الحفظ</h5>
                     <span class="badge bg-dark text-white">
-                        <%= preview.round === 2 ? 'الدور الثاني' : 'الدور الأول' %> | السنة: <%= formatAcademicYearLabel(preview.year) %>
+                        <%= headerRoundLabel %> | السنة: <%= formatAcademicYearLabel(preview.year) %>
                     </span>
                 </div>
                 <div class="card-body">
                     <% if (alertMessage) { %>
                         <div class="alert <%= alertType === 'success' ? 'alert-success' : 'alert-danger' %>">
                             <%- alertMessage %>
+                        </div>
+                    <% } %>
+
+                    <% if (preview.skippedBlankScoreCount && preview.skippedBlankScoreCount > 0) { %>
+                        <div class="alert alert-info">
+                            تم تخطي <strong><%= preview.skippedBlankScoreCount %></strong> صف من النموذج لأن خانة الدرجة (Score) متروكة فارغة.
                         </div>
                     <% } %>
 
@@ -35,9 +46,9 @@
                         <div class="alert alert-success">
                             <strong>البيانات جاهزة للاستيراد:</strong>
                             إضافة جديدة: <strong><%= insertCount %></strong> ·
-                            تحديث في نفس الدور (<%= preview.round === 2 ? 'الدور الثاني' : 'الدور الأول' %>): <strong><%= updateCount %></strong>
-                            <% if (preview.round === 2) { %>
-                                · سيتم حفظ نتائج الدور الثاني كـ <strong>قيد المراجعة</strong> لحين اعتمادها.
+                            تحديث نفس الدور: <strong><%= updateCount %></strong>
+                            <% if (hasRoundTwoRows) { %>
+                                · سيتم حفظ نتائج الدور الثاني كـ <strong>قيد المراجعة</strong> لحين اعتمادها دون تعديل الدور الأول.
                             <% } %>
                         </div>
                     <% } %>
@@ -50,6 +61,7 @@
                                     <th>#</th>
                                     <th>كود الطالب</th>
                                     <th>اسم الطالب</th>
+                                    <th>الفرقة</th>
                                     <th>المادة</th>
                                     <th>الدرجة</th>
                                     <th>الدور</th>
@@ -58,11 +70,15 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <% preview.validRows.forEach(function(r) { %>
+                                <% preview.validRows.forEach(function(r) {
+                                     const rowRound = r.round ?? preview.round;
+                                     const rowYear = r.year ?? preview.year;
+                                %>
                                     <tr>
                                         <td><%= r.row %></td>
                                         <td><%= r.studentCode %></td>
                                         <td><%= r.studentName %></td>
+                                        <td><%= r.levelName || ('الفرقة ' + r.gradeId) %></td>
                                         <td><%= r.subjectName %></td>
                                         <td>
                                             <strong><%= r.score %></strong>
@@ -70,8 +86,8 @@
                                                 <small class="text-muted">(السابقة: <%= r.oldScore %>)</small>
                                             <% } %>
                                         </td>
-                                        <td><%= preview.round === 2 ? 'دور ثانٍ' : 'دور أول' %></td>
-                                        <td><%= formatAcademicYearLabel(preview.year) %></td>
+                                        <td><%= rowRound === 2 ? 'دور ثانٍ' : 'دور أول' %></td>
+                                        <td><%= formatAcademicYearLabel(rowYear) %></td>
                                         <td>
                                             <span class="badge <%= r.action === 'update' ? 'bg-info text-dark' : 'bg-success' %>">
                                                 <%= r.action === 'update' ? 'تحديث نفس الدور' : 'إضافة جديدة' %>

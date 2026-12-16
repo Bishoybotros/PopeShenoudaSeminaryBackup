@@ -16,6 +16,10 @@ import {
   validateIdentityPasswordPolicy,
   validateProfileUpdateFields,
 } from '../profileHelper.js';
+import {
+  evaluateStudentSubjectStatuses,
+  formatPromotionDecisionLabel,
+} from '../promotionHelper.js';
 import { repo } from '../repo.js';
 
 fs.mkdirSync(PRIVATE_AVATARS_DIR, { recursive: true });
@@ -79,6 +83,24 @@ router.get(['/Profile', '/Account/Profile'], requireAuth, async (req, res, next)
     const user = await repo.getUserById(userId);
     if (!user) return res.redirect('/Account/Login');
 
+    let carriedOverSubjects: ReturnType<typeof evaluateStudentSubjectStatuses>['carriedOverSubjects'] = [];
+    let promotionHistory: Awaited<ReturnType<typeof repo.getStudentPromotionHistory>> = [];
+    if (user.roleId === 3) {
+      const [attempts, allSubjects, hist] = await Promise.all([
+        repo.getStudentAttemptsByStudentId(userId),
+        repo.getAllSubjects(),
+        repo.getStudentPromotionHistory(userId),
+      ]);
+      const summary = evaluateStudentSubjectStatuses({
+        studentId: userId,
+        currentGradeId: user.gradeId,
+        attempts,
+        subjectsCatalog: allSubjects,
+      });
+      carriedOverSubjects = summary.carriedOverSubjects;
+      promotionHistory = hist;
+    }
+
     res.render('profile/index', {
       title: 'الملف الشخصي',
       user,
@@ -86,6 +108,9 @@ router.get(['/Profile', '/Account/Profile'], requireAuth, async (req, res, next)
       avatarUrl: buildAvatarUrl(user.id, user.profilePicture),
       fieldErrors: {} as Record<string, string>,
       formError: null as string | null,
+      carriedOverSubjects,
+      promotionHistory,
+      formatPromotionDecisionLabel,
     });
   } catch (err) {
     next(err);
@@ -119,6 +144,9 @@ router.post('/Profile/Update', requireAuth, async (req, res, next) => {
         avatarUrl: buildAvatarUrl(existing.id, existing.profilePicture),
         fieldErrors,
         formError: 'يرجى مراجعة الحقول المطلوبة.',
+        carriedOverSubjects: [],
+        promotionHistory: [],
+        formatPromotionDecisionLabel,
       });
     }
 

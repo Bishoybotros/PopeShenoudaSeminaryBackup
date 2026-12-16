@@ -18,6 +18,8 @@ declare module 'express-session' {
       alertMessage?: string;
       success?: string;
       importPreview?: string;
+      studentImportPreview?: string;
+      studentImportSummary?: string;
     };
   }
 }

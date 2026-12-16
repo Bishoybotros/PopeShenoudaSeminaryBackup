@@ -7,13 +7,11 @@ import {
   formatAcademicYearLabel,
   splitStudentGradesByRound,
 } from '../gradesHelper.js';
-import { requireAuth } from '../middleware/auth.js';
 import {
-  buildPaginationQuery,
-  getPaginationWindow,
-  parsePaginationParams,
-  sliceInMemoryPage,
-} from '../paginationHelper.js';
+  evaluateStudentSubjectStatuses,
+  formatPromotionDecisionLabel,
+} from '../promotionHelper.js';
+import { requireAuth } from '../middleware/auth.js';
 import { repo } from '../repo.js';
 
 const router = Router();
@@ -35,12 +33,16 @@ router.get('/Student/Dashboard', async (req, res, next) => {
     const student = await repo.getUserById(userId);
     if (!student) return res.redirect('/Account/Login');
 
-    const [subjects, books, allGrades, schedule] = await Promise.all([
-      repo.getSubjectsByGrade(student.gradeId),
-      repo.getBooksByGrade(student.gradeId),
-      repo.getStudentGradesByStudentId(userId),
-      repo.getSchedulesByGrade(student.gradeId),
-    ]);
+    const [subjects, books, allGrades, schedule, attempts, allSubjects, promotionHistory] =
+      await Promise.all([
+        repo.getSubjectsByGrade(student.gradeId),
+        repo.getBooksByGrade(student.gradeId),
+        repo.getStudentGradesByStudentId(userId),
+        repo.getSchedulesByGrade(student.gradeId),
+        repo.getStudentAttemptsByStudentId(userId),
+        repo.getAllSubjects(),
+        repo.getStudentPromotionHistory(userId),
+      ]);
 
     const yearHistory = buildStudentYearHistory(allGrades, { includeUnpublished: false });
     const availableYears = yearHistory.map((y) => y.year);
@@ -68,6 +70,12 @@ router.get('/Student/Dashboard', async (req, res, next) => {
       gradeId: scopedHistoricalGradeId,
       year: selectedYear,
     });
+    const attemptSummary = evaluateStudentSubjectStatuses({
+      studentId: userId,
+      currentGradeId: student.gradeId,
+      attempts,
+      subjectsCatalog: allSubjects,
+    });
 
     res.render('student/dashboard', {
       title: 'لوحة الطالب',
@@ -83,6 +91,9 @@ router.get('/Student/Dashboard', async (req, res, next) => {
         selectedYearLabel: formatAcademicYearLabel(selectedYear),
         selectedYearMeta,
         schedule,
+        carriedOverSubjects: attemptSummary.carriedOverSubjects,
+        promotionHistory,
+        formatPromotionDecisionLabel,
       },
     });
   } catch (err) {
@@ -139,9 +150,12 @@ router.get('/Student/MyGrades', async (req, res, next) => {
 router.get('/Student/Grades', async (req, res, next) => {
   try {
     const userId = req.session.userId!;
-    const [student, allGrades] = await Promise.all([
+    const [student, allGrades, attempts, allSubjects, promotionHistory] = await Promise.all([
       repo.getUserById(userId),
       repo.getStudentGradesByStudentId(userId),
+      repo.getStudentAttemptsByStudentId(userId),
+      repo.getAllSubjects(),
+      repo.getStudentPromotionHistory(userId),
     ]);
 
     const yearHistory = buildStudentYearHistory(allGrades, { includeUnpublished: false });
@@ -176,9 +190,12 @@ router.get('/Student/Grades', async (req, res, next) => {
       gradeId: scopedHistoricalGradeId,
       year: selectedYear,
     });
-
-    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
-    const pagedFirstRound = sliceInMemoryPage(firstRoundGrades, page, pageSize);
+    const attemptSummary = evaluateStudentSubjectStatuses({
+      studentId: userId,
+      currentGradeId: student?.gradeId,
+      attempts,
+      subjectsCatalog: allSubjects,
+    });
 
     const secondRoundViewItems = publishedSecondRoundGrades.map((g) => ({
       ...g,
@@ -192,7 +209,7 @@ router.get('/Student/Grades', async (req, res, next) => {
     res.render('student/grades', {
       title: 'درجاتي',
       student,
-      grades: pagedFirstRound.items,
+      grades: firstRoundGrades,
       secondRoundGrades: secondRoundViewItems,
       firstRoundStats,
       overallStats,
@@ -203,14 +220,9 @@ router.get('/Student/Grades', async (req, res, next) => {
       selectedYearMeta,
       historicalLevelLabel,
       hasMissingHistoricalLevel,
-      pagination: pagedFirstRound,
-      pageWindow: getPaginationWindow(pagedFirstRound.page, pagedFirstRound.totalPages),
-      paginationBasePath: '/Student/Grades',
-      paginationQuery: {
-        year: selectedYear ?? null,
-        pageSize: pagedFirstRound.pageSize,
-      },
-      buildPaginationQuery,
+      carriedOverSubjects: attemptSummary.carriedOverSubjects,
+      promotionHistory,
+      formatPromotionDecisionLabel,
     });
   } catch (err) {
     next(err);

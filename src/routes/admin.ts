@@ -5,12 +5,22 @@ import path from 'path';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
 import {
+  formatFileSizeArabic,
+  toAsciiDigits,
+} from '../admissionHelper.js';
+import {
   buildStudentYearHistory,
   classifySecondRoundResult,
   computeAllStudentsAcademicSummaries,
   formatAcademicYearLabel,
   resolveExplicitAcademicYear,
 } from '../gradesHelper.js';
+import {
+  buildGradesTemplateWorkbookBuffer,
+  extractGradesWorkbookRows,
+  resolveTemplateAcademicYearCell,
+  resolveTemplateExamRoundCell,
+} from '../gradesImportHelper.js';
 import { deriveThumbFilename, optimizeUploadedImage } from '../imageService.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
 import {
@@ -19,6 +29,7 @@ import {
   parsePaginationParams,
 } from '../paginationHelper.js';
 import { hashPassword } from '../password.js';
+import { normalizeSearchText } from '../searchHelper.js';
 import {
   MAX_AVATAR_FILE_BYTES,
   PRIVATE_AVATARS_DIR,
@@ -28,8 +39,39 @@ import {
   validateAvatarUpload,
   validateIdentityPasswordPolicy,
 } from '../profileHelper.js';
+import {
+  evaluateStudentPromotion,
+  evaluateStudentSubjectStatuses,
+  formatExamRoundLabel,
+  formatLevelName,
+  formatPromotionDecisionLabel,
+  hydrateAttempt,
+  type ExamRoundType,
+} from '../promotionHelper.js';
 import { repo } from '../repo.js';
 import { ImportError, ImportPreview, ImportRow } from '../store.js';
+import {
+  AcademicStatus,
+  CONFIGURABLE_ADMISSION_FIELD_LABELS,
+  DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG,
+  PRIVATE_STUDENT_ADMISSIONS_DIR,
+  STUDENT_DOC_CATEGORIES,
+  StudentAdmissionDocument,
+  StudentAdmissionRequiredConfig,
+  StudentDocCategory,
+  StudentImportPreview,
+  buildStudentImportTemplateBuffer,
+  emptyStudentAdmissionValues,
+  formatAcademicStatusArabic,
+  formatGraduationSummaryYear,
+  getAcademicStatusMeta,
+  normalizeAcademicStatusInput,
+  normalizeDateInput,
+  parseAndValidateStudentExcel,
+  resolvePrivateStudentDocPath,
+  validateStudentAdmissionFields,
+  validateStudentDocUpload,
+} from '../studentLifecycleHelper.js';
 
 const router = Router();
 
@@ -58,6 +100,22 @@ const uploadUserAvatar = multer({
   limits: { fileSize: MAX_AVATAR_FILE_BYTES + 1024, files: 1 },
 });
 
+const uploadStudentAdmissionDocs = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 10 },
+}).fields([
+  { name: 'docRecommendationLetter', maxCount: 1 },
+  { name: 'docNationalIdImage', maxCount: 1 },
+  { name: 'docPersonalPhoto', maxCount: 1 },
+  { name: 'docQualificationCertificate', maxCount: 1 },
+  { name: 'docExtraAttachments', maxCount: 5 },
+]);
+
+const uploadStudentExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+});
+
 function wantsJson(req: Request): boolean {
   const xhr = String(req.get('x-requested-with') ?? '').toLowerCase() === 'xmlhttprequest';
   const accept = String(req.get('accept') ?? '').toLowerCase();
@@ -79,6 +137,134 @@ function handleAdminAvatarMulter(req: Request, res: Response, next: NextFunction
     }
     next();
   });
+}
+
+function handleStudentAdmissionMulter(req: Request, res: Response, next: NextFunction) {
+  if (!req.is('multipart/form-data')) {
+    return next();
+  }
+  uploadStudentAdmissionDocs(req, res, (err: any) => {
+    if (err) {
+      const msg =
+        err?.code === 'LIMIT_FILE_SIZE'
+          ? 'أحد المستندات المرفوعة يتجاوز الحد الأقصى المسموح به (5 ميجابايت).'
+          : 'حدث خطأ أثناء معالجة المستندات المرفوعة.';
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      const idParam = req.params.id || req.body?.Id;
+      return res.redirect(idParam ? `/Students/Edit/${idParam}` : '/Students/Create');
+    }
+    next();
+  });
+}
+
+function handleStudentExcelMulter(req: Request, res: Response, next: NextFunction) {
+  uploadStudentExcel.single('file')(req, res, (err: any) => {
+    if (err) {
+      const msg =
+        err?.code === 'LIMIT_FILE_SIZE'
+          ? 'حجم ملف Excel يتجاوز الحد الأقصى المسموح به (10 ميجابايت).'
+          : 'حدث خطأ أثناء رفع ملف Excel.';
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      return res.redirect('/Students/Import');
+    }
+    next();
+  });
+}
+
+function extractAndValidateStudentDocs(req: Request): {
+  validatedFiles: Array<{
+    category: StudentDocCategory;
+    label: string;
+    file: Express.Multer.File;
+    ext: string;
+    mime: string;
+  }>;
+  docErrors: Record<string, string>;
+} {
+  const filesMap = (req.files && typeof req.files === 'object' ? req.files : {}) as Record<
+    string,
+    Express.Multer.File[]
+  >;
+  const validatedFiles: Array<{
+    category: StudentDocCategory;
+    label: string;
+    file: Express.Multer.File;
+    ext: string;
+    mime: string;
+  }> = [];
+  const docErrors: Record<string, string> = {};
+
+  for (const cat of STUDENT_DOC_CATEGORIES) {
+    const arr = filesMap[cat.inputName] ?? [];
+    for (const file of arr) {
+      const check = validateStudentDocUpload(cat.key, file);
+      if (!check.ok) {
+        docErrors[`doc_${cat.key}`] = check.message;
+      } else {
+        validatedFiles.push({
+          category: cat.key,
+          label: cat.label,
+          file,
+          ext: check.ext,
+          mime: check.mime,
+        });
+      }
+    }
+  }
+  return { validatedFiles, docErrors };
+}
+
+function persistValidatedStudentDocs(
+  studentKey: string | number,
+  validatedFiles: Array<{
+    category: StudentDocCategory;
+    label: string;
+    file: Express.Multer.File;
+    ext: string;
+    mime: string;
+  }>
+): StudentAdmissionDocument[] {
+  if (validatedFiles.length === 0) return [];
+  fs.mkdirSync(PRIVATE_STUDENT_ADMISSIONS_DIR, { recursive: true });
+  const nowIso = new Date().toISOString();
+  const saved: StudentAdmissionDocument[] = [];
+  for (const item of validatedFiles) {
+    const docId = crypto.randomUUID();
+    const storedFilename = `stu_${studentKey}_${docId}${item.ext}`;
+    fs.writeFileSync(path.join(PRIVATE_STUDENT_ADMISSIONS_DIR, storedFilename), item.file.buffer);
+    saved.push({
+      id: docId,
+      category: item.category,
+      label: item.label,
+      storedFilename,
+      originalFilename: path.basename(item.file.originalname || `document${item.ext}`),
+      mimeType: item.mime,
+      sizeBytes: item.file.size,
+      uploadedAt: nowIso,
+    });
+  }
+  return saved;
+}
+
+function cleanupStoredStudentDocs(docs: StudentAdmissionDocument[]) {
+  for (const d of docs) {
+    const absPath = resolvePrivateStudentDocPath(d.storedFilename);
+    if (absPath && fs.existsSync(absPath)) {
+      try {
+        fs.unlinkSync(absPath);
+      } catch {
+        // ignore cleanup error
+      }
+    }
+  }
+}
+
+function safeReturnTo(raw: unknown, fallback: string): string {
+  const s = String(raw ?? '').trim();
+  if (s.startsWith('/') && !s.startsWith('//') && !s.includes('\\')) {
+    return s;
+  }
+  return fallback;
 }
 
 function safeUnlinkOldAvatar(previousFilename: string | null, newFilename: string | null) {
@@ -268,15 +454,18 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
       );
     }
 
-    await repo.createStudentGrade({
-      studentId,
-      subjectId,
-      gradeId: effectiveGradeId,
-      score,
-      round,
-      year,
-      isPublished,
-    });
+    await repo.createStudentGrade(
+      {
+        studentId,
+        subjectId,
+        gradeId: effectiveGradeId,
+        score,
+        round,
+        year,
+        isPublished,
+      },
+      { userId: req.session.userId ?? null, name: req.session.fullName || 'الإدارة' }
+    );
 
     setFlash(req, { alertType: 'success', alertMessage: 'تمت إضافة الدرجة بنجاح.' });
     res.redirect('/Admin/AllStudentsGrades');
@@ -615,25 +804,41 @@ router.get(['/Students', '/Students/Index'], async (req, res, next) => {
     const gradeId = Number.isInteger(gradeIdRaw) && gradeIdRaw > 0 ? gradeIdRaw : null;
     const roleIdRaw = Number(req.query.roleId ?? 0);
     const roleId = Number.isInteger(roleIdRaw) && roleIdRaw > 0 ? roleIdRaw : null;
+    const statusRaw = String(req.query.status ?? 'active_only').trim();
+    const statusFilter = (
+      ['active_only', 'Active', 'Graduate', 'Withdrawn', 'all'].includes(statusRaw)
+        ? statusRaw
+        : 'active_only'
+    ) as 'active_only' | 'Active' | 'Graduate' | 'Withdrawn' | 'all';
     const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
 
-    const paged = await repo.getUsersPaged({
-      search,
-      gradeId,
-      roleId,
-      page,
-      pageSize,
-    });
+    const [paged, dashStats, requiredConfig] = await Promise.all([
+      repo.getUsersPaged({
+        search,
+        gradeId,
+        roleId,
+        academicStatus: statusFilter,
+        page,
+        pageSize,
+      }),
+      repo.getAdminDashboardStats(),
+      repo.getStudentAdmissionRequiredConfig(),
+    ]);
 
     res.render('students/index', {
       title: 'إدارة الطلاب',
       students: paged.items,
+      graduatesCount: dashStats.graduatesCount,
+      requiredConfig,
+      configurableFieldLabels: CONFIGURABLE_ADMISSION_FIELD_LABELS,
+      getAcademicStatusMeta,
       gradeOptions,
       roleOptions,
       filters: {
         q: search,
         gradeId: gradeId ? String(gradeId) : '',
         roleId: roleId ? String(roleId) : '',
+        status: statusFilter,
       },
       pagination: paged,
       pageWindow: getPaginationWindow(paged.page, paged.totalPages),
@@ -642,6 +847,7 @@ router.get(['/Students', '/Students/Index'], async (req, res, next) => {
         q: search || null,
         gradeId: gradeId ?? null,
         roleId: roleId ?? null,
+        status: statusFilter !== 'active_only' ? statusFilter : null,
         pageSize: paged.pageSize,
       },
       buildPaginationQuery,
@@ -651,26 +857,213 @@ router.get(['/Students', '/Students/Index'], async (req, res, next) => {
   }
 });
 
+router.post('/Students/AdmissionConfig', async (req, res, next) => {
+  try {
+    const cfg: Partial<StudentAdmissionRequiredConfig> = {};
+    for (const item of CONFIGURABLE_ADMISSION_FIELD_LABELS) {
+      const val = String(req.body[item.key] ?? '').toLowerCase();
+      cfg[item.key] = val === 'true' || val === 'on' || val === '1';
+    }
+    await repo.saveStudentAdmissionRequiredConfig(cfg);
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: 'تم تحديث إعدادات الحقول الإلزامية لبيانات طلب الالتحاق بنجاح.',
+    });
+    res.redirect(safeReturnTo(req.body.returnTo, '/Students/Create'));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Students/Import', async (req, res, next) => {
+  try {
+    const requiredConfig = await repo.getStudentAdmissionRequiredConfig();
+    const summaryJson = req.session.tempData?.studentImportSummary;
+    let importSummary: { insertedCount: number; rejectedCount: number; duplicateCount: number; fileName: string } | null = null;
+    if (summaryJson) {
+      try {
+        importSummary = JSON.parse(summaryJson);
+      } catch {
+        importSummary = null;
+      }
+      if (req.session.tempData) {
+        delete req.session.tempData.studentImportSummary;
+      }
+    }
+    res.render('students/import', {
+      title: 'استيراد بيانات الطلاب من Excel',
+      requiredConfig,
+      configurableFieldLabels: CONFIGURABLE_ADMISSION_FIELD_LABELS,
+      importSummary,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Students/Import/Template', async (_req, res, next) => {
+  try {
+    const buf = await buildStudentImportTemplateBuffer();
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="students-admission-template.xlsx"'
+    );
+    res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Students/Import/Upload', handleStudentExcelMulter, async (req, res, next) => {
+  try {
+    const file = req.file;
+    if (!file || file.size === 0) {
+      setFlash(req, { alertType: 'error', alertMessage: 'يرجى اختيار ملف Excel (.xlsx) للرفع.' });
+      return res.redirect('/Students/Import');
+    }
+    if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
+      setFlash(req, { alertType: 'error', alertMessage: 'يرجى رفع ملف Excel بصيغة .xlsx فقط.' });
+      return res.redirect('/Students/Import');
+    }
+
+    const defaultPassword = String(req.body.DefaultPassword ?? '');
+    const [requiredConfig, existingSets] = await Promise.all([
+      repo.getStudentAdmissionRequiredConfig(),
+      repo.getExistingStudentIdentifierSets(),
+    ]);
+
+    const parsed = await parseAndValidateStudentExcel({
+      buffer: file.buffer,
+      fileName: file.originalname,
+      requiredConfig,
+      defaultPassword,
+      existingCodes: existingSets.codes,
+      existingNationalIds: existingSets.nationalIds,
+      existingEmails: existingSets.emails,
+      existingApplicationNumbers: existingSets.applicationNumbers,
+    });
+
+    if (!parsed.ok) {
+      setFlash(req, { alertType: 'error', alertMessage: parsed.message });
+      return res.redirect('/Students/Import');
+    }
+
+    req.session.tempData = {
+      ...(req.session.tempData ?? {}),
+      studentImportPreview: JSON.stringify(parsed.preview),
+    };
+
+    return res.render('students/importPreview', {
+      title: 'معاينة استيراد الطلاب',
+      preview: parsed.preview,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Students/Import/Preview', (req, res) => {
+  const json = req.session.tempData?.studentImportPreview;
+  if (!json) {
+    setFlash(req, { alertType: 'error', alertMessage: 'لا توجد بيانات استيراد طلاب للمعاينة حالياً.' });
+    return res.redirect('/Students/Import');
+  }
+  const preview = JSON.parse(json) as StudentImportPreview;
+  res.render('students/importPreview', {
+    title: 'معاينة استيراد الطلاب',
+    preview,
+  });
+});
+
+router.post('/Students/Import/Confirm', async (req, res) => {
+  try {
+    const json = req.session.tempData?.studentImportPreview;
+    if (!json) {
+      setFlash(req, { alertType: 'error', alertMessage: 'انتهت جلسة المعاينة؛ يرجى رفع الملف مرة أخرى.' });
+      return res.redirect('/Students/Import');
+    }
+    const preview = JSON.parse(json) as StudentImportPreview;
+    if (!preview || !preview.canImport) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'لا يمكن تأكيد الاستيراد لوجود صفوف مرفوضة أو مكررة. يرجى تصحيح الملف وإعادة الرفع.',
+      });
+      return res.redirect('/Students/Import/Preview');
+    }
+
+    const { insertedCount } = await repo.bulkImportStudentsWithAdmissions(preview.validRows);
+    if (req.session.tempData) {
+      delete req.session.tempData.studentImportPreview;
+      req.session.tempData.studentImportSummary = JSON.stringify({
+        insertedCount,
+        rejectedCount: preview.rejectedRows.length,
+        duplicateCount: preview.duplicateRows.length,
+        fileName: preview.fileName,
+      });
+    }
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: `تم استيراد ${insertedCount} طالب بنجاح وتشفير كلمات المرور وحفظ بيانات طلبات الالتحاق.`,
+    });
+    return res.redirect('/Students/Import');
+  } catch (err: any) {
+    setFlash(req, {
+      alertType: 'error',
+      alertMessage: `تعذر إتمام الاستيراد: ${String(err?.message ?? 'خطأ غير متوقع')}`,
+    });
+    return res.redirect('/Students/Import');
+  }
+});
+
 router.get('/Students/Create', async (req, res, next) => {
   try {
     const admissionId = Number(req.query.admissionId);
+    const requiredConfig = await repo.getStudentAdmissionRequiredConfig();
     let admissionRef: { id: number; requestCode: string; fullName: string } | null = null;
     let prefillName = '';
+    const admission = emptyStudentAdmissionValues();
 
     if (Number.isInteger(admissionId) && admissionId > 0) {
       const adm = await repo.getAdmissionRequestById(admissionId);
       if (adm && adm.status === 'Accepted') {
         admissionRef = { id: adm.id, requestCode: adm.requestCode, fullName: adm.fullName };
         prefillName = adm.fullName;
+        admission.applicationNumber = adm.requestCode;
+        admission.applicationDate = adm.submittedAt ? adm.submittedAt.slice(0, 10) : '';
+        admission.dateOfBirth = adm.dateOfBirth || '';
+        admission.mobileNumber = adm.phone || '';
+        admission.previousQualification = adm.qualification || '';
+        admission.churchName = adm.church || '';
+        admission.diocese = adm.diocese || '';
+        admission.confessionFather = adm.confessionFather || '';
+        admission.admissionNotes = adm.adminNote || '';
+        admission.admissionStatus = adm.status;
       }
     }
 
     res.render('students/create', {
       title: 'إضافة طالب',
-      student: { fullName: prefillName, code: '', nationalId: '', email: '', roleId: 3, gradeId: 1 },
+      student: {
+        fullName: prefillName,
+        code: '',
+        nationalId: '',
+        email: '',
+        roleId: 3,
+        gradeId: 1,
+        academicStatus: 'Active',
+      },
+      admission,
+      requiredConfig,
+      configurableFieldLabels: CONFIGURABLE_ADMISSION_FIELD_LABELS,
+      docCategories: STUDENT_DOC_CATEGORIES,
       roleOptions,
       gradeOptions,
       fieldErrors: {} as Record<string, string>,
+      formError: null as string | null,
       admissionRef,
     });
   } catch (err) {
@@ -678,31 +1071,65 @@ router.get('/Students/Create', async (req, res, next) => {
   }
 });
 
-router.post('/Students/Create', async (req, res, next) => {
+router.post('/Students/Create', handleStudentAdmissionMulter, async (req, res, next) => {
+  let savedDocs: StudentAdmissionDocument[] = [];
   try {
-    const fullName = String(req.body.FullName ?? '').trim();
-    const code = String(req.body.Code ?? '').trim();
-    const nationalId = String(req.body.NationalId ?? '').trim();
-    const email = String(req.body.Email ?? '').trim();
+    const fullName = String(req.body.FullName ?? '').trim().replace(/\s+/g, ' ');
+    const code = toAsciiDigits(String(req.body.Code ?? '')).trim();
+    const nationalId = toAsciiDigits(String(req.body.NationalId ?? '')).replace(/\s+/g, '');
+    const email = String(req.body.Email ?? '').trim().toLowerCase();
     const password = String(req.body.PasswordHash ?? '');
     const roleId = Number(req.body.RoleId ?? 3);
-    const gradeId = Number(req.body.GradeId ?? 1);
+    const gradeIdRaw = Number(req.body.GradeId ?? 1);
+    const gradeId = roleId === 3 ? (Number.isInteger(gradeIdRaw) && gradeIdRaw >= 1 && gradeIdRaw <= 4 ? gradeIdRaw : 1) : null;
+    const academicStatusNorm = normalizeAcademicStatusInput(req.body.AcademicStatus ?? 'Active');
     const admissionId = Number(req.body.AdmissionRequestId ?? 0);
 
-    const fieldErrors: Record<string, string> = {};
+    const requiredConfig = await repo.getStudentAdmissionRequiredConfig();
+    const effectiveConfig =
+      roleId === 3 ? requiredConfig : DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG;
+    const admValidation = validateStudentAdmissionFields(req.body, effectiveConfig);
+    const { validatedFiles, docErrors } = extractAndValidateStudentDocs(req);
+
+    const fieldErrors: Record<string, string> = {
+      ...admValidation.fieldErrors,
+      ...docErrors,
+    };
     if (!fullName) fieldErrors.FullName = 'الاسم الكامل مطلوب';
     if (!code) fieldErrors.Code = 'الكود مطلوب';
-    if (!nationalId) fieldErrors.NationalId = 'الرقم القومي مطلوب';
-    if (!email) fieldErrors.Email = 'البريد الإلكتروني مطلوب';
+    if (!nationalId) {
+      fieldErrors.NationalId = 'الرقم القومي مطلوب';
+    } else if (!/^\d{10,14}$/.test(nationalId)) {
+      fieldErrors.NationalId = 'الرقم القومي يجب أن يتكون من أرقام صحيحة (10 إلى 14 رقماً).';
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      fieldErrors.Email = 'يرجى إدخال بريد إلكتروني صحيح';
+    }
     if (!password) fieldErrors.PasswordHash = 'كلمة المرور مطلوبة';
+    if (!academicStatusNorm) {
+      fieldErrors.AcademicStatus = 'حالة الطالب الأكاديمية غير صالحة.';
+    } else if (academicStatusNorm === 'Graduate') {
+      fieldErrors.AcademicStatus = 'لا يمكن إنشاء حساب طالب جديد بحالة "خريج" مباشرة بدون استيفاء التخرج.';
+    }
 
-    if (email || code) {
-      const conflicts = await repo.checkUserEmailOrCodeConflict(email, code);
+    if (email || code || nationalId || admValidation.values.applicationNumber) {
+      const conflicts = await repo.checkUserConflicts({
+        email,
+        code,
+        nationalId,
+        applicationNumber: admValidation.values.applicationNumber,
+      });
       if (email && conflicts.emailExists) {
         fieldErrors.Email = 'البريد الإلكتروني مستخدم بالفعل';
       }
       if (code && conflicts.codeExists) {
         fieldErrors.Code = 'الكود مستخدم بالفعل';
+      }
+      if (nationalId && conflicts.nationalIdExists) {
+        fieldErrors.NationalId = 'الرقم القومي مسجل بالفعل لطالب آخر';
+      }
+      if (admValidation.values.applicationNumber && conflicts.applicationNumberExists) {
+        fieldErrors.ApplicationNumber = 'رقم طلب الالتحاق مستخدم بالفعل لطالب آخر';
       }
     }
 
@@ -715,24 +1142,45 @@ router.post('/Students/Create', async (req, res, next) => {
     }
 
     if (Object.keys(fieldErrors).length > 0) {
-      return res.render('students/create', {
+      return res.status(400).render('students/create', {
         title: 'إضافة طالب',
-        student: { fullName, code, nationalId, email, roleId, gradeId },
+        student: {
+          fullName,
+          code,
+          nationalId,
+          email,
+          roleId,
+          gradeId: gradeId ?? 1,
+          academicStatus: academicStatusNorm ?? 'Active',
+        },
+        admission: admValidation.values,
+        requiredConfig,
+        configurableFieldLabels: CONFIGURABLE_ADMISSION_FIELD_LABELS,
+        docCategories: STUDENT_DOC_CATEGORIES,
         roleOptions,
         gradeOptions,
         fieldErrors,
+        formError: 'يرجى مراجعة الحقول الموضحة أدناه قبل الحفظ.',
         admissionRef,
       });
     }
 
-    const newUserId = await repo.createUser({
-      fullName,
-      code,
-      nationalId,
-      email,
-      password,
-      roleId,
-      gradeId,
+    savedDocs = persistValidatedStudentDocs(code || 'new', validatedFiles);
+
+    const newUserId = await repo.createUserWithAdmission({
+      user: {
+        fullName,
+        code,
+        nationalId,
+        email,
+        password,
+        roleId,
+        gradeId,
+        academicStatus: academicStatusNorm ?? 'Active',
+      },
+      admission: roleId === 3 ? admValidation.values : null,
+      sourceAdmissionRequestId: admissionRef?.id ?? null,
+      documents: savedDocs,
     });
 
     if (admissionRef && newUserId > 0) {
@@ -743,8 +1191,10 @@ router.post('/Students/Create', async (req, res, next) => {
       );
     }
 
+    setFlash(req, { alertType: 'success', alertMessage: `تم تسجيل (${fullName}) وحفظ بيانات طلب الالتحاق بنجاح.` });
     res.redirect('/Students');
   } catch (err) {
+    cleanupStoredStudentDocs(savedDocs);
     next(err);
   }
 });
@@ -754,16 +1204,31 @@ router.get('/Students/Edit/:id', async (req, res, next) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
 
-    const student = await repo.getUserById(id);
-    if (!student) return res.status(404).send('Not found');
+    const [detail, requiredConfig] = await Promise.all([
+      repo.getStudentLifecycleDetail(id),
+      repo.getStudentAdmissionRequiredConfig(),
+    ]);
+    if (!detail) return res.status(404).send('Not found');
 
     res.render('students/edit', {
       title: 'إدارة وتعديل بيانات المستخدم',
-      student,
+      student: detail.student,
+      admission: detail.admissionProfile ?? emptyStudentAdmissionValues(),
+      documents: detail.admissionProfile?.documents ?? [],
+      auditLogs: detail.auditLogs,
+      eligibility: detail.eligibility,
+      overallStats: detail.overallStats,
+      requiredConfig,
+      docCategories: STUDENT_DOC_CATEGORIES,
+      formatFileSizeArabic,
+      academicStatusMeta: getAcademicStatusMeta(detail.student.academicStatus),
+      formatAcademicYearLabel,
+      formatGraduationSummaryYear,
+      currentDefaultYear: new Date().getFullYear(),
       roleOptions,
       gradeOptions,
-      roleLabel: getRoleArabicLabel(student.role?.name),
-      avatarUrl: buildAvatarUrl(student.id, student.profilePicture),
+      roleLabel: getRoleArabicLabel(detail.student.role?.name),
+      avatarUrl: buildAvatarUrl(detail.student.id, detail.student.profilePicture),
       fieldErrors: {} as Record<string, string>,
       formError: null as string | null,
       resetErrors: [] as string[],
@@ -774,36 +1239,107 @@ router.get('/Students/Edit/:id', async (req, res, next) => {
   }
 });
 
-router.post(['/Students/Edit', '/Students/Edit/:id'], async (req, res, next) => {
+router.post(['/Students/Edit', '/Students/Edit/:id'], handleStudentAdmissionMulter, async (req, res, next) => {
+  let savedDocs: StudentAdmissionDocument[] = [];
   try {
     const id = Number(req.body.Id ?? req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
 
-    const existing = await repo.getUserById(id);
-    if (!existing) return res.status(404).send('Not found');
+    const [detail, requiredConfig] = await Promise.all([
+      repo.getStudentLifecycleDetail(id),
+      repo.getStudentAdmissionRequiredConfig(),
+    ]);
+    if (!detail) return res.status(404).send('Not found');
+    const existing = detail.student;
 
-    const fullName = String(req.body.FullName ?? existing.fullName).trim();
-    const code = String(req.body.Code ?? existing.code).trim();
+    const fullName = String(req.body.FullName ?? existing.fullName).trim().replace(/\s+/g, ' ');
+    const code = toAsciiDigits(String(req.body.Code ?? existing.code)).trim();
     const email = String(req.body.Email ?? existing.email).trim().toLowerCase();
-    const nationalId = String(req.body.NationalId ?? existing.nationalId).trim();
+    const nationalId = toAsciiDigits(String(req.body.NationalId ?? existing.nationalId)).replace(/\s+/g, '');
     const roleId = Number(req.body.RoleId ?? existing.roleId);
-    const gradeId = roleId === 3 ? Number(req.body.GradeId ?? existing.gradeId ?? 1) : null;
+    const gradeId =
+      roleId === 3
+        ? Number(req.body.GradeId ?? existing.gradeId ?? 1)
+        : null;
+    const requestedStatus = req.body.AcademicStatus
+      ? normalizeAcademicStatusInput(req.body.AcademicStatus)
+      : existing.academicStatus ?? 'Active';
 
-    const fieldErrors: Record<string, string> = {};
+    const effectiveConfig =
+      roleId === 3 ? requiredConfig : DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG;
+    const hasAdmissionInputs =
+      req.body.ApplicationNumber !== undefined ||
+      req.body.MobileNumber !== undefined ||
+      req.body.ChurchName !== undefined ||
+      req.body.AdmissionStatus !== undefined;
+    const admValidation = hasAdmissionInputs
+      ? validateStudentAdmissionFields(req.body, effectiveConfig)
+      : {
+          values: detail.admissionProfile
+            ? {
+                applicationNumber: detail.admissionProfile.applicationNumber,
+                applicationDate: detail.admissionProfile.applicationDate,
+                fullNameEnglish: detail.admissionProfile.fullNameEnglish,
+                dateOfBirth: detail.admissionProfile.dateOfBirth,
+                placeOfBirth: detail.admissionProfile.placeOfBirth,
+                gender: detail.admissionProfile.gender,
+                address: detail.admissionProfile.address,
+                mobileNumber: detail.admissionProfile.mobileNumber,
+                parentName: detail.admissionProfile.parentName,
+                parentMobile: detail.admissionProfile.parentMobile,
+                previousQualification: detail.admissionProfile.previousQualification,
+                previousSchool: detail.admissionProfile.previousSchool,
+                churchName: detail.admissionProfile.churchName,
+                diocese: detail.admissionProfile.diocese,
+                confessionFather: detail.admissionProfile.confessionFather,
+                admissionNotes: detail.admissionProfile.admissionNotes,
+                admissionStatus: detail.admissionProfile.admissionStatus,
+              }
+            : emptyStudentAdmissionValues(),
+          fieldErrors: {} as Record<string, string>,
+        };
+
+    const { validatedFiles, docErrors } = extractAndValidateStudentDocs(req);
+
+    const fieldErrors: Record<string, string> = {
+      ...admValidation.fieldErrors,
+      ...docErrors,
+    };
     if (!fullName) fieldErrors.FullName = 'الاسم الكامل مطلوب';
     if (!code) fieldErrors.Code = 'الكود مطلوب';
-    if (!nationalId) fieldErrors.NationalId = 'الرقم القومي مطلوب';
+    if (!nationalId) {
+      fieldErrors.NationalId = 'الرقم القومي مطلوب';
+    } else if (!/^\d{10,14}$/.test(nationalId)) {
+      fieldErrors.NationalId = 'الرقم القومي يجب أن يتكون من أرقام صحيحة (10 إلى 14 رقماً).';
+    }
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       fieldErrors.Email = 'يرجى إدخال بريد إلكتروني صحيح';
     }
+    if (!requestedStatus) {
+      fieldErrors.AcademicStatus = 'الحالة الأكاديمية غير صالحة.';
+    } else if (existing.academicStatus !== 'Graduate' && requestedStatus === 'Graduate') {
+      fieldErrors.AcademicStatus = 'لتحويل الطالب إلى خريج يجب استخدام زر "تخريج الطالب" بعد استيفاء الشروط الأكاديمية.';
+    }
 
-    if (email || code) {
-      const conflicts = await repo.checkUserEmailOrCodeConflict(email, code, id);
+    if (email || code || nationalId || admValidation.values.applicationNumber) {
+      const conflicts = await repo.checkUserConflicts({
+        email,
+        code,
+        nationalId,
+        applicationNumber: admValidation.values.applicationNumber,
+        excludeUserId: id,
+      });
       if (email && conflicts.emailExists) {
         fieldErrors.Email = 'البريد الإلكتروني مستخدم بالفعل لحساب آخر';
       }
       if (code && conflicts.codeExists) {
         fieldErrors.Code = 'الكود مستخدم بالفعل لحساب آخر';
+      }
+      if (nationalId && conflicts.nationalIdExists) {
+        fieldErrors.NationalId = 'الرقم القومي مستخدم بالفعل لحساب آخر';
+      }
+      if (admValidation.values.applicationNumber && conflicts.applicationNumberExists) {
+        fieldErrors.ApplicationNumber = 'رقم طلب الالتحاق مستخدم بالفعل لطالب آخر';
       }
     }
 
@@ -819,6 +1355,18 @@ router.post(['/Students/Edit', '/Students/Edit/:id'], async (req, res, next) => 
           roleId,
           gradeId,
         },
+        admission: admValidation.values,
+        documents: detail.admissionProfile?.documents ?? [],
+        auditLogs: detail.auditLogs,
+        eligibility: detail.eligibility,
+        overallStats: detail.overallStats,
+        requiredConfig,
+        docCategories: STUDENT_DOC_CATEGORIES,
+        formatFileSizeArabic,
+        academicStatusMeta: getAcademicStatusMeta(existing.academicStatus),
+        formatAcademicYearLabel,
+        formatGraduationSummaryYear,
+        currentDefaultYear: new Date().getFullYear(),
         roleOptions,
         gradeOptions,
         roleLabel: getRoleArabicLabel(existing.role?.name),
@@ -830,17 +1378,87 @@ router.post(['/Students/Edit', '/Students/Edit/:id'], async (req, res, next) => 
       });
     }
 
-    const ok = await repo.updateUser(id, {
-      fullName,
-      code,
-      email,
-      nationalId,
-      roleId,
-      gradeId,
+    savedDocs = persistValidatedStudentDocs(id, validatedFiles);
+
+    const ok = await repo.updateUserWithAdmission(id, {
+      user: {
+        fullName,
+        code,
+        email,
+        nationalId,
+        roleId,
+        gradeId,
+        academicStatus:
+          existing.academicStatus === 'Graduate'
+            ? 'Graduate'
+            : (requestedStatus as AcademicStatus),
+      },
+      admission: roleId === 3 && (hasAdmissionInputs || savedDocs.length > 0) ? admValidation.values : null,
+      addedDocuments: savedDocs,
     });
 
-    if (!ok) return res.status(404).send('Not found');
-    setFlash(req, { alertType: 'success', alertMessage: 'تم تحديث بيانات المستخدم بنجاح.' });
+    if (!ok) {
+      cleanupStoredStudentDocs(savedDocs);
+      return res.status(404).send('Not found');
+    }
+    setFlash(req, { alertType: 'success', alertMessage: 'تم تحديث بيانات الطالب وطلب الالتحاق بنجاح.' });
+    res.redirect(`/Students/Edit/${id}`);
+  } catch (err) {
+    cleanupStoredStudentDocs(savedDocs);
+    next(err);
+  }
+});
+
+router.get('/Students/:id/AdmissionDocuments/:docId', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const docId = String(req.params.docId ?? '').trim();
+    if (!Number.isInteger(id) || id <= 0 || !docId) {
+      return res.status(404).send('Not found');
+    }
+
+    const profile = await repo.getStudentAdmissionProfile(id);
+    const doc = profile?.documents.find((d) => d.id === docId);
+    if (!doc) return res.status(404).send('Not found');
+
+    const absPath = resolvePrivateStudentDocPath(doc.storedFilename);
+    if (!absPath || !fs.existsSync(absPath)) {
+      return res.status(404).send('File not found');
+    }
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (req.query.download === '1') {
+      return res.download(absPath, doc.originalFilename);
+    }
+    res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename*=UTF-8''${encodeURIComponent(doc.originalFilename)}`
+    );
+    return res.sendFile(absPath);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Students/:id/AdmissionDocuments/:docId/Delete', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const docId = String(req.params.docId ?? '').trim();
+    if (!Number.isInteger(id) || id <= 0 || !docId) {
+      return res.status(404).send('Not found');
+    }
+    const { deleted, removedDoc } = await repo.deleteStudentAdmissionDocument(id, docId);
+    if (!deleted) {
+      setFlash(req, { alertType: 'error', alertMessage: 'المستند المطلوب غير موجود.' });
+      return res.redirect(`/Students/Edit/${id}`);
+    }
+    if (removedDoc) {
+      cleanupStoredStudentDocs([removedDoc]);
+    }
+    setFlash(req, { alertType: 'success', alertMessage: 'تم حذف المستند بنجاح.' });
     res.redirect(`/Students/Edit/${id}`);
   } catch (err) {
     next(err);
@@ -852,8 +1470,12 @@ router.post('/Students/:id/ResetPassword', async (req, res, next) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
 
-    const student = await repo.getUserById(id);
-    if (!student) return res.status(404).send('Not found');
+    const [detail, requiredConfig] = await Promise.all([
+      repo.getStudentLifecycleDetail(id),
+      repo.getStudentAdmissionRequiredConfig(),
+    ]);
+    if (!detail) return res.status(404).send('Not found');
+    const student = detail.student;
 
     const newPassword = String(req.body.NewPassword ?? req.body.newPassword ?? '');
     const confirmPassword = String(req.body.ConfirmPassword ?? req.body.confirmPassword ?? '');
@@ -884,6 +1506,18 @@ router.post('/Students/:id/ResetPassword', async (req, res, next) => {
       return res.status(400).render('students/edit', {
         title: 'إدارة وتعديل بيانات المستخدم',
         student,
+        admission: detail.admissionProfile ?? emptyStudentAdmissionValues(),
+        documents: detail.admissionProfile?.documents ?? [],
+        auditLogs: detail.auditLogs,
+        eligibility: detail.eligibility,
+        overallStats: detail.overallStats,
+        requiredConfig,
+        docCategories: STUDENT_DOC_CATEGORIES,
+        formatFileSizeArabic,
+        academicStatusMeta: getAcademicStatusMeta(student.academicStatus),
+        formatAcademicYearLabel,
+        formatGraduationSummaryYear,
+        currentDefaultYear: new Date().getFullYear(),
         roleOptions,
         gradeOptions,
         roleLabel: getRoleArabicLabel(student.role?.name),
@@ -1030,12 +1664,229 @@ router.get('/Students/Delete/:id', async (req, res, next) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
     const existing = await repo.getUserById(id);
+    const prof = await repo.getStudentAdmissionProfile(id);
     const ok = await repo.deleteUser(id);
     if (!ok) return res.status(404).send('Not found');
     if (existing?.profilePicture) {
       safeUnlinkOldAvatar(existing.profilePicture, null);
     }
+    if (prof?.documents?.length) {
+      cleanupStoredStudentDocs(prof.documents);
+    }
     res.redirect('/Students');
+  } catch (err) {
+    next(err);
+  }
+});
+
+// =========================
+// GRADUATES (الخريجون) CONTROLLER
+// =========================
+router.get('/Admin/Graduates', async (req, res, next) => {
+  try {
+    const search = String(req.query.q ?? '').trim();
+    const yearRaw = Number(req.query.year ?? 0);
+    const graduationYear = Number.isInteger(yearRaw) && yearRaw > 2000 && yearRaw <= 2100 ? yearRaw : null;
+    const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
+
+    const [paged, graduationYears, dashStats, candidates] = await Promise.all([
+      repo.getGraduatesPaged({ search, graduationYear, page, pageSize }),
+      repo.getDistinctGraduationYears(),
+      repo.getAdminDashboardStats(),
+      repo.getEligibleGraduationCandidates(),
+    ]);
+
+    res.render('admin/graduates', {
+      title: 'إدارة الخريجين',
+      graduates: paged.items,
+      graduatesCount: dashStats.graduatesCount,
+      graduationYears,
+      candidates,
+      eligibleCount: candidates.filter((c) => c.eligibility.eligible).length,
+      formatAcademicYearLabel,
+      formatGraduationSummaryYear,
+      currentDefaultYear: new Date().getFullYear(),
+      filters: {
+        q: search,
+        year: graduationYear ? String(graduationYear) : '',
+      },
+      pagination: paged,
+      pageWindow: getPaginationWindow(paged.page, paged.totalPages),
+      paginationBasePath: '/Admin/Graduates',
+      paginationQuery: {
+        q: search || null,
+        year: graduationYear ?? null,
+        pageSize: paged.pageSize,
+      },
+      buildPaginationQuery,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Admin/Graduates/Export', async (req, res, next) => {
+  try {
+    const search = String(req.query.q ?? '').trim();
+    const yearRaw = Number(req.query.year ?? 0);
+    const graduationYear = Number.isInteger(yearRaw) && yearRaw > 2000 && yearRaw <= 2100 ? yearRaw : null;
+
+    const rows = await repo.getGraduatesForExport({ search, graduationYear });
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('الخريجون', { views: [{ rightToLeft: true }] });
+    ws.columns = [
+      { header: 'كود الطالب', key: 'code', width: 15 },
+      { header: 'الاسم الكامل بالعربية', key: 'fullName', width: 28 },
+      { header: 'الاسم بالإنجليزية', key: 'fullNameEnglish', width: 24 },
+      { header: 'الرقم القومي', key: 'nationalId', width: 18 },
+      { header: 'البريد الإلكتروني', key: 'email', width: 26 },
+      { header: 'الفرقة النهائية', key: 'gradeName', width: 16 },
+      { header: 'سنة التخرج', key: 'graduationYear', width: 16 },
+      { header: 'تاريخ التخرج', key: 'graduationDate', width: 15 },
+      { header: 'المواد المجتازة', key: 'passedCount', width: 15 },
+      { header: 'المعدل التراكمي', key: 'overallAvg', width: 15 },
+      { header: 'الكنيسة', key: 'churchName', width: 22 },
+      { header: 'الإيبارشية', key: 'diocese', width: 18 },
+      { header: 'ملاحظات التخرج', key: 'graduationNotes', width: 28 },
+    ];
+
+    const hdr = ws.getRow(1);
+    hdr.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    hdr.eachCell((c) => {
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4B3621' } };
+    });
+
+    for (const g of rows) {
+      ws.addRow({
+        code: g.code,
+        fullName: g.fullName,
+        fullNameEnglish: g.admissionProfile?.fullNameEnglish ?? '',
+        nationalId: g.nationalId,
+        email: g.email,
+        gradeName: g.grade?.name ?? 'الرابعة',
+        graduationYear: formatGraduationSummaryYear(g.graduationYear),
+        graduationDate: g.graduationDate ?? '',
+        passedCount: g.overallStats.passedSubjectsCount,
+        overallAvg: `${g.overallStats.overallAvgPercent}%`,
+        churchName: g.admissionProfile?.churchName ?? '',
+        diocese: g.admissionProfile?.diocese ?? '',
+        graduationNotes: g.graduationNotes ?? '',
+      });
+    }
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="graduates-export${graduationYear ? `-${graduationYear}` : ''}.xlsx"`
+    );
+    res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Admin/Graduates/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+
+    const detail = await repo.getStudentLifecycleDetail(id);
+    if (!detail) return res.status(404).send('Not found');
+
+    res.render('admin/graduateDetail', {
+      title: `ملف الخريج / السجل الأكاديمي — ${detail.student.fullName}`,
+      detail,
+      academicStatusMeta: getAcademicStatusMeta(detail.student.academicStatus),
+      formatAcademicYearLabel,
+      formatGraduationSummaryYear,
+      formatFileSizeArabic,
+      avatarUrl: buildAvatarUrl(detail.student.id, detail.student.profilePicture),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(['/Admin/Graduates/:id/Graduate', '/Students/:id/Graduate'], async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+
+    const rawDate = String(req.body.GraduationDate ?? '').trim() || new Date().toISOString().slice(0, 10);
+    const dateCheck = normalizeDateInput(rawDate);
+    const rawYearNum = Number(req.body.GraduationYear ?? req.body.YearSelect ?? new Date().getFullYear());
+    const graduationYear =
+      Number.isInteger(rawYearNum) && rawYearNum >= 2000 && rawYearNum <= 2100
+        ? rawYearNum
+        : resolveExplicitAcademicYear(req.body.YearSelect, req.body.GraduationYear);
+    const notes = String(req.body.GraduationNotes ?? '').trim();
+    const redirectBack = safeReturnTo(req.body.returnTo, `/Admin/Graduates`);
+
+    if (!dateCheck.valid || !dateCheck.value) {
+      setFlash(req, { alertType: 'error', alertMessage: 'تاريخ التخرج المدخل غير صالح.' });
+      return res.redirect(redirectBack);
+    }
+    if (graduationYear === null) {
+      setFlash(req, { alertType: 'error', alertMessage: 'يرجى تحديد سنة التخرج بشكل صحيح.' });
+      return res.redirect(redirectBack);
+    }
+
+    const result = await repo.graduateStudent({
+      studentId: id,
+      graduationDate: dateCheck.value,
+      graduationYear,
+      notes,
+      actorUserId: req.session.userId ?? null,
+      actorName: req.session.fullName || 'إدارة الكلية',
+    });
+
+    if (!result.ok) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: `تعذر إتمام التخرج: ${result.errors.join(' • ')}`,
+      });
+      return res.redirect(redirectBack);
+    }
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: 'تم اعتماد تخرج الطالب بنجاح ونقله إلى قسم الخريجين مع الحفاظ على كامل سجله الأكاديمي.',
+    });
+    return res.redirect(safeReturnTo(req.body.returnTo, `/Admin/Graduates/${id}`));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(['/Admin/Graduates/:id/Restore', '/Students/:id/Restore'], async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+
+    const reason = String(req.body.Reason ?? '').trim();
+    const redirectBack = safeReturnTo(req.body.returnTo, `/Admin/Graduates/${id}`);
+
+    const result = await repo.restoreGraduateStudent({
+      studentId: id,
+      reason,
+      actorUserId: req.session.userId ?? null,
+      actorName: req.session.fullName || 'إدارة الكلية',
+    });
+
+    if (!result.ok) {
+      setFlash(req, { alertType: 'error', alertMessage: result.message });
+      return res.redirect(redirectBack);
+    }
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: 'تمت إعادة الخريج إلى حالة طالب مقيد وتوثيق السبب في سجل المراجعة.',
+    });
+    return res.redirect(safeReturnTo(req.body.returnTo, `/Students/Edit/${id}`));
   } catch (err) {
     next(err);
   }
@@ -1176,15 +2027,19 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
       );
     }
 
-    const ok = await repo.updateStudentGrade(id, {
-      studentId,
-      subjectId,
-      gradeId: targetGradeId,
-      score,
-      round,
-      year,
-      isPublished,
-    });
+    const ok = await repo.updateStudentGrade(
+      id,
+      {
+        studentId,
+        subjectId,
+        gradeId: targetGradeId,
+        score,
+        round,
+        year,
+        isPublished,
+      },
+      { userId: req.session.userId ?? null, name: req.session.fullName || 'الإدارة' }
+    );
     if (!ok) return res.status(404).send('Not found');
 
     setFlash(req, {
@@ -1336,11 +2191,36 @@ router.get('/Subjects/Delete/:id', async (req, res, next) => {
 // =========================
 router.get(['/Import', '/Import/Index'], async (_req, res, next) => {
   try {
-    const availableYears = await repo.getDistinctGradeYears();
+    const [availableYears, templateData] = await Promise.all([
+      repo.getDistinctGradeYears(),
+      repo.getGradesImportTemplateData(),
+    ]);
     res.render('import/index', {
       title: 'استيراد الدرجات',
       availableYears,
+      templateCoverage: templateData.coverage,
+      templateNotices: templateData.notices,
+      templateDefaultYearLabel: templateData.defaultYearLabel,
+      templateRowCount: templateData.rows.length,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Import/Template', async (_req, res, next) => {
+  try {
+    const templateData = await repo.getGradesImportTemplateData();
+    const buf = await buildGradesTemplateWorkbookBuffer(templateData);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="grades-import-template.xlsx"'
+    );
+    res.send(buf);
   } catch (err) {
     next(err);
   }
@@ -1349,8 +2229,12 @@ router.get(['/Import', '/Import/Index'], async (_req, res, next) => {
 router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res) => {
   try {
     const file = req.file;
-    const round = Number(req.body.round);
-    const year = resolveExplicitAcademicYear(req.body.YearSelect, req.body.YearCustom ?? req.body.year);
+    const formRoundRaw = Number(req.body.round ?? 0);
+    const formRound = formRoundRaw === 1 || formRoundRaw === 2 ? formRoundRaw : null;
+    const formYear = resolveExplicitAcademicYear(
+      req.body.YearSelect,
+      req.body.YearCustom ?? req.body.year
+    );
 
     if (!file || file.size === 0) {
       setFlash(req, { alertType: 'error', alertMessage: 'لم يتم اختيار ملف.' });
@@ -1362,53 +2246,49 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       return res.redirect('/Import/Index');
     }
 
-    if (round !== 1 && round !== 2) {
-      setFlash(req, { alertType: 'error', alertMessage: 'يجب تحديد الدور (1 للأول أو 2 للثاني).' });
-      return res.redirect('/Import/Index');
-    }
-
-    if (year === null) {
-      setFlash(req, {
-        alertType: 'error',
-        alertMessage: 'يرجى تحديد السنة الدراسية صراحةً قبل استيراد الملف.',
-      });
-      return res.redirect('/Import/Index');
-    }
-
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(file.buffer as any);
-    const sheet = workbook.worksheets[0];
-    if (!sheet) {
+    const parsedWorkbook = extractGradesWorkbookRows(workbook);
+    if (!parsedWorkbook || parsedWorkbook.rows.length === 0) {
       setFlash(req, { alertType: 'error', alertMessage: 'الملف لا يحتوي على بيانات.' });
       return res.redirect('/Import/Index');
     }
 
-    const rows: Array<Array<string>> = [];
-    sheet.eachRow({ includeEmpty: false }, (row) => {
-      rows.push([
-        String(row.getCell(1).text ?? row.getCell(1).value ?? '').trim(),
-        String(row.getCell(2).text ?? row.getCell(2).value ?? '').trim(),
-        String(row.getCell(3).text ?? row.getCell(3).value ?? '').trim(),
-      ]);
-    });
+    // Legacy 3-column Excel files must still specify explicit form Round and Academic Year
+    if (!parsedWorkbook.isTemplateFormat) {
+      if (formRound !== 1 && formRound !== 2) {
+        setFlash(req, {
+          alertType: 'error',
+          alertMessage: 'يجب تحديد الدور (1 للأول أو 2 للثاني).',
+        });
+        return res.redirect('/Import/Index');
+      }
 
-    if (rows.length <= 1) {
-      setFlash(req, { alertType: 'error', alertMessage: 'الملف لا يحتوي على بيانات.' });
-      return res.redirect('/Import/Index');
+      if (formYear === null) {
+        setFlash(req, {
+          alertType: 'error',
+          alertMessage: 'يرجى تحديد السنة الدراسية صراحةً قبل استيراد الملف.',
+        });
+        return res.redirect('/Import/Index');
+      }
     }
 
     const validRows: ImportRow[] = [];
     const errors: ImportError[] = [];
     const seenKeys = new Set<string>();
+    let skippedBlankScoreCount = 0;
 
-    for (let i = 1; i < rows.length; i++) {
-      const excelRowNum = i + 1;
-      const r = rows[i] ?? [];
-      const studentCode = String(r[0] ?? '').trim();
-      const subjectName = String(r[1] ?? '').trim();
-      const scoreText = String(r[2] ?? '').trim();
+    for (const candidate of parsedWorkbook.rows) {
+      const excelRowNum = candidate.excelRowNum;
+      const studentCode = candidate.studentCode.trim();
+      const subjectName = candidate.subjectName.trim();
+      const scoreText = candidate.scoreText.trim();
 
-      if (!studentCode && !subjectName && !scoreText) continue;
+      // In the pre-populated 7-column template, blank Score cells are intentionally skipped
+      if (parsedWorkbook.isTemplateFormat && scoreText === '') {
+        skippedBlankScoreCount++;
+        continue;
+      }
 
       if (!studentCode) {
         errors.push({
@@ -1429,13 +2309,42 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       }
 
       const parsedScore = Number(scoreText);
-      if (scoreText === '' || Number.isNaN(parsedScore)) {
+      if (scoreText === '' || !Number.isFinite(parsedScore)) {
         errors.push({
           row: excelRowNum,
           message: `الصف ${excelRowNum}: الدرجة (${scoreText || 'فارغة'}) غير صالحة.`,
           isConflict: false,
         });
         continue;
+      }
+
+      let rowYear: number;
+      let rowRound: number;
+      if (parsedWorkbook.isTemplateFormat) {
+        const yearRes = resolveTemplateAcademicYearCell(candidate.yearText, formYear);
+        if (!yearRes.valid || yearRes.year === null) {
+          errors.push({
+            row: excelRowNum,
+            message: `الصف ${excelRowNum}: السنة الدراسية (${candidate.yearText || 'فارغة'}) غير صالحة.`,
+            isConflict: false,
+          });
+          continue;
+        }
+        rowYear = yearRes.year;
+
+        const roundRes = resolveTemplateExamRoundCell(candidate.roundText, formRound);
+        if (!roundRes.valid || roundRes.round === null) {
+          errors.push({
+            row: excelRowNum,
+            message: `الصف ${excelRowNum}: الدور (${candidate.roundText || 'فارغ'}) غير صالح (يجب أن يكون 1 للأول أو 2 للثاني).`,
+            isConflict: false,
+          });
+          continue;
+        }
+        rowRound = roundRes.round;
+      } else {
+        rowYear = formYear as number;
+        rowRound = formRound as number;
       }
 
       const student = await repo.findUserByCode(studentCode);
@@ -1448,13 +2357,46 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
         continue;
       }
 
-      if (!student.gradeId || student.gradeId <= 0) {
+      if (student.roleId !== 3 || !student.gradeId || student.gradeId <= 0) {
         errors.push({
           row: excelRowNum,
           message: `الصف ${excelRowNum}: الطالب (${student.fullName}) ليس له فرقة دراسية (GradeId).`,
           isConflict: false,
         });
         continue;
+      }
+
+      if (parsedWorkbook.isTemplateFormat && candidate.studentNameFromExcel) {
+        if (
+          normalizeSearchText(candidate.studentNameFromExcel) !==
+          normalizeSearchText(student.fullName)
+        ) {
+          errors.push({
+            row: excelRowNum,
+            message: `الصف ${excelRowNum}: اسم الطالب في الملف (${candidate.studentNameFromExcel}) لا يطابق الاسم المسجل للكود (${student.code}: ${student.fullName}).`,
+            isConflict: false,
+          });
+          continue;
+        }
+      }
+
+      if (parsedWorkbook.isTemplateFormat && candidate.academicLevelText) {
+        if (candidate.academicLevelGradeId === null) {
+          errors.push({
+            row: excelRowNum,
+            message: `الصف ${excelRowNum}: الفرقة الدراسية (${candidate.academicLevelText}) غير معروفة.`,
+            isConflict: false,
+          });
+          continue;
+        }
+        if (candidate.academicLevelGradeId !== student.gradeId) {
+          errors.push({
+            row: excelRowNum,
+            message: `الصف ${excelRowNum}: الفرقة الدراسية في الملف (${candidate.academicLevelText}) لا تطابق فرقة الطالب (${formatLevelName(student.gradeId)}).`,
+            isConflict: false,
+          });
+          continue;
+        }
       }
 
       const subject = await repo.findSubjectByGradeAndName(student.gradeId, subjectName);
@@ -1476,23 +2418,23 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
         continue;
       }
 
-      const dupKey = `${student.id}|${subject.id}|${student.gradeId}|${year}|${round}`;
+      const dupKey = `${student.id}|${subject.id}|${student.gradeId}|${rowYear}|${rowRound}`;
       if (seenKeys.has(dupKey)) {
         errors.push({
           row: excelRowNum,
-          message: `الصف ${excelRowNum}: تكرار مكرر داخل الملف للطالب (${student.fullName}) - المادة (${subject.name}) - السنة (${year}) - الدور (${round}).`,
+          message: `الصف ${excelRowNum}: تكرار مكرر داخل الملف للطالب (${student.fullName}) - المادة (${subject.name}) - السنة (${rowYear}) - الدور (${rowRound}).`,
           isConflict: true,
         });
         continue;
       }
 
-      // Check existing record ONLY in the selected round (same-round upsert, other round untouched)
+      // Check existing record ONLY in the matching round (same-round upsert, other round untouched)
       const existingSameRound = await repo.findExistingGradeRecord({
         studentId: student.id,
         subjectId: subject.id,
         gradeId: student.gradeId,
-        year,
-        round,
+        year: rowYear,
+        round: rowRound,
       });
 
       seenKeys.add(dupKey);
@@ -1505,20 +2447,41 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
         studentId: student.id,
         subjectId: subject.id,
         gradeId: student.gradeId,
+        year: rowYear,
+        round: rowRound,
+        levelName: formatLevelName(student.gradeId),
         action: existingSameRound ? 'update' : 'insert',
         existingId: existingSameRound?.id,
         oldScore: existingSameRound?.score,
       });
     }
 
+    if (
+      parsedWorkbook.isTemplateFormat &&
+      validRows.length === 0 &&
+      errors.length === 0 &&
+      skippedBlankScoreCount > 0
+    ) {
+      errors.push({
+        row: 2,
+        message:
+          'لم يتم إدخال أي درجات في عمود Score داخل النموذج. يرجى إدخال الدرجات المطلوبة ثم إعادة الرفع.',
+        isConflict: false,
+      });
+    }
+
+    const previewRound = validRows[0]?.round ?? formRound ?? 1;
+    const previewYear = validRows[0]?.year ?? formYear ?? 2025;
     const hasFileConflicts = errors.some((e) => e.isConflict);
     const preview: ImportPreview = {
-      round,
-      year,
+      round: previewRound,
+      year: previewYear,
       validRows,
       errors,
       hasConflicts: hasFileConflicts,
       canImport: !hasFileConflicts && errors.length === 0 && validRows.length > 0,
+      isTemplateFormat: parsedWorkbook.isTemplateFormat,
+      skippedBlankScoreCount,
     };
 
     req.session.tempData = {
@@ -1590,23 +2553,345 @@ router.post('/Import/ConfirmImport', async (req, res, next) => {
         subjectId: row.subjectId,
         gradeId: row.gradeId,
         score: row.score,
+        year: row.year ?? preview.year,
+        round: row.round ?? preview.round,
         action: row.action,
         existingId: row.existingId,
       })),
       preview.year,
-      preview.round
+      preview.round,
+      { userId: req.session.userId ?? null, name: req.session.fullName || 'الإدارة' }
     );
 
     if (req.session.tempData) {
       delete req.session.tempData.importPreview;
     }
 
-    const roundLabel = preview.round === 2 ? 'الدور الثاني' : 'الدور الأول';
+    const distinctRounds = Array.from(
+      new Set(preview.validRows.map((r) => r.round ?? preview.round))
+    );
+    const distinctYears = Array.from(
+      new Set(preview.validRows.map((r) => r.year ?? preview.year))
+    );
+    const roundSummary =
+      distinctRounds.length > 1
+        ? 'الدور الأول والثاني'
+        : distinctRounds[0] === 2
+          ? 'الدور الثاني'
+          : 'الدور الأول';
+    const yearSummary = distinctYears.map((y) => formatAcademicYearLabel(y)).join(' و ');
+
     setFlash(req, {
       alertType: 'success',
-      alertMessage: `تم حفظ نتائج ${roundLabel} للسنة (${formatAcademicYearLabel(preview.year)}) بنجاح: إضافة ${insertedCount} وتحديث ${updatedCount}.`,
+      alertMessage: `تم حفظ نتائج ${roundSummary} للسنة (${yearSummary}) بنجاح: إضافة ${insertedCount} وتحديث ${updatedCount}.`,
     });
     res.redirect('/Admin/AllStudentsGrades');
+  } catch (err) {
+    next(err);
+  }
+});
+
+// =========================
+// ACADEMIC PROMOTION & ATTEMPT HISTORY
+// =========================
+router.get('/Admin/AcademicPromotion', async (req, res, next) => {
+  try {
+    const availableYears = await repo.getDistinctGradeYears();
+    const explicitYear = resolveExplicitAcademicYear(req.query.year, req.query.yearCustom);
+    const selectedYear =
+      explicitYear !== null
+        ? explicitYear
+        : availableYears.length > 0
+          ? availableYears[0]
+          : 2025;
+
+    const gradeFilterRaw = Number(req.query.gradeId ?? 0);
+    const gradeFilter =
+      Number.isInteger(gradeFilterRaw) && gradeFilterRaw >= 1 && gradeFilterRaw <= 4
+        ? gradeFilterRaw
+        : null;
+    const decisionFilter = String(req.query.decision ?? 'all').trim();
+
+    const [preview, promotionHistoryAll] = await Promise.all([
+      repo.getAcademicPromotionPreview(selectedYear),
+      repo.getPromotionHistoryList(null),
+    ]);
+
+    const filteredEvaluations = preview.evaluations.filter((ev) => {
+      if (gradeFilter !== null && ev.currentGradeId !== gradeFilter) return false;
+      if (decisionFilter !== 'all' && ev.decision !== decisionFilter) return false;
+      return true;
+    });
+
+    const summaryCounts = {
+      total: preview.evaluations.length,
+      promoteClean: preview.evaluations.filter((e) => e.decision === 'Promote').length,
+      promoteCarryOver: preview.evaluations.filter((e) => e.decision === 'PromoteWithCarryOver').length,
+      remain: preview.evaluations.filter((e) => e.decision === 'Remain').length,
+      eligibleForGraduation: preview.evaluations.filter(
+        (e) => e.decision === 'EligibleForGraduation'
+      ).length,
+      pendingConfirmation: preview.evaluations.filter((e) => !e.alreadyFinalizedForYear).length,
+      alreadyFinalized: preview.evaluations.filter((e) => e.alreadyFinalizedForYear).length,
+    };
+
+    const yearOptions = Array.from(new Set([...availableYears, selectedYear, 2025, 2026])).sort(
+      (a, b) => b - a
+    );
+
+    res.render('admin/academicPromotion', {
+      title: 'الترقية الأكاديمية ومواد التخلف',
+      selectedYear,
+      selectedYearLabel: formatAcademicYearLabel(selectedYear),
+      yearOptions,
+      gradeOptions,
+      gradeFilter: gradeFilter ? String(gradeFilter) : '',
+      decisionFilter,
+      readiness: preview.readiness,
+      summaryCounts,
+      evaluations: filteredEvaluations,
+      promotionHistory: promotionHistoryAll,
+      formatAcademicYearLabel,
+      formatPromotionDecisionLabel,
+      formatLevelName,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Admin/AcademicPromotion/Confirm', async (req, res, next) => {
+  try {
+    const academicYear = resolveExplicitAcademicYear(
+      req.body.AcademicYear,
+      req.body.AcademicYearCustom
+    );
+    const confirmFinalized = String(req.body.confirmResultsFinalized ?? '').toLowerCase();
+
+    if (academicYear === null) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'يرجى تحديد السنة الدراسية صراحةً قبل تأكيد الترقية الأكاديمية.',
+      });
+      return res.redirect('/Admin/AcademicPromotion');
+    }
+
+    if (!['true', 'on', '1', 'yes'].includes(confirmFinalized)) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage:
+          'يجب تأكيد أن نتائج الدور الثاني لهذه السنة معتمدة ونهائية قبل تنفيذ قرارات الترقية.',
+      });
+      return res.redirect(`/Admin/AcademicPromotion?year=${academicYear}`);
+    }
+
+    let studentIds: number[] | null = null;
+    const rawStudentIds = req.body.studentIds;
+    if (Array.isArray(rawStudentIds)) {
+      studentIds = rawStudentIds
+        .map((x) => Number(x))
+        .filter((n) => Number.isInteger(n) && n > 0);
+    } else if (typeof rawStudentIds === 'string' && rawStudentIds.trim()) {
+      studentIds = rawStudentIds
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0);
+    }
+
+    const result = await repo.confirmAcademicPromotions({
+      academicYear,
+      studentIds,
+      actorUserId: req.session.userId ?? null,
+      actorName: req.session.fullName || 'إدارة الكلية',
+    });
+
+    const msg =
+      `تم حفظ واعتماد قرارات الترقية للسنة (${formatAcademicYearLabel(academicYear)}): ` +
+      `ترقية ${result.promotedCount} طالب، بقاء ${result.remainCount}، مؤهلون للتخرج ${result.graduationEligibleCount}` +
+      (result.skippedAlreadyPromotedCount > 0
+        ? ` (تم تخطي ${result.skippedAlreadyPromotedCount} سجل معتمد مسبقاً لمنع التكرار).`
+        : '.');
+
+    setFlash(req, { alertType: 'success', alertMessage: msg });
+    res.redirect(`/Admin/AcademicPromotion?year=${academicYear}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Admin/AcademicPromotion/Student/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+
+    const [student, attempts, allSubjects, promotionHistory, availableYears] = await Promise.all([
+      repo.getUserById(id),
+      repo.getStudentAttemptsByStudentId(id),
+      repo.getAllSubjects(),
+      repo.getStudentPromotionHistory(id),
+      repo.getDistinctGradeYears(),
+    ]);
+    if (!student || student.roleId !== 3) return res.status(404).send('Not found');
+
+    const explicitYear = resolveExplicitAcademicYear(req.query.year, req.query.yearCustom);
+    const attemptYears = Array.from(new Set(attempts.map((a) => a.academicYear)));
+    const allYearOpts = Array.from(new Set([...availableYears, ...attemptYears, 2025, 2026])).sort(
+      (a, b) => b - a
+    );
+    const selectedYear =
+      explicitYear !== null
+        ? explicitYear
+        : attemptYears.length > 0
+          ? Math.max(...attemptYears)
+          : allYearOpts[0] ?? 2025;
+
+    const subjectsMap = new Map(allSubjects.map((s) => [s.id, s]));
+    const hydratedAttempts = attempts
+      .slice()
+      .sort(
+        (a, b) =>
+          a.academicYear - b.academicYear ||
+          a.subjectId - b.subjectId ||
+          a.attemptNumber - b.attemptNumber ||
+          a.id - b.id
+      )
+      .map((a) => hydrateAttempt(a, subjectsMap));
+
+    const subjectSummary = evaluateStudentSubjectStatuses({
+      studentId: id,
+      currentGradeId: student.gradeId,
+      attempts,
+      subjectsCatalog: allSubjects,
+    });
+
+    const promotionEval = evaluateStudentPromotion({
+      student,
+      academicYear: selectedYear,
+      attempts,
+      subjectsCatalog: allSubjects,
+      existingHistory: promotionHistory.find((h) => h.academicYear === selectedYear) ?? null,
+    });
+
+    res.render('admin/studentProgressionDetail', {
+      title: `سجل المحاولات والتقدم الأكاديمي — ${student.fullName}`,
+      student,
+      selectedYear,
+      selectedYearLabel: formatAcademicYearLabel(selectedYear),
+      yearOptions: allYearOpts,
+      allSubjects,
+      hydratedAttempts,
+      subjectStatuses: subjectSummary.subjectStatuses,
+      carriedOverSubjects: subjectSummary.carriedOverSubjects,
+      promotionEval,
+      promotionHistory,
+      todayIso: new Date().toISOString().slice(0, 10),
+      formatAcademicYearLabel,
+      formatExamRoundLabel,
+      formatLevelName,
+      formatPromotionDecisionLabel,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Admin/AcademicPromotion/RecordAttempt', async (req, res, next) => {
+  try {
+    const studentId = Number(req.body.StudentId);
+    const subjectId = Number(req.body.SubjectId);
+    const academicYear = resolveExplicitAcademicYear(
+      req.body.YearSelect,
+      req.body.YearCustom ?? req.body.AcademicYear
+    );
+    const roundRaw = Number(req.body.ExamRound ?? 3);
+    const examRound: ExamRoundType = roundRaw === 1 ? 1 : roundRaw === 2 ? 2 : 3;
+    const score = Number(req.body.Score);
+    const rawDate = String(req.body.AttemptDate ?? '').trim() || new Date().toISOString().slice(0, 10);
+    const dateCheck = normalizeDateInput(rawDate);
+    const isPublished = ['true', 'on', '1'].includes(
+      String(req.body.IsPublished ?? 'false').toLowerCase()
+    );
+
+    const fallbackUrl =
+      Number.isInteger(studentId) && studentId > 0
+        ? `/Admin/AcademicPromotion/Student/${studentId}`
+        : '/Admin/AcademicPromotion';
+    const redirectBack = safeReturnTo(req.body.returnTo, fallbackUrl);
+
+    if (!Number.isInteger(studentId) || studentId <= 0 || !Number.isInteger(subjectId) || subjectId <= 0) {
+      setFlash(req, { alertType: 'error', alertMessage: 'يرجى تحديد الطالب والمادة بشكل صحيح.' });
+      return res.redirect(redirectBack);
+    }
+
+    if (academicYear === null) {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'يرجى تحديد السنة الدراسية للمحاولة صراحةً.',
+      });
+      return res.redirect(redirectBack);
+    }
+
+    if (!dateCheck.valid || !dateCheck.value) {
+      setFlash(req, { alertType: 'error', alertMessage: 'تاريخ المحاولة غير صالح.' });
+      return res.redirect(redirectBack);
+    }
+
+    if (!Number.isFinite(score)) {
+      setFlash(req, { alertType: 'error', alertMessage: 'يرجى إدخال درجة رقمية صالحة.' });
+      return res.redirect(redirectBack);
+    }
+
+    const result = await repo.recordSubjectRetakeAttempt({
+      studentId,
+      subjectId,
+      academicYear,
+      examRound,
+      score,
+      attemptDate: dateCheck.value,
+      isPublished,
+      actorUserId: req.session.userId ?? null,
+      actorName: req.session.fullName || 'إدارة الكلية',
+    });
+
+    if (!result.ok) {
+      setFlash(req, { alertType: 'error', alertMessage: result.error });
+      return res.redirect(redirectBack);
+    }
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: `تم تسجيل المحاولة رقم #${result.attempt.attemptNumber} بنجاح مع الحفاظ الكامل على المحاولات السابقة.`,
+    });
+    return res.redirect(redirectBack);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/Admin/AcademicPromotion/PublishAttempt', async (req, res, next) => {
+  try {
+    const attemptId = Number(req.body.AttemptId);
+    const redirectBack = safeReturnTo(req.body.returnTo, '/Admin/AcademicPromotion');
+
+    if (!Number.isInteger(attemptId) || attemptId <= 0) {
+      setFlash(req, { alertType: 'error', alertMessage: 'معرف المحاولة غير صالح.' });
+      return res.redirect(redirectBack);
+    }
+
+    const ok = await repo.publishSubjectAttempt(attemptId, {
+      userId: req.session.userId ?? null,
+      name: req.session.fullName || 'إدارة الكلية',
+    });
+    if (!ok) {
+      setFlash(req, { alertType: 'error', alertMessage: 'المحاولة المطلوبة غير موجودة.' });
+      return res.redirect(redirectBack);
+    }
+
+    setFlash(req, {
+      alertType: 'success',
+      alertMessage: 'تم اعتماد ونشر نتيجة المحاولة وإعادة احتساب الحالة الأكاديمية تلقائياً.',
+    });
+    return res.redirect(redirectBack);
   } catch (err) {
     next(err);
   }

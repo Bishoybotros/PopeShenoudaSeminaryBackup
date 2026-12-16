@@ -34,7 +34,19 @@ import {
   appCache,
 } from './cache.js';
 import { getGradeSchemaCaps, getSqlPool, isSqlConfigured, sql } from './db.js';
-import { formatAcademicYearLabel } from './gradesHelper.js';
+import {
+  buildStudentYearHistory,
+  computeOverallAcademicStatus,
+  formatAcademicYearLabel,
+} from './gradesHelper.js';
+import {
+  DEFAULT_TEMPLATE_YEAR,
+  DEFAULT_TEMPLATE_YEAR_LABEL,
+  getLevelDisplayLabel,
+  type GradesTemplateDataset,
+  type GradesTemplateLevelCoverage,
+  type GradesTemplateRow,
+} from './gradesImportHelper.js';
 import { buildThumbAvatarUrl } from './imageService.js';
 import {
   AllowedPageSize,
@@ -64,6 +76,29 @@ import {
   User,
   store,
 } from './store.js';
+import {
+  DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG,
+  evaluateGraduationEligibility,
+  type AcademicStatus,
+  type GraduationEligibility,
+  type StudentAdmissionDocument,
+  type StudentAdmissionFormValues,
+  type StudentAdmissionProfile,
+  type StudentAdmissionRequiredConfig,
+  type StudentImportParsedRow,
+  type StudentStatusAuditLog,
+} from './studentLifecycleHelper.js';
+import {
+  evaluateStudentPromotion,
+  evaluateStudentSubjectStatuses,
+  formatLevelName,
+  type AcademicPromotionHistory,
+  type ExamRoundType,
+  type PromotionDecisionType,
+  type StudentPromotionEvaluation,
+  type StudentSubjectAttempt,
+  type SubjectCatalogInfo,
+} from './promotionHelper.js';
 
 export type HydratedUser = User & {
   role: Role | null;
@@ -106,6 +141,9 @@ export function sanitizeSafeUrl(raw: string): string {
 }
 
 function mapUserRow(r: any): User {
+  const rawStatus = String(r.AcademicStatus ?? 'Active').trim();
+  const academicStatus: AcademicStatus =
+    rawStatus === 'Graduate' || rawStatus === 'Withdrawn' ? rawStatus : 'Active';
   return {
     id: Number(r.Id),
     code: String(r.Code ?? ''),
@@ -116,6 +154,13 @@ function mapUserRow(r: any): User {
     roleId: Number(r.RoleId),
     gradeId: r.GradeId !== null && r.GradeId !== undefined ? Number(r.GradeId) : null,
     profilePicture: r.ProfilePicture ? String(r.ProfilePicture) : null,
+    academicStatus,
+    graduationDate: r.GraduationDate ? String(r.GraduationDate) : null,
+    graduationYear:
+      r.GraduationYear !== null && r.GraduationYear !== undefined
+        ? Number(r.GraduationYear)
+        : null,
+    graduationNotes: r.GraduationNotes ? String(r.GraduationNotes) : null,
   };
 }
 
@@ -315,17 +360,24 @@ export const repo = {
     search?: string;
     gradeId?: number | null;
     roleId?: number | null;
+    academicStatus?: 'active_only' | 'Active' | 'Graduate' | 'Withdrawn' | 'all';
     page: number;
     pageSize: AllowedPageSize;
   }): Promise<PagedResult<HydratedUser>> {
     const searchNorm = normalizeSearchText(params.search);
     const gradeId = params.gradeId && params.gradeId > 0 ? params.gradeId : null;
     const roleId = params.roleId && params.roleId > 0 ? params.roleId : null;
+    const statusMode = params.academicStatus ?? 'active_only';
 
     if (!isSqlConfigured()) {
       const filtered = store.users
         .map((u) => store.hydrateUser(u))
         .filter((u) => {
+          const st = u.academicStatus ?? 'Active';
+          if (statusMode === 'active_only' && st === 'Graduate') return false;
+          if (statusMode === 'Active' && st !== 'Active') return false;
+          if (statusMode === 'Graduate' && st !== 'Graduate') return false;
+          if (statusMode === 'Withdrawn' && st !== 'Withdrawn') return false;
           if (gradeId && u.gradeId !== gradeId) return false;
           if (roleId && u.roleId !== roleId) return false;
           if (searchNorm) {
@@ -348,6 +400,16 @@ export const repo = {
       if (searchNorm) req.input('Q', sql.NVarChar(250), `%${searchNorm}%`);
       return req;
     };
+
+    if (statusMode === 'active_only') {
+      conditions.push(`ISNULL(u.AcademicStatus, N'Active') <> N'Graduate'`);
+    } else if (statusMode === 'Active') {
+      conditions.push(`ISNULL(u.AcademicStatus, N'Active') = N'Active'`);
+    } else if (statusMode === 'Graduate') {
+      conditions.push(`u.AcademicStatus = N'Graduate'`);
+    } else if (statusMode === 'Withdrawn') {
+      conditions.push(`u.AcademicStatus = N'Withdrawn'`);
+    }
 
     if (gradeId) conditions.push('u.GradeId = @GradeId');
     if (roleId) conditions.push('u.RoleId = @RoleId');
@@ -416,34 +478,132 @@ export const repo = {
     code: string,
     excludeUserId?: number
   ): Promise<{ emailExists: boolean; codeExists: boolean }> {
+    const res = await this.checkUserConflicts({ email, code, excludeUserId });
+    return { emailExists: res.emailExists, codeExists: res.codeExists };
+  },
+
+  async checkUserConflicts(params: {
+    email?: string;
+    code?: string;
+    nationalId?: string;
+    applicationNumber?: string;
+    excludeUserId?: number;
+  }): Promise<{
+    emailExists: boolean;
+    codeExists: boolean;
+    nationalIdExists: boolean;
+    applicationNumberExists: boolean;
+  }> {
+    const email = (params.email ?? '').trim().toLowerCase();
+    const code = (params.code ?? '').trim();
+    const nationalId = (params.nationalId ?? '').trim();
+    const applicationNumber = (params.applicationNumber ?? '').trim().toLowerCase();
+    const excludeId = params.excludeUserId ?? -1;
+
     if (!isSqlConfigured()) {
-      const emailExists = store.users.some(
-        (x) => x.id !== excludeUserId && x.email.toLowerCase() === email.toLowerCase()
+      const emailExists = Boolean(
+        email && store.users.some((x) => x.id !== excludeId && x.email.toLowerCase() === email)
       );
-      const codeExists = store.users.some((x) => x.id !== excludeUserId && x.code === code);
-      return { emailExists, codeExists };
+      const codeExists = Boolean(
+        code && store.users.some((x) => x.id !== excludeId && x.code.trim().toLowerCase() === code.toLowerCase())
+      );
+      const nationalIdExists = Boolean(
+        nationalId && store.users.some((x) => x.id !== excludeId && x.nationalId.trim() === nationalId)
+      );
+      const applicationNumberExists = Boolean(
+        applicationNumber &&
+          store.studentAdmissionProfiles.some(
+            (p) => p.studentId !== excludeId && p.applicationNumber.trim().toLowerCase() === applicationNumber
+          )
+      );
+      return { emailExists, codeExists, nationalIdExists, applicationNumberExists };
     }
 
+    await ensureUserProfileSchema();
     const pool = await getSqlPool();
-    const req1 = pool
-      .request()
-      .input('email', sql.NVarChar(256), email.trim().toLowerCase())
-      .input('excludeId', sql.Int, excludeUserId ?? -1);
-    const emailRes = await req1.query(
-      'SELECT TOP 1 Id FROM dbo.Users WHERE LOWER(LTRIM(RTRIM(Email))) = @email AND Id <> @excludeId'
-    );
-
-    const req2 = pool
-      .request()
-      .input('code', sql.NVarChar(100), code.trim())
-      .input('excludeId', sql.Int, excludeUserId ?? -1);
-    const codeRes = await req2.query(
-      'SELECT TOP 1 Id FROM dbo.Users WHERE LTRIM(RTRIM(Code)) = @code AND Id <> @excludeId'
-    );
+    const [emailRes, codeRes, natRes, appRes] = await Promise.all([
+      email
+        ? pool
+            .request()
+            .input('email', sql.NVarChar(256), email)
+            .input('excludeId', sql.Int, excludeId)
+            .query('SELECT TOP 1 Id FROM dbo.Users WHERE LOWER(LTRIM(RTRIM(Email))) = @email AND Id <> @excludeId')
+        : Promise.resolve({ recordset: [] }),
+      code
+        ? pool
+            .request()
+            .input('code', sql.NVarChar(100), code)
+            .input('excludeId', sql.Int, excludeId)
+            .query('SELECT TOP 1 Id FROM dbo.Users WHERE LOWER(LTRIM(RTRIM(Code))) = LOWER(@code) AND Id <> @excludeId')
+        : Promise.resolve({ recordset: [] }),
+      nationalId
+        ? pool
+            .request()
+            .input('nationalId', sql.NVarChar(100), nationalId)
+            .input('excludeId', sql.Int, excludeId)
+            .query('SELECT TOP 1 Id FROM dbo.Users WHERE LTRIM(RTRIM(NationalId)) = @nationalId AND Id <> @excludeId')
+        : Promise.resolve({ recordset: [] }),
+      applicationNumber
+        ? pool
+            .request()
+            .input('appNum', sql.NVarChar(60), applicationNumber)
+            .input('excludeId', sql.Int, excludeId)
+            .query(
+              'SELECT TOP 1 Id FROM dbo.StudentAdmissionProfiles WHERE LOWER(LTRIM(RTRIM(ApplicationNumber))) = @appNum AND StudentId <> @excludeId'
+            )
+        : Promise.resolve({ recordset: [] }),
+    ]);
 
     return {
       emailExists: emailRes.recordset.length > 0,
       codeExists: codeRes.recordset.length > 0,
+      nationalIdExists: natRes.recordset.length > 0,
+      applicationNumberExists: appRes.recordset.length > 0,
+    };
+  },
+
+  async getExistingStudentIdentifierSets(): Promise<{
+    codes: Set<string>;
+    nationalIds: Set<string>;
+    emails: Set<string>;
+    applicationNumbers: Set<string>;
+  }> {
+    if (!isSqlConfigured()) {
+      return {
+        codes: new Set(store.users.map((u) => u.code.trim().toLowerCase()).filter(Boolean)),
+        nationalIds: new Set(store.users.map((u) => u.nationalId.trim()).filter(Boolean)),
+        emails: new Set(store.users.map((u) => u.email.trim().toLowerCase()).filter(Boolean)),
+        applicationNumbers: new Set(
+          store.studentAdmissionProfiles
+            .map((p) => p.applicationNumber.trim().toLowerCase())
+            .filter(Boolean)
+        ),
+      };
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const [uRes, pRes] = await Promise.all([
+      pool.request().query('SELECT Code, NationalId, Email FROM dbo.Users'),
+      pool
+        .request()
+        .query('SELECT ApplicationNumber FROM dbo.StudentAdmissionProfiles WHERE ApplicationNumber IS NOT NULL'),
+    ]);
+    return {
+      codes: new Set(
+        uRes.recordset.map((r) => String(r.Code ?? '').trim().toLowerCase()).filter(Boolean)
+      ),
+      nationalIds: new Set(
+        uRes.recordset.map((r) => String(r.NationalId ?? '').trim()).filter(Boolean)
+      ),
+      emails: new Set(
+        uRes.recordset.map((r) => String(r.Email ?? '').trim().toLowerCase()).filter(Boolean)
+      ),
+      applicationNumbers: new Set(
+        pRes.recordset
+          .map((r) => String(r.ApplicationNumber ?? '').trim().toLowerCase())
+          .filter(Boolean)
+      ),
     };
   },
 
@@ -455,8 +615,10 @@ export const repo = {
     password: string;
     roleId: number;
     gradeId: number | null;
+    academicStatus?: AcademicStatus;
   }): Promise<number> {
     const hashed = hashPassword(input.password);
+    const academicStatus = input.academicStatus ?? 'Active';
     if (!isSqlConfigured()) {
       const id = store.nextId('user');
       store.users.push({
@@ -469,6 +631,10 @@ export const repo = {
         roleId: input.roleId,
         gradeId: input.gradeId,
         profilePicture: null,
+        academicStatus,
+        graduationDate: null,
+        graduationYear: null,
+        graduationNotes: null,
       });
       appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
       return id;
@@ -485,13 +651,134 @@ export const repo = {
       .input('PasswordHash', sql.NVarChar(sql.MAX), hashed)
       .input('RoleId', sql.Int, input.roleId)
       .input('GradeId', sql.Int, input.gradeId)
+      .input('AcademicStatus', sql.NVarChar(20), academicStatus)
       .query(`
-        INSERT INTO dbo.Users (Code, FullName, NationalId, Email, PasswordHash, RoleId, GradeId)
+        INSERT INTO dbo.Users (Code, FullName, NationalId, Email, PasswordHash, RoleId, GradeId, AcademicStatus)
         OUTPUT INSERTED.Id
-        VALUES (@Code, @FullName, @NationalId, @Email, @PasswordHash, @RoleId, @GradeId)
+        VALUES (@Code, @FullName, @NationalId, @Email, @PasswordHash, @RoleId, @GradeId, @AcademicStatus)
       `);
     appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
     return Number(res.recordset[0]?.Id ?? 0);
+  },
+
+  async createUserWithAdmission(input: {
+    user: {
+      fullName: string;
+      code: string;
+      nationalId: string;
+      email: string;
+      password: string;
+      roleId: number;
+      gradeId: number | null;
+      academicStatus?: AcademicStatus;
+    };
+    admission?: StudentAdmissionFormValues | null;
+    sourceAdmissionRequestId?: number | null;
+    documents?: StudentAdmissionDocument[];
+  }): Promise<number> {
+    const hashed = hashPassword(input.user.password);
+    const academicStatus = input.user.academicStatus ?? 'Active';
+    const docs = input.documents ?? [];
+    const hasAdmissionPayload = Boolean(input.admission || docs.length > 0 || input.sourceAdmissionRequestId);
+    const nowIso = new Date().toISOString();
+
+    if (!isSqlConfigured()) {
+      const id = store.nextId('user');
+      store.users.push({
+        id,
+        fullName: input.user.fullName,
+        code: input.user.code,
+        nationalId: input.user.nationalId,
+        email: input.user.email,
+        passwordHash: hashed,
+        roleId: input.user.roleId,
+        gradeId: input.user.gradeId,
+        profilePicture: null,
+        academicStatus,
+        graduationDate: null,
+        graduationYear: null,
+        graduationNotes: null,
+      });
+
+      if (hasAdmissionPayload && input.admission) {
+        store.studentAdmissionProfiles.push({
+          studentId: id,
+          ...input.admission,
+          sourceAdmissionRequestId: input.sourceAdmissionRequestId ?? null,
+          documents: docs,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return id;
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      const uRes = await new sql.Request(tx)
+        .input('FullName', sql.NVarChar(256), input.user.fullName)
+        .input('Code', sql.NVarChar(100), input.user.code)
+        .input('NationalId', sql.NVarChar(100), input.user.nationalId)
+        .input('Email', sql.NVarChar(256), input.user.email)
+        .input('PasswordHash', sql.NVarChar(sql.MAX), hashed)
+        .input('RoleId', sql.Int, input.user.roleId)
+        .input('GradeId', sql.Int, input.user.gradeId)
+        .input('AcademicStatus', sql.NVarChar(20), academicStatus)
+        .query(`
+          INSERT INTO dbo.Users (Code, FullName, NationalId, Email, PasswordHash, RoleId, GradeId, AcademicStatus)
+          OUTPUT INSERTED.Id
+          VALUES (@Code, @FullName, @NationalId, @Email, @PasswordHash, @RoleId, @GradeId, @AcademicStatus)
+        `);
+      const newId = Number(uRes.recordset[0]?.Id ?? 0);
+
+      if (hasAdmissionPayload && input.admission && newId > 0) {
+        const adm = input.admission;
+        await new sql.Request(tx)
+          .input('StudentId', sql.Int, newId)
+          .input('ApplicationNumber', sql.NVarChar(60), adm.applicationNumber || null)
+          .input('ApplicationDate', sql.NVarChar(20), adm.applicationDate || null)
+          .input('FullNameEnglish', sql.NVarChar(200), adm.fullNameEnglish || null)
+          .input('DateOfBirth', sql.NVarChar(20), adm.dateOfBirth || null)
+          .input('PlaceOfBirth', sql.NVarChar(150), adm.placeOfBirth || null)
+          .input('Gender', sql.NVarChar(20), adm.gender || null)
+          .input('Address', sql.NVarChar(400), adm.address || null)
+          .input('MobileNumber', sql.NVarChar(40), adm.mobileNumber || null)
+          .input('ParentName', sql.NVarChar(200), adm.parentName || null)
+          .input('ParentMobile', sql.NVarChar(40), adm.parentMobile || null)
+          .input('PreviousQualification', sql.NVarChar(250), adm.previousQualification || null)
+          .input('PreviousSchool', sql.NVarChar(250), adm.previousSchool || null)
+          .input('ChurchName', sql.NVarChar(200), adm.churchName || null)
+          .input('Diocese', sql.NVarChar(200), adm.diocese || null)
+          .input('ConfessionFather', sql.NVarChar(200), adm.confessionFather || null)
+          .input('AdmissionNotes', sql.NVarChar(sql.MAX), adm.admissionNotes || null)
+          .input('AdmissionStatus', sql.NVarChar(20), adm.admissionStatus || 'Accepted')
+          .input('SourceAdmissionRequestId', sql.Int, input.sourceAdmissionRequestId ?? null)
+          .input('DocumentsJson', sql.NVarChar(sql.MAX), JSON.stringify(docs))
+          .query(`
+            INSERT INTO dbo.StudentAdmissionProfiles (
+              StudentId, ApplicationNumber, ApplicationDate, FullNameEnglish, DateOfBirth, PlaceOfBirth,
+              Gender, Address, MobileNumber, ParentName, ParentMobile, PreviousQualification, PreviousSchool,
+              ChurchName, Diocese, ConfessionFather, AdmissionNotes, AdmissionStatus, SourceAdmissionRequestId, DocumentsJson
+            )
+            VALUES (
+              @StudentId, @ApplicationNumber, @ApplicationDate, @FullNameEnglish, @DateOfBirth, @PlaceOfBirth,
+              @Gender, @Address, @MobileNumber, @ParentName, @ParentMobile, @PreviousQualification, @PreviousSchool,
+              @ChurchName, @Diocese, @ConfessionFather, @AdmissionNotes, @AdmissionStatus, @SourceAdmissionRequestId, @DocumentsJson
+            )
+          `);
+      }
+
+      await tx.commit();
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return newId;
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
   },
 
   async updateUser(
@@ -1477,25 +1764,61 @@ export const repo = {
     };
   },
 
-  async createStudentGrade(input: {
-    studentId: number;
-    subjectId: number;
-    gradeId: number;
-    score: number;
-    round: number;
-    year: number;
-    isPublished: boolean;
-  }): Promise<void> {
+  async createStudentGrade(
+    input: {
+      studentId: number;
+      subjectId: number;
+      gradeId: number;
+      score: number;
+      round: number;
+      year: number;
+      isPublished: boolean;
+    },
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<void> {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const actorUserId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+
     if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
+      const newGradeId = store.nextId('gradeRecord');
       store.studentSubjectGrades.push({
-        id: store.nextId('gradeRecord'),
+        id: newGradeId,
         ...input,
+      });
+      const sub = store.getSubject(input.subjectId);
+      const nextNum =
+        store.studentSubjectAttempts
+          .filter((a) => a.studentId === input.studentId && a.subjectId === input.subjectId)
+          .reduce((m, a) => Math.max(m, a.attemptNumber), 0) + 1;
+      store.studentSubjectAttempts.push({
+        id: store.nextId('subjectAttempt'),
+        studentId: input.studentId,
+        subjectId: input.subjectId,
+        originalGradeId: input.gradeId,
+        academicYear: input.year,
+        examRound: (input.round === 2 ? 2 : input.round === 3 ? 3 : 1) as ExamRoundType,
+        attemptNumber: nextNum,
+        score: input.score,
+        maxScoreAtAttempt: sub?.maxScore ?? 100,
+        minScoreAtAttempt: sub?.minScore ?? 50,
+        attemptDate: todayIso,
+        isPublished: input.isPublished,
+        sourceGradeRecordId: newGradeId,
+        createdByUserId: actorUserId,
+        createdByName: actorName,
+        createdAt: new Date().toISOString(),
+        updatedByUserId: null,
+        updatedByName: null,
+        updatedAt: null,
       });
       appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
       appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
       return;
     }
 
+    await ensurePromotionAndAttemptSchema();
     const pool = await getSqlPool();
     const caps = await getGradeSchemaCaps();
     const req = pool
@@ -1506,20 +1829,60 @@ export const repo = {
       .input('Score', sql.Float, input.score)
       .input('Year', sql.Int, input.year);
 
+    let insertedGradeId: number | null = null;
     if (caps.hasRound && caps.hasIsPublished) {
       req
         .input('Round', sql.Int, input.round)
         .input('IsPublished', sql.Bit, input.isPublished);
-      await req.query(`
+      const ins = await req.query(`
         INSERT INTO dbo.StudentSubjectGrades (StudentId, SubjectId, GradeId, Score, Year, Round, IsPublished)
+        OUTPUT INSERTED.Id AS NewId
         VALUES (@StudentId, @SubjectId, @GradeId, @Score, @Year, @Round, @IsPublished)
       `);
+      insertedGradeId = Number(ins.recordset[0]?.NewId ?? 0) || null;
     } else {
-      await req.query(`
+      const ins = await req.query(`
         INSERT INTO dbo.StudentSubjectGrades (StudentId, SubjectId, GradeId, Score, Year)
+        OUTPUT INSERTED.Id AS NewId
         VALUES (@StudentId, @SubjectId, @GradeId, @Score, @Year)
       `);
+      insertedGradeId = Number(ins.recordset[0]?.NewId ?? 0) || null;
     }
+
+    const sub = await this.getSubjectById(input.subjectId);
+    await pool
+      .request()
+      .input('StudentId', sql.Int, input.studentId)
+      .input('SubjectId', sql.Int, input.subjectId)
+      .input('OriginalGradeId', sql.Int, input.gradeId)
+      .input('AcademicYear', sql.Int, input.year)
+      .input('ExamRound', sql.Int, input.round === 2 ? 2 : input.round === 3 ? 3 : 1)
+      .input('Score', sql.Float, input.score)
+      .input('MaxScore', sql.Float, sub?.maxScore ?? 100)
+      .input('MinScore', sql.Float, sub?.minScore ?? 50)
+      .input('AttemptDate', sql.NVarChar(30), todayIso)
+      .input('IsPublished', sql.Bit, input.isPublished)
+      .input('SourceGradeRecordId', sql.Int, insertedGradeId)
+      .input('CreatedByUserId', sql.Int, actorUserId)
+      .input('CreatedByName', sql.NVarChar(200), actorName)
+      .query(`
+        DECLARE @NextAttempt INT = (
+          SELECT ISNULL(MAX(AttemptNumber), 0) + 1
+          FROM dbo.StudentSubjectAttempts
+          WHERE StudentId = @StudentId AND SubjectId = @SubjectId
+        );
+        INSERT INTO dbo.StudentSubjectAttempts (
+          StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+          Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+          SourceGradeRecordId, CreatedByUserId, CreatedByName
+        )
+        VALUES (
+          @StudentId, @SubjectId, @OriginalGradeId, @AcademicYear, @ExamRound, @NextAttempt,
+          @Score, @MaxScore, @MinScore, @AttemptDate, @IsPublished,
+          @SourceGradeRecordId, @CreatedByUserId, @CreatedByName
+        );
+      `);
+
     appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
     appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
   },
@@ -1555,9 +1918,16 @@ export const repo = {
       round: number;
       year: number;
       isPublished: boolean;
-    }
+    },
+    actor?: { userId?: number | null; name?: string }
   ): Promise<boolean> {
+    const actorUserId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const nowIso = new Date().toISOString();
+    const todayIso = nowIso.slice(0, 10);
+
     if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
       const grade = store.studentSubjectGrades.find((g) => g.id === id);
       if (!grade) return false;
       grade.studentId = input.studentId;
@@ -1567,11 +1937,57 @@ export const repo = {
       grade.round = input.round;
       grade.year = input.year;
       grade.isPublished = input.isPublished;
+
+      const linkedAttempt = store.studentSubjectAttempts.find((a) => a.sourceGradeRecordId === id);
+      if (linkedAttempt) {
+        if (!linkedAttempt.isPublished) {
+          linkedAttempt.studentId = input.studentId;
+          linkedAttempt.subjectId = input.subjectId;
+          linkedAttempt.originalGradeId = input.gradeId;
+          linkedAttempt.score = input.score;
+          linkedAttempt.examRound = (input.round === 2 ? 2 : input.round === 3 ? 3 : 1) as ExamRoundType;
+          linkedAttempt.academicYear = input.year;
+          linkedAttempt.isPublished = input.isPublished;
+          linkedAttempt.updatedByUserId = actorUserId;
+          linkedAttempt.updatedByName = actorName;
+          linkedAttempt.updatedAt = nowIso;
+        } else if (linkedAttempt.score !== input.score) {
+          // Never overwrite a previously published historical attempt score — preserve it & append a new attempt
+          const sub = store.getSubject(input.subjectId);
+          const nextNum =
+            store.studentSubjectAttempts
+              .filter((a) => a.studentId === input.studentId && a.subjectId === input.subjectId)
+              .reduce((m, a) => Math.max(m, a.attemptNumber), 0) + 1;
+          store.studentSubjectAttempts.push({
+            id: store.nextId('subjectAttempt'),
+            studentId: input.studentId,
+            subjectId: input.subjectId,
+            originalGradeId: input.gradeId,
+            academicYear: input.year,
+            examRound: (input.round === 2 ? 2 : input.round === 3 ? 3 : 1) as ExamRoundType,
+            attemptNumber: nextNum,
+            score: input.score,
+            maxScoreAtAttempt: sub?.maxScore ?? 100,
+            minScoreAtAttempt: sub?.minScore ?? 50,
+            attemptDate: todayIso,
+            isPublished: input.isPublished,
+            sourceGradeRecordId: null,
+            createdByUserId: actorUserId,
+            createdByName: actorName,
+            createdAt: nowIso,
+            updatedByUserId: null,
+            updatedByName: null,
+            updatedAt: null,
+          });
+        }
+      }
+
       appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
       appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
       return true;
     }
 
+    await ensurePromotionAndAttemptSchema();
     const pool = await getSqlPool();
     const caps = await getGradeSchemaCaps();
     const req = pool
@@ -1583,6 +1999,7 @@ export const repo = {
       .input('Score', sql.Float, input.score)
       .input('Year', sql.Int, input.year);
 
+    let updated = false;
     if (caps.hasRound && caps.hasIsPublished) {
       req.input('Round', sql.Int, input.round).input('IsPublished', sql.Bit, input.isPublished);
       const res = await req.query(`
@@ -1596,29 +2013,104 @@ export const repo = {
             IsPublished = @IsPublished
         WHERE Id = @Id
       `);
-      appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
-      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
-      return (res.rowsAffected[0] ?? 0) > 0;
+      updated = (res.rowsAffected[0] ?? 0) > 0;
+    } else {
+      const res = await req.query(`
+        UPDATE dbo.StudentSubjectGrades
+        SET StudentId = @StudentId, SubjectId = @SubjectId, GradeId = @GradeId, Score = @Score, [Year] = @Year
+        WHERE Id = @Id
+      `);
+      updated = (res.rowsAffected[0] ?? 0) > 0;
     }
 
-    const res = await req.query(`
-      UPDATE dbo.StudentSubjectGrades
-      SET StudentId = @StudentId, SubjectId = @SubjectId, GradeId = @GradeId, Score = @Score, [Year] = @Year
-      WHERE Id = @Id
-    `);
+    if (updated) {
+      const existingAtt = await pool
+        .request()
+        .input('SourceId', sql.Int, id)
+        .query(`
+          SELECT TOP 1 Id, Score, IsPublished
+          FROM dbo.StudentSubjectAttempts
+          WHERE SourceGradeRecordId = @SourceId
+        `);
+      const att = existingAtt.recordset[0];
+      if (att && !Boolean(att.IsPublished)) {
+        await pool
+          .request()
+          .input('AttId', sql.Int, Number(att.Id))
+          .input('Score', sql.Float, input.score)
+          .input('AcademicYear', sql.Int, input.year)
+          .input('ExamRound', sql.Int, input.round === 2 ? 2 : input.round === 3 ? 3 : 1)
+          .input('IsPublished', sql.Bit, input.isPublished)
+          .input('UpdatedByUserId', sql.Int, actorUserId)
+          .input('UpdatedByName', sql.NVarChar(200), actorName)
+          .query(`
+            UPDATE dbo.StudentSubjectAttempts
+            SET Score = @Score,
+                AcademicYear = @AcademicYear,
+                ExamRound = @ExamRound,
+                IsPublished = @IsPublished,
+                UpdatedByUserId = @UpdatedByUserId,
+                UpdatedByName = @UpdatedByName,
+                UpdatedAtUtc = SYSUTCDATETIME()
+            WHERE Id = @AttId AND IsPublished = 0
+          `);
+      } else if (att && Boolean(att.IsPublished) && Number(att.Score) !== input.score) {
+        const sub = await this.getSubjectById(input.subjectId);
+        await pool
+          .request()
+          .input('StudentId', sql.Int, input.studentId)
+          .input('SubjectId', sql.Int, input.subjectId)
+          .input('OriginalGradeId', sql.Int, input.gradeId)
+          .input('AcademicYear', sql.Int, input.year)
+          .input('ExamRound', sql.Int, input.round === 2 ? 2 : input.round === 3 ? 3 : 1)
+          .input('Score', sql.Float, input.score)
+          .input('MaxScore', sql.Float, sub?.maxScore ?? 100)
+          .input('MinScore', sql.Float, sub?.minScore ?? 50)
+          .input('AttemptDate', sql.NVarChar(30), todayIso)
+          .input('IsPublished', sql.Bit, input.isPublished)
+          .input('CreatedByUserId', sql.Int, actorUserId)
+          .input('CreatedByName', sql.NVarChar(200), actorName)
+          .query(`
+            DECLARE @NextAttempt INT = (
+              SELECT ISNULL(MAX(AttemptNumber), 0) + 1
+              FROM dbo.StudentSubjectAttempts
+              WHERE StudentId = @StudentId AND SubjectId = @SubjectId
+            );
+            INSERT INTO dbo.StudentSubjectAttempts (
+              StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+              Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+              SourceGradeRecordId, CreatedByUserId, CreatedByName
+            )
+            VALUES (
+              @StudentId, @SubjectId, @OriginalGradeId, @AcademicYear, @ExamRound, @NextAttempt,
+              @Score, @MaxScore, @MinScore, @AttemptDate, @IsPublished,
+              NULL, @CreatedByUserId, @CreatedByName
+            );
+          `);
+      }
+    }
+
     appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
     appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
-    return (res.rowsAffected[0] ?? 0) > 0;
+    return updated;
   },
 
   async publishStudentGrade(id: number): Promise<boolean> {
     if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
       const grade = store.studentSubjectGrades.find((g) => g.id === id);
       if (!grade) return false;
       grade.isPublished = true;
+      for (const a of store.studentSubjectAttempts) {
+        if (a.sourceGradeRecordId === id) {
+          a.isPublished = true;
+          a.updatedAt = new Date().toISOString();
+        }
+      }
       return true;
     }
 
+    await ensurePromotionAndAttemptSchema();
     const pool = await getSqlPool();
     const caps = await getGradeSchemaCaps();
     if (!caps.hasIsPublished) {
@@ -1632,12 +2124,16 @@ export const repo = {
     const res = await pool
       .request()
       .input('Id', sql.Int, id)
-      .query('UPDATE dbo.StudentSubjectGrades SET IsPublished = 1 WHERE Id = @Id');
+      .query(`
+        UPDATE dbo.StudentSubjectGrades SET IsPublished = 1 WHERE Id = @Id;
+        UPDATE dbo.StudentSubjectAttempts SET IsPublished = 1, UpdatedAtUtc = SYSUTCDATETIME() WHERE SourceGradeRecordId = @Id;
+      `);
     return (res.rowsAffected[0] ?? 0) > 0;
   },
 
   async publishRoundTwoBulk(params: { gradeId: number; year: number }): Promise<number> {
     if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
       let count = 0;
       for (const g of store.studentSubjectGrades) {
         if (
@@ -1650,9 +2146,21 @@ export const repo = {
           count++;
         }
       }
+      for (const a of store.studentSubjectAttempts) {
+        if (
+          a.examRound === 2 &&
+          a.originalGradeId === params.gradeId &&
+          a.academicYear === params.year &&
+          !a.isPublished
+        ) {
+          a.isPublished = true;
+          a.updatedAt = new Date().toISOString();
+        }
+      }
       return count;
     }
 
+    await ensurePromotionAndAttemptSchema();
     const pool = await getSqlPool();
     const caps = await getGradeSchemaCaps();
     if (!caps.hasRound || !caps.hasIsPublished) return 0;
@@ -1664,7 +2172,11 @@ export const repo = {
       .query(`
         UPDATE dbo.StudentSubjectGrades
         SET IsPublished = 1
-        WHERE [Round] = 2 AND GradeId = @GradeId AND [Year] = @Year AND IsPublished = 0
+        WHERE [Round] = 2 AND GradeId = @GradeId AND [Year] = @Year AND IsPublished = 0;
+
+        UPDATE dbo.StudentSubjectAttempts
+        SET IsPublished = 1, UpdatedAtUtc = SYSUTCDATETIME()
+        WHERE ExamRound = 2 AND OriginalGradeId = @GradeId AND AcademicYear = @Year AND IsPublished = 0;
       `);
     return res.rowsAffected[0] ?? 0;
   },
@@ -1673,13 +2185,23 @@ export const repo = {
     if (!isSqlConfigured()) {
       const idx = store.studentSubjectGrades.findIndex((g) => g.id === id);
       if (idx === -1) return false;
+      for (const a of store.studentSubjectAttempts) {
+        if (a.sourceGradeRecordId === id) {
+          a.sourceGradeRecordId = null;
+        }
+      }
       store.studentSubjectGrades.splice(idx, 1);
       appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
       appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
       return true;
     }
 
+    await ensurePromotionAndAttemptSchema();
     const pool = await getSqlPool();
+    await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .query('UPDATE dbo.StudentSubjectAttempts SET SourceGradeRecordId = NULL WHERE SourceGradeRecordId = @Id');
     const res = await pool
       .request()
       .input('Id', sql.Int, id)
@@ -1784,42 +2306,115 @@ export const repo = {
       subjectId: number;
       gradeId: number;
       score: number;
+      year?: number;
+      round?: number;
       action?: 'insert' | 'update';
       existingId?: number;
     }>,
     year: number,
-    round: number
+    round: number,
+    actor?: { userId?: number | null; name?: string }
   ): Promise<{ insertedCount: number; updatedCount: number }> {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const nowIso = new Date().toISOString();
+    const actorUserId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة (استيراد Excel)';
+
     if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
       let insertedCount = 0;
       let updatedCount = 0;
       for (const row of rows) {
+        const rowYear = row.year ?? year;
+        const rowRound = row.round ?? round;
         const existing =
           row.action === 'update' && row.existingId
-            ? store.studentSubjectGrades.find((g) => g.id === row.existingId && g.round === round)
+            ? store.studentSubjectGrades.find((g) => g.id === row.existingId && g.round === rowRound)
             : store.studentSubjectGrades.find(
                 (g) =>
                   g.studentId === row.studentId &&
                   g.subjectId === row.subjectId &&
                   g.gradeId === row.gradeId &&
-                  g.year === year &&
-                  g.round === round
+                  g.year === rowYear &&
+                  g.round === rowRound
               );
 
+        const sub = store.getSubject(row.subjectId);
         if (existing) {
           existing.score = row.score;
-          if (round === 2) existing.isPublished = false;
+          if (rowRound === 2) existing.isPublished = false;
+          const linked = store.studentSubjectAttempts.find(
+            (a) => a.sourceGradeRecordId === existing.id
+          );
+          if (linked && !linked.isPublished) {
+            linked.score = row.score;
+            linked.updatedByUserId = actorUserId;
+            linked.updatedByName = actorName;
+            linked.updatedAt = nowIso;
+          } else if (linked && linked.isPublished && linked.score !== row.score) {
+            const nextNum =
+              store.studentSubjectAttempts
+                .filter((a) => a.studentId === row.studentId && a.subjectId === row.subjectId)
+                .reduce((m, a) => Math.max(m, a.attemptNumber), 0) + 1;
+            store.studentSubjectAttempts.push({
+              id: store.nextId('subjectAttempt'),
+              studentId: row.studentId,
+              subjectId: row.subjectId,
+              originalGradeId: row.gradeId,
+              academicYear: rowYear,
+              examRound: (rowRound === 2 ? 2 : 1) as ExamRoundType,
+              attemptNumber: nextNum,
+              score: row.score,
+              maxScoreAtAttempt: sub?.maxScore ?? 100,
+              minScoreAtAttempt: sub?.minScore ?? 50,
+              attemptDate: todayIso,
+              isPublished: rowRound === 1,
+              sourceGradeRecordId: null,
+              createdByUserId: actorUserId,
+              createdByName: actorName,
+              createdAt: nowIso,
+              updatedByUserId: null,
+              updatedByName: null,
+              updatedAt: null,
+            });
+          }
           updatedCount++;
         } else {
+          const newGradeId = store.nextId('gradeRecord');
           store.studentSubjectGrades.push({
-            id: store.nextId('gradeRecord'),
+            id: newGradeId,
             studentId: row.studentId,
             subjectId: row.subjectId,
             gradeId: row.gradeId,
             score: row.score,
-            year,
-            round,
-            isPublished: round === 1,
+            year: rowYear,
+            round: rowRound,
+            isPublished: rowRound === 1,
+          });
+          const nextNum =
+            store.studentSubjectAttempts
+              .filter((a) => a.studentId === row.studentId && a.subjectId === row.subjectId)
+              .reduce((m, a) => Math.max(m, a.attemptNumber), 0) + 1;
+          store.studentSubjectAttempts.push({
+            id: store.nextId('subjectAttempt'),
+            studentId: row.studentId,
+            subjectId: row.subjectId,
+            originalGradeId: row.gradeId,
+            academicYear: rowYear,
+            examRound: (rowRound === 2 ? 2 : 1) as ExamRoundType,
+            attemptNumber: nextNum,
+            score: row.score,
+            maxScoreAtAttempt: sub?.maxScore ?? 100,
+            minScoreAtAttempt: sub?.minScore ?? 50,
+            attemptDate: todayIso,
+            isPublished: rowRound === 1,
+            sourceGradeRecordId: newGradeId,
+            createdByUserId: actorUserId,
+            createdByName: actorName,
+            createdAt: nowIso,
+            updatedByUserId: null,
+            updatedByName: null,
+            updatedAt: null,
           });
           insertedCount++;
         }
@@ -1829,22 +2424,28 @@ export const repo = {
       return { insertedCount, updatedCount };
     }
 
+    await ensurePromotionAndAttemptSchema();
     const pool = await getSqlPool();
     const caps = await getGradeSchemaCaps();
+    const allSubjects = await this.getAllSubjects();
+    const subjectsById = new Map(allSubjects.map((s) => [s.id, s]));
     const tx = new sql.Transaction(pool);
     await tx.begin();
     let insertedCount = 0;
     let updatedCount = 0;
     try {
       for (const row of rows) {
+        const rowYear = row.year ?? year;
+        const rowRound = row.round ?? round;
+        const sub = subjectsById.get(row.subjectId);
         if (row.action === 'update' && row.existingId) {
           const updateReq = new sql.Request(tx)
             .input('Id', sql.Int, row.existingId)
             .input('Score', sql.Float, row.score)
-            .input('Round', sql.Int, round);
+            .input('Round', sql.Int, rowRound);
 
           if (caps.hasRound && caps.hasIsPublished) {
-            updateReq.input('IsPublished', sql.Bit, round === 1);
+            updateReq.input('IsPublished', sql.Bit, rowRound === 1);
             await updateReq.query(`
               UPDATE dbo.StudentSubjectGrades
               SET Score = @Score, IsPublished = @IsPublished
@@ -1857,6 +2458,61 @@ export const repo = {
               WHERE Id = @Id
             `);
           }
+
+          const linkedRes = await new sql.Request(tx)
+            .input('SourceId', sql.Int, row.existingId)
+            .query(`
+              SELECT TOP 1 Id, Score, IsPublished
+              FROM dbo.StudentSubjectAttempts
+              WHERE SourceGradeRecordId = @SourceId
+            `);
+          const linked = linkedRes.recordset[0];
+          if (linked && !Boolean(linked.IsPublished)) {
+            await new sql.Request(tx)
+              .input('AttId', sql.Int, Number(linked.Id))
+              .input('Score', sql.Float, row.score)
+              .input('IsPublished', sql.Bit, rowRound === 1)
+              .input('UpdatedByUserId', sql.Int, actorUserId)
+              .input('UpdatedByName', sql.NVarChar(200), actorName)
+              .query(`
+                UPDATE dbo.StudentSubjectAttempts
+                SET Score = @Score, IsPublished = @IsPublished,
+                    UpdatedByUserId = @UpdatedByUserId, UpdatedByName = @UpdatedByName, UpdatedAtUtc = SYSUTCDATETIME()
+                WHERE Id = @AttId AND IsPublished = 0
+              `);
+          } else if (linked && Boolean(linked.IsPublished) && Number(linked.Score) !== row.score) {
+            await new sql.Request(tx)
+              .input('StudentId', sql.Int, row.studentId)
+              .input('SubjectId', sql.Int, row.subjectId)
+              .input('OriginalGradeId', sql.Int, row.gradeId)
+              .input('AcademicYear', sql.Int, rowYear)
+              .input('ExamRound', sql.Int, rowRound === 2 ? 2 : 1)
+              .input('Score', sql.Float, row.score)
+              .input('MaxScore', sql.Float, sub?.maxScore ?? 100)
+              .input('MinScore', sql.Float, sub?.minScore ?? 50)
+              .input('AttemptDate', sql.NVarChar(30), todayIso)
+              .input('IsPublished', sql.Bit, rowRound === 1)
+              .input('CreatedByUserId', sql.Int, actorUserId)
+              .input('CreatedByName', sql.NVarChar(200), actorName)
+              .query(`
+                DECLARE @NextAttempt INT = (
+                  SELECT ISNULL(MAX(AttemptNumber), 0) + 1
+                  FROM dbo.StudentSubjectAttempts
+                  WHERE StudentId = @StudentId AND SubjectId = @SubjectId
+                );
+                INSERT INTO dbo.StudentSubjectAttempts (
+                  StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+                  Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+                  SourceGradeRecordId, CreatedByUserId, CreatedByName
+                )
+                VALUES (
+                  @StudentId, @SubjectId, @OriginalGradeId, @AcademicYear, @ExamRound, @NextAttempt,
+                  @Score, @MaxScore, @MinScore, @AttemptDate, @IsPublished,
+                  NULL, @CreatedByUserId, @CreatedByName
+                );
+              `);
+          }
+
           updatedCount++;
           continue;
         }
@@ -1866,20 +2522,58 @@ export const repo = {
           .input('SubjectId', sql.Int, row.subjectId)
           .input('GradeId', sql.Int, row.gradeId)
           .input('Score', sql.Float, row.score)
-          .input('Year', sql.Int, year);
+          .input('Year', sql.Int, rowYear);
 
+        let insertedGradeId: number | null = null;
         if (caps.hasRound && caps.hasIsPublished) {
-          insertReq.input('Round', sql.Int, round).input('IsPublished', sql.Bit, round === 1);
-          await insertReq.query(`
+          insertReq.input('Round', sql.Int, rowRound).input('IsPublished', sql.Bit, rowRound === 1);
+          const ins = await insertReq.query(`
             INSERT INTO dbo.StudentSubjectGrades (StudentId, SubjectId, GradeId, Score, [Year], [Round], IsPublished)
+            OUTPUT INSERTED.Id AS NewId
             VALUES (@StudentId, @SubjectId, @GradeId, @Score, @Year, @Round, @IsPublished)
           `);
+          insertedGradeId = Number(ins.recordset[0]?.NewId ?? 0) || null;
         } else {
-          await insertReq.query(`
+          const ins = await insertReq.query(`
             INSERT INTO dbo.StudentSubjectGrades (StudentId, SubjectId, GradeId, Score, [Year])
+            OUTPUT INSERTED.Id AS NewId
             VALUES (@StudentId, @SubjectId, @GradeId, @Score, @Year)
           `);
+          insertedGradeId = Number(ins.recordset[0]?.NewId ?? 0) || null;
         }
+
+        await new sql.Request(tx)
+          .input('StudentId', sql.Int, row.studentId)
+          .input('SubjectId', sql.Int, row.subjectId)
+          .input('OriginalGradeId', sql.Int, row.gradeId)
+          .input('AcademicYear', sql.Int, rowYear)
+          .input('ExamRound', sql.Int, rowRound === 2 ? 2 : 1)
+          .input('Score', sql.Float, row.score)
+          .input('MaxScore', sql.Float, sub?.maxScore ?? 100)
+          .input('MinScore', sql.Float, sub?.minScore ?? 50)
+          .input('AttemptDate', sql.NVarChar(30), todayIso)
+          .input('IsPublished', sql.Bit, rowRound === 1)
+          .input('SourceGradeRecordId', sql.Int, insertedGradeId)
+          .input('CreatedByUserId', sql.Int, actorUserId)
+          .input('CreatedByName', sql.NVarChar(200), actorName)
+          .query(`
+            DECLARE @NextAttempt INT = (
+              SELECT ISNULL(MAX(AttemptNumber), 0) + 1
+              FROM dbo.StudentSubjectAttempts
+              WHERE StudentId = @StudentId AND SubjectId = @SubjectId
+            );
+            INSERT INTO dbo.StudentSubjectAttempts (
+              StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+              Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+              SourceGradeRecordId, CreatedByUserId, CreatedByName
+            )
+            VALUES (
+              @StudentId, @SubjectId, @OriginalGradeId, @AcademicYear, @ExamRound, @NextAttempt,
+              @Score, @MaxScore, @MinScore, @AttemptDate, @IsPublished,
+              @SourceGradeRecordId, @CreatedByUserId, @CreatedByName
+            );
+          `);
+
         insertedCount++;
       }
       await tx.commit();
@@ -1894,6 +2588,7 @@ export const repo = {
 
   async getAdminDashboardStats(): Promise<{
     studentsCount: number;
+    graduatesCount: number;
     subjectsCount: number;
     gradesCount: number;
     booksCount: number;
@@ -1903,7 +2598,12 @@ export const repo = {
     return appCache.getOrSet(CACHE_KEYS.ADMIN_DASHBOARD_STATS, CACHE_TTL.ADMIN_STATS, async () => {
       if (!isSqlConfigured()) {
         return {
-          studentsCount: store.users.filter((u) => u.roleId === 3).length,
+          studentsCount: store.users.filter(
+            (u) => u.roleId === 3 && (u.academicStatus ?? 'Active') !== 'Graduate'
+          ).length,
+          graduatesCount: store.users.filter(
+            (u) => u.roleId === 3 && u.academicStatus === 'Graduate'
+          ).length,
           subjectsCount: store.subjects.length,
           gradesCount: store.studentSubjectGrades.length,
           booksCount: store.books.length,
@@ -1913,10 +2613,12 @@ export const repo = {
       }
 
       const pool = await getSqlPool();
+      await ensureUserProfileSchema();
       await ensureAdmissionTables();
       const res = await pool.request().query(`
         SELECT
-          (SELECT COUNT(*) FROM dbo.Users WHERE RoleId = 3) AS StudentsCount,
+          (SELECT COUNT(*) FROM dbo.Users WHERE RoleId = 3 AND ISNULL(AcademicStatus, N'Active') <> N'Graduate') AS StudentsCount,
+          (SELECT COUNT(*) FROM dbo.Users WHERE RoleId = 3 AND AcademicStatus = N'Graduate') AS GraduatesCount,
           (SELECT COUNT(*) FROM dbo.Subjects) AS SubjectsCount,
           (SELECT COUNT(*) FROM dbo.StudentSubjectGrades) AS GradesCount,
           (SELECT COUNT(*) FROM dbo.Books) AS BooksCount,
@@ -1926,6 +2628,7 @@ export const repo = {
       const r = res.recordset[0] || {};
       return {
         studentsCount: Number(r.StudentsCount ?? 0),
+        graduatesCount: Number(r.GraduatesCount ?? 0),
         subjectsCount: Number(r.SubjectsCount ?? 0),
         gradesCount: Number(r.GradesCount ?? 0),
         booksCount: Number(r.BooksCount ?? 0),
@@ -3771,16 +4474,17 @@ export const repo = {
             buildThumbAvatarUrl(u.id, u.profilePicture) ||
             buildAvatarUrl(u.id, u.profilePicture) ||
             `/Account/Avatar/${u.id}`;
+          const isGrad = isStudent && u.academicStatus === 'Graduate';
           addCandidate({
             key: `user:${u.id}`,
             entityType,
-            entityLabel: isStudent ? 'طالب' : u.role?.name === 'Doctor' ? 'عضو هيئة تدريس' : 'إدارة / مستخدم',
+            entityLabel: isGrad ? 'خريج' : isStudent ? 'طالب' : u.role?.name === 'Doctor' ? 'عضو هيئة تدريس' : 'إدارة / مستخدم',
             title: u.fullName,
             subtitle: `الكود: ${u.code}${u.grade ? ` • الفرقة ${u.grade.name}` : ''}`,
             meta: `${u.email} • الرقم القومي: ${u.nationalId}`,
-            badgeText: isStudent ? 'طالب' : u.role?.name || 'مستخدم',
-            badgeClass: isStudent ? 'bg-primary' : 'bg-secondary',
-            url: `/Students/Edit/${u.id}`,
+            badgeText: isGrad ? 'خريج' : isStudent ? 'طالب' : u.role?.name || 'مستخدم',
+            badgeClass: isGrad ? 'bg-dark' : isStudent ? 'bg-primary' : 'bg-secondary',
+            url: isGrad ? `/Admin/Graduates/${u.id}` : `/Students/Edit/${u.id}`,
             thumbUrl: thumb,
             relevanceScore: rel,
           });
@@ -3992,6 +4696,7 @@ export const repo = {
         const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
         const userRows = await req.query(`
           SELECT TOP 60 u.Id, u.Code, u.FullName, u.NationalId, u.Email, u.RoleId, u.GradeId, u.ProfilePicture,
+                 u.AcademicStatus, u.GraduationDate, u.GraduationYear, u.GraduationNotes,
                  r.Name AS RoleName, g.Name AS GradeName
           FROM dbo.Users u
           LEFT JOIN dbo.Roles r ON u.RoleId = r.Id
@@ -4016,16 +4721,17 @@ export const repo = {
             buildThumbAvatarUrl(u.id, u.profilePicture) ||
             buildAvatarUrl(u.id, u.profilePicture) ||
             `/Account/Avatar/${u.id}`;
+          const isGrad = isStudent && u.academicStatus === 'Graduate';
           addCandidate({
             key: `user:${u.id}`,
             entityType,
-            entityLabel: isStudent ? 'طالب' : u.role?.name === 'Doctor' ? 'عضو هيئة تدريس' : 'إدارة / مستخدم',
+            entityLabel: isGrad ? 'خريج' : isStudent ? 'طالب' : u.role?.name === 'Doctor' ? 'عضو هيئة تدريس' : 'إدارة / مستخدم',
             title: u.fullName,
             subtitle: `الكود: ${u.code}${u.grade ? ` • الفرقة ${u.grade.name}` : ''}`,
             meta: `${u.email} • الرقم القومي: ${u.nationalId}`,
-            badgeText: isStudent ? 'طالب' : u.role?.name || 'مستخدم',
-            badgeClass: isStudent ? 'bg-primary' : 'bg-secondary',
-            url: `/Students/Edit/${u.id}`,
+            badgeText: isGrad ? 'خريج' : isStudent ? 'طالب' : u.role?.name || 'مستخدم',
+            badgeClass: isGrad ? 'bg-dark' : isStudent ? 'bg-primary' : 'bg-secondary',
+            url: isGrad ? `/Admin/Graduates/${u.id}` : `/Students/Edit/${u.id}`,
             thumbUrl: thumb,
             relevanceScore: rel || 20,
           });
@@ -4325,6 +5031,1681 @@ export const repo = {
       score: item.relevanceScore,
     }));
   },
+
+  // =========================================================================
+  // STUDENT ADMISSION PROFILE, EXCEL STUDENT IMPORT & GRADUATES REPOSITORY
+  // =========================================================================
+
+  async getStudentAdmissionRequiredConfig(): Promise<StudentAdmissionRequiredConfig> {
+    if (!isSqlConfigured()) {
+      return { ...store.studentAdmissionFieldConfig };
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Key', sql.NVarChar(100), 'student_admission_required_fields')
+      .query('SELECT TOP 1 PublishedValue FROM dbo.CmsSettings WHERE SettingKey = @Key');
+    const raw = res.recordset[0]?.PublishedValue;
+    if (!raw) return { ...DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG };
+    try {
+      const parsed = JSON.parse(String(raw)) as Partial<StudentAdmissionRequiredConfig>;
+      const merged: StudentAdmissionRequiredConfig = { ...DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG };
+      for (const k of Object.keys(merged) as Array<keyof StudentAdmissionRequiredConfig>) {
+        if (typeof parsed[k] === 'boolean') merged[k] = parsed[k]!;
+      }
+      return merged;
+    } catch {
+      return { ...DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG };
+    }
+  },
+
+  async saveStudentAdmissionRequiredConfig(
+    config: Partial<StudentAdmissionRequiredConfig>
+  ): Promise<StudentAdmissionRequiredConfig> {
+    const merged: StudentAdmissionRequiredConfig = { ...DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG };
+    for (const k of Object.keys(merged) as Array<keyof StudentAdmissionRequiredConfig>) {
+      merged[k] = Boolean(config[k]);
+    }
+    if (!isSqlConfigured()) {
+      Object.assign(store.studentAdmissionFieldConfig, merged);
+      return { ...store.studentAdmissionFieldConfig };
+    }
+    await ensureCmsTables();
+    const pool = await getSqlPool();
+    const jsonVal = JSON.stringify(merged);
+    await pool
+      .request()
+      .input('SettingKey', sql.NVarChar(100), 'student_admission_required_fields')
+      .input('Category', sql.NVarChar(40), 'general')
+      .input('Label', sql.NVarChar(200), 'إعدادات الحقول المطلوبة لبيانات طلب الالتحاق')
+      .input('Val', sql.NVarChar(sql.MAX), jsonVal)
+      .query(`
+        IF EXISTS (SELECT 1 FROM dbo.CmsSettings WHERE SettingKey = @SettingKey)
+        BEGIN
+            UPDATE dbo.CmsSettings SET DraftValue = @Val, PublishedValue = @Val, UpdatedAt = SYSUTCDATETIME()
+            WHERE SettingKey = @SettingKey;
+        END
+        ELSE
+        BEGIN
+            INSERT INTO dbo.CmsSettings (SettingKey, Category, Label, DraftValue, PublishedValue, UpdatedAt)
+            VALUES (@SettingKey, @Category, @Label, @Val, @Val, SYSUTCDATETIME());
+        END;
+      `);
+    return merged;
+  },
+
+  async getStudentAdmissionProfile(studentId: number): Promise<StudentAdmissionProfile | null> {
+    if (!Number.isInteger(studentId) || studentId <= 0) return null;
+    if (!isSqlConfigured()) {
+      const p = store.studentAdmissionProfiles.find((x) => x.studentId === studentId);
+      return p ? { ...p, documents: [...p.documents] } : null;
+    }
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('StudentId', sql.Int, studentId)
+      .query('SELECT TOP 1 * FROM dbo.StudentAdmissionProfiles WHERE StudentId = @StudentId');
+    const r = res.recordset[0];
+    if (!r) return null;
+    let docs: StudentAdmissionDocument[] = [];
+    try {
+      const parsed = JSON.parse(String(r.DocumentsJson ?? '[]'));
+      if (Array.isArray(parsed)) docs = parsed;
+    } catch {
+      docs = [];
+    }
+    return {
+      studentId: Number(r.StudentId),
+      applicationNumber: String(r.ApplicationNumber ?? ''),
+      applicationDate: String(r.ApplicationDate ?? ''),
+      fullNameEnglish: String(r.FullNameEnglish ?? ''),
+      dateOfBirth: String(r.DateOfBirth ?? ''),
+      placeOfBirth: String(r.PlaceOfBirth ?? ''),
+      gender: String(r.Gender ?? ''),
+      address: String(r.Address ?? ''),
+      mobileNumber: String(r.MobileNumber ?? ''),
+      parentName: String(r.ParentName ?? ''),
+      parentMobile: String(r.ParentMobile ?? ''),
+      previousQualification: String(r.PreviousQualification ?? ''),
+      previousSchool: String(r.PreviousSchool ?? ''),
+      churchName: String(r.ChurchName ?? ''),
+      diocese: String(r.Diocese ?? ''),
+      confessionFather: String(r.ConfessionFather ?? ''),
+      admissionNotes: String(r.AdmissionNotes ?? ''),
+      admissionStatus: (String(r.AdmissionStatus ?? 'Accepted') as 'Pending' | 'Accepted' | 'Rejected'),
+      sourceAdmissionRequestId:
+        r.SourceAdmissionRequestId !== null && r.SourceAdmissionRequestId !== undefined
+          ? Number(r.SourceAdmissionRequestId)
+          : null,
+      documents: docs,
+      createdAt: r.CreatedAtUtc ? new Date(r.CreatedAtUtc).toISOString() : new Date().toISOString(),
+      updatedAt: r.UpdatedAtUtc ? new Date(r.UpdatedAtUtc).toISOString() : new Date().toISOString(),
+    };
+  },
+
+  async updateUserWithAdmission(
+    id: number,
+    input: {
+      user: {
+        fullName: string;
+        code: string;
+        nationalId: string;
+        email: string;
+        roleId: number;
+        gradeId: number | null;
+        academicStatus?: AcademicStatus;
+      };
+      admission?: StudentAdmissionFormValues | null;
+      addedDocuments?: StudentAdmissionDocument[];
+    }
+  ): Promise<boolean> {
+    const nowIso = new Date().toISOString();
+    const addedDocs = input.addedDocuments ?? [];
+
+    if (!isSqlConfigured()) {
+      const existing = store.getUser(id);
+      if (!existing) return false;
+      existing.fullName = input.user.fullName;
+      existing.code = input.user.code;
+      existing.nationalId = input.user.nationalId;
+      existing.email = input.user.email;
+      existing.roleId = input.user.roleId;
+      existing.gradeId = input.user.gradeId;
+      if (input.user.academicStatus && existing.academicStatus !== 'Graduate') {
+        existing.academicStatus = input.user.academicStatus;
+      }
+
+      if (input.admission || addedDocs.length > 0) {
+        const existingProf = store.studentAdmissionProfiles.find((p) => p.studentId === id);
+        if (existingProf) {
+          if (input.admission) {
+            Object.assign(existingProf, input.admission);
+          }
+          existingProf.documents.push(...addedDocs);
+          existingProf.updatedAt = nowIso;
+        } else if (input.admission) {
+          store.studentAdmissionProfiles.push({
+            studentId: id,
+            ...input.admission,
+            sourceAdmissionRequestId: null,
+            documents: [...addedDocs],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
+      }
+      appCache.invalidate(CACHE_KEYS.userById(id));
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return true;
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      const uRes = await new sql.Request(tx)
+        .input('Id', sql.Int, id)
+        .input('FullName', sql.NVarChar(256), input.user.fullName)
+        .input('Code', sql.NVarChar(100), input.user.code)
+        .input('NationalId', sql.NVarChar(100), input.user.nationalId)
+        .input('Email', sql.NVarChar(256), input.user.email)
+        .input('RoleId', sql.Int, input.user.roleId)
+        .input('GradeId', sql.Int, input.user.gradeId)
+        .query(`
+          UPDATE dbo.Users
+          SET FullName = @FullName, Code = @Code, NationalId = @NationalId, Email = @Email,
+              RoleId = @RoleId, GradeId = @GradeId
+          WHERE Id = @Id
+        `);
+
+      if ((uRes.rowsAffected[0] ?? 0) === 0) {
+        await tx.rollback();
+        return false;
+      }
+
+      if (input.user.academicStatus) {
+        await new sql.Request(tx)
+          .input('Id', sql.Int, id)
+          .input('AcademicStatus', sql.NVarChar(20), input.user.academicStatus)
+          .query(`
+            UPDATE dbo.Users
+            SET AcademicStatus = @AcademicStatus
+            WHERE Id = @Id AND ISNULL(AcademicStatus, N'Active') <> N'Graduate'
+          `);
+      }
+
+      if (input.admission || addedDocs.length > 0) {
+        const profRes = await new sql.Request(tx)
+          .input('StudentId', sql.Int, id)
+          .query('SELECT TOP 1 DocumentsJson FROM dbo.StudentAdmissionProfiles WHERE StudentId = @StudentId');
+        let currentDocs: StudentAdmissionDocument[] = [];
+        if (profRes.recordset[0]?.DocumentsJson) {
+          try {
+            const parsed = JSON.parse(String(profRes.recordset[0].DocumentsJson));
+            if (Array.isArray(parsed)) currentDocs = parsed;
+          } catch {
+            currentDocs = [];
+          }
+        }
+        const mergedDocs = [...currentDocs, ...addedDocs];
+        const adm = input.admission;
+        if (profRes.recordset.length > 0 && adm) {
+          await new sql.Request(tx)
+            .input('StudentId', sql.Int, id)
+            .input('ApplicationNumber', sql.NVarChar(60), adm.applicationNumber || null)
+            .input('ApplicationDate', sql.NVarChar(20), adm.applicationDate || null)
+            .input('FullNameEnglish', sql.NVarChar(200), adm.fullNameEnglish || null)
+            .input('DateOfBirth', sql.NVarChar(20), adm.dateOfBirth || null)
+            .input('PlaceOfBirth', sql.NVarChar(150), adm.placeOfBirth || null)
+            .input('Gender', sql.NVarChar(20), adm.gender || null)
+            .input('Address', sql.NVarChar(400), adm.address || null)
+            .input('MobileNumber', sql.NVarChar(40), adm.mobileNumber || null)
+            .input('ParentName', sql.NVarChar(200), adm.parentName || null)
+            .input('ParentMobile', sql.NVarChar(40), adm.parentMobile || null)
+            .input('PreviousQualification', sql.NVarChar(250), adm.previousQualification || null)
+            .input('PreviousSchool', sql.NVarChar(250), adm.previousSchool || null)
+            .input('ChurchName', sql.NVarChar(200), adm.churchName || null)
+            .input('Diocese', sql.NVarChar(200), adm.diocese || null)
+            .input('ConfessionFather', sql.NVarChar(200), adm.confessionFather || null)
+            .input('AdmissionNotes', sql.NVarChar(sql.MAX), adm.admissionNotes || null)
+            .input('AdmissionStatus', sql.NVarChar(20), adm.admissionStatus || 'Accepted')
+            .input('DocumentsJson', sql.NVarChar(sql.MAX), JSON.stringify(mergedDocs))
+            .query(`
+              UPDATE dbo.StudentAdmissionProfiles
+              SET ApplicationNumber = @ApplicationNumber, ApplicationDate = @ApplicationDate,
+                  FullNameEnglish = @FullNameEnglish, DateOfBirth = @DateOfBirth,
+                  PlaceOfBirth = @PlaceOfBirth, Gender = @Gender, Address = @Address,
+                  MobileNumber = @MobileNumber, ParentName = @ParentName, ParentMobile = @ParentMobile,
+                  PreviousQualification = @PreviousQualification, PreviousSchool = @PreviousSchool,
+                  ChurchName = @ChurchName, Diocese = @Diocese, ConfessionFather = @ConfessionFather,
+                  AdmissionNotes = @AdmissionNotes, AdmissionStatus = @AdmissionStatus,
+                  DocumentsJson = @DocumentsJson, UpdatedAtUtc = SYSUTCDATETIME()
+              WHERE StudentId = @StudentId
+            `);
+        } else if (adm) {
+          await new sql.Request(tx)
+            .input('StudentId', sql.Int, id)
+            .input('ApplicationNumber', sql.NVarChar(60), adm.applicationNumber || null)
+            .input('ApplicationDate', sql.NVarChar(20), adm.applicationDate || null)
+            .input('FullNameEnglish', sql.NVarChar(200), adm.fullNameEnglish || null)
+            .input('DateOfBirth', sql.NVarChar(20), adm.dateOfBirth || null)
+            .input('PlaceOfBirth', sql.NVarChar(150), adm.placeOfBirth || null)
+            .input('Gender', sql.NVarChar(20), adm.gender || null)
+            .input('Address', sql.NVarChar(400), adm.address || null)
+            .input('MobileNumber', sql.NVarChar(40), adm.mobileNumber || null)
+            .input('ParentName', sql.NVarChar(200), adm.parentName || null)
+            .input('ParentMobile', sql.NVarChar(40), adm.parentMobile || null)
+            .input('PreviousQualification', sql.NVarChar(250), adm.previousQualification || null)
+            .input('PreviousSchool', sql.NVarChar(250), adm.previousSchool || null)
+            .input('ChurchName', sql.NVarChar(200), adm.churchName || null)
+            .input('Diocese', sql.NVarChar(200), adm.diocese || null)
+            .input('ConfessionFather', sql.NVarChar(200), adm.confessionFather || null)
+            .input('AdmissionNotes', sql.NVarChar(sql.MAX), adm.admissionNotes || null)
+            .input('AdmissionStatus', sql.NVarChar(20), adm.admissionStatus || 'Accepted')
+            .input('DocumentsJson', sql.NVarChar(sql.MAX), JSON.stringify(mergedDocs))
+            .query(`
+              INSERT INTO dbo.StudentAdmissionProfiles (
+                StudentId, ApplicationNumber, ApplicationDate, FullNameEnglish, DateOfBirth, PlaceOfBirth,
+                Gender, Address, MobileNumber, ParentName, ParentMobile, PreviousQualification, PreviousSchool,
+                ChurchName, Diocese, ConfessionFather, AdmissionNotes, AdmissionStatus, DocumentsJson
+              )
+              VALUES (
+                @StudentId, @ApplicationNumber, @ApplicationDate, @FullNameEnglish, @DateOfBirth, @PlaceOfBirth,
+                @Gender, @Address, @MobileNumber, @ParentName, @ParentMobile, @PreviousQualification, @PreviousSchool,
+                @ChurchName, @Diocese, @ConfessionFather, @AdmissionNotes, @AdmissionStatus, @DocumentsJson
+              )
+            `);
+        }
+      }
+
+      await tx.commit();
+      appCache.invalidate(CACHE_KEYS.userById(id));
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return true;
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  async deleteStudentAdmissionDocument(
+    studentId: number,
+    docId: string
+  ): Promise<{ deleted: boolean; removedDoc: StudentAdmissionDocument | null }> {
+    if (!isSqlConfigured()) {
+      const prof = store.studentAdmissionProfiles.find((p) => p.studentId === studentId);
+      if (!prof) return { deleted: false, removedDoc: null };
+      const idx = prof.documents.findIndex((d) => d.id === docId);
+      if (idx === -1) return { deleted: false, removedDoc: null };
+      const [removedDoc] = prof.documents.splice(idx, 1);
+      prof.updatedAt = new Date().toISOString();
+      return { deleted: true, removedDoc };
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const prof = await this.getStudentAdmissionProfile(studentId);
+    if (!prof) return { deleted: false, removedDoc: null };
+    const idx = prof.documents.findIndex((d) => d.id === docId);
+    if (idx === -1) return { deleted: false, removedDoc: null };
+    const removedDoc = prof.documents[idx];
+    const nextDocs = prof.documents.filter((d) => d.id !== docId);
+    await pool
+      .request()
+      .input('StudentId', sql.Int, studentId)
+      .input('DocumentsJson', sql.NVarChar(sql.MAX), JSON.stringify(nextDocs))
+      .query(`
+        UPDATE dbo.StudentAdmissionProfiles
+        SET DocumentsJson = @DocumentsJson, UpdatedAtUtc = SYSUTCDATETIME()
+        WHERE StudentId = @StudentId
+      `);
+    return { deleted: true, removedDoc };
+  },
+
+  async bulkImportStudentsWithAdmissions(rows: StudentImportParsedRow[]): Promise<{
+    insertedCount: number;
+  }> {
+    if (rows.length === 0) return { insertedCount: 0 };
+    const nowIso = new Date().toISOString();
+
+    if (!isSqlConfigured()) {
+      // Atomic verification before mutating in-memory store
+      const existingCodes = new Set(store.users.map((u) => u.code.trim().toLowerCase()));
+      const existingNats = new Set(store.users.map((u) => u.nationalId.trim()));
+      const existingEmails = new Set(store.users.map((u) => u.email.trim().toLowerCase()));
+      const existingApps = new Set(
+        store.studentAdmissionProfiles.map((p) => p.applicationNumber.trim().toLowerCase()).filter(Boolean)
+      );
+
+      for (const r of rows) {
+        if (existingCodes.has(r.code.trim().toLowerCase())) {
+          throw new Error(`تضارب في كود الطالب (${r.code}) أثناء الحفظ.`);
+        }
+        if (existingNats.has(r.nationalId.trim())) {
+          throw new Error(`تضارب في الرقم القومي (${r.nationalId}) أثناء الحفظ.`);
+        }
+        if (existingEmails.has(r.email.trim().toLowerCase())) {
+          throw new Error(`تضارب في البريد الإلكتروني (${r.email}) أثناء الحفظ.`);
+        }
+        if (r.applicationNumber && existingApps.has(r.applicationNumber.trim().toLowerCase())) {
+          throw new Error(`تضارب في رقم طلب الالتحاق (${r.applicationNumber}) أثناء الحفظ.`);
+        }
+      }
+
+      for (const r of rows) {
+        const id = store.nextId('user');
+        store.users.push({
+          id,
+          code: r.code,
+          fullName: r.fullName,
+          nationalId: r.nationalId,
+          email: r.email,
+          passwordHash: r.passwordHash,
+          roleId: 3,
+          gradeId: r.gradeId,
+          profilePicture: null,
+          academicStatus: r.academicStatus,
+          graduationDate: null,
+          graduationYear: null,
+          graduationNotes: null,
+        });
+        store.studentAdmissionProfiles.push({
+          studentId: id,
+          applicationNumber: r.applicationNumber,
+          applicationDate: r.applicationDate,
+          fullNameEnglish: r.fullNameEnglish,
+          dateOfBirth: r.dateOfBirth,
+          placeOfBirth: r.placeOfBirth,
+          gender: r.gender,
+          address: r.address,
+          mobileNumber: r.mobileNumber,
+          parentName: r.parentName,
+          parentMobile: r.parentMobile,
+          previousQualification: r.previousQualification,
+          previousSchool: r.previousSchool,
+          churchName: r.churchName,
+          diocese: r.diocese,
+          confessionFather: r.confessionFather,
+          admissionNotes: r.admissionNotes,
+          admissionStatus: r.admissionStatus,
+          sourceAdmissionRequestId: null,
+          documents: [],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { insertedCount: rows.length };
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      for (const r of rows) {
+        const dupCheck = await new sql.Request(tx)
+          .input('Code', sql.NVarChar(100), r.code)
+          .input('NationalId', sql.NVarChar(100), r.nationalId)
+          .input('Email', sql.NVarChar(256), r.email.toLowerCase())
+          .query(`
+            SELECT TOP 1 Id FROM dbo.Users
+            WHERE LOWER(LTRIM(RTRIM(Code))) = LOWER(@Code)
+               OR LTRIM(RTRIM(NationalId)) = @NationalId
+               OR LOWER(LTRIM(RTRIM(Email))) = @Email
+          `);
+        if (dupCheck.recordset.length > 0) {
+          throw new Error(`تم اكتشاف سجل مكرر في قاعدة البيانات للكود (${r.code}) أو الرقم القومي.`);
+        }
+
+        const uRes = await new sql.Request(tx)
+          .input('Code', sql.NVarChar(100), r.code)
+          .input('FullName', sql.NVarChar(256), r.fullName)
+          .input('NationalId', sql.NVarChar(100), r.nationalId)
+          .input('Email', sql.NVarChar(256), r.email)
+          .input('PasswordHash', sql.NVarChar(sql.MAX), r.passwordHash)
+          .input('RoleId', sql.Int, 3)
+          .input('GradeId', sql.Int, r.gradeId)
+          .input('AcademicStatus', sql.NVarChar(20), r.academicStatus)
+          .query(`
+            INSERT INTO dbo.Users (Code, FullName, NationalId, Email, PasswordHash, RoleId, GradeId, AcademicStatus)
+            OUTPUT INSERTED.Id
+            VALUES (@Code, @FullName, @NationalId, @Email, @PasswordHash, @RoleId, @GradeId, @AcademicStatus)
+          `);
+        const newStudentId = Number(uRes.recordset[0]?.Id ?? 0);
+
+        await new sql.Request(tx)
+          .input('StudentId', sql.Int, newStudentId)
+          .input('ApplicationNumber', sql.NVarChar(60), r.applicationNumber || null)
+          .input('ApplicationDate', sql.NVarChar(20), r.applicationDate || null)
+          .input('FullNameEnglish', sql.NVarChar(200), r.fullNameEnglish || null)
+          .input('DateOfBirth', sql.NVarChar(20), r.dateOfBirth || null)
+          .input('PlaceOfBirth', sql.NVarChar(150), r.placeOfBirth || null)
+          .input('Gender', sql.NVarChar(20), r.gender || null)
+          .input('Address', sql.NVarChar(400), r.address || null)
+          .input('MobileNumber', sql.NVarChar(40), r.mobileNumber || null)
+          .input('ParentName', sql.NVarChar(200), r.parentName || null)
+          .input('ParentMobile', sql.NVarChar(40), r.parentMobile || null)
+          .input('PreviousQualification', sql.NVarChar(250), r.previousQualification || null)
+          .input('PreviousSchool', sql.NVarChar(250), r.previousSchool || null)
+          .input('ChurchName', sql.NVarChar(200), r.churchName || null)
+          .input('Diocese', sql.NVarChar(200), r.diocese || null)
+          .input('ConfessionFather', sql.NVarChar(200), r.confessionFather || null)
+          .input('AdmissionNotes', sql.NVarChar(sql.MAX), r.admissionNotes || null)
+          .input('AdmissionStatus', sql.NVarChar(20), r.admissionStatus || 'Accepted')
+          .query(`
+            INSERT INTO dbo.StudentAdmissionProfiles (
+              StudentId, ApplicationNumber, ApplicationDate, FullNameEnglish, DateOfBirth, PlaceOfBirth,
+              Gender, Address, MobileNumber, ParentName, ParentMobile, PreviousQualification, PreviousSchool,
+              ChurchName, Diocese, ConfessionFather, AdmissionNotes, AdmissionStatus, DocumentsJson
+            )
+            VALUES (
+              @StudentId, @ApplicationNumber, @ApplicationDate, @FullNameEnglish, @DateOfBirth, @PlaceOfBirth,
+              @Gender, @Address, @MobileNumber, @ParentName, @ParentMobile, @PreviousQualification, @PreviousSchool,
+              @ChurchName, @Diocese, @ConfessionFather, @AdmissionNotes, @AdmissionStatus, N'[]'
+            )
+          `);
+      }
+
+      await tx.commit();
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { insertedCount: rows.length };
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  async getStudentStatusAuditLogs(studentId: number): Promise<StudentStatusAuditLog[]> {
+    if (!Number.isInteger(studentId) || studentId <= 0) return [];
+    if (!isSqlConfigured()) {
+      return store.studentStatusAuditLogs
+        .filter((l) => l.studentId === studentId)
+        .slice()
+        .sort((a, b) => b.id - a.id);
+    }
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('StudentId', sql.Int, studentId)
+      .query(`
+        SELECT * FROM dbo.StudentStatusAuditLogs
+        WHERE StudentId = @StudentId
+        ORDER BY ChangedAtUtc DESC, Id DESC
+      `);
+    return res.recordset.map((r) => ({
+      id: Number(r.Id),
+      studentId: Number(r.StudentId),
+      fromStatus: (String(r.FromStatus ?? 'Active') as AcademicStatus),
+      toStatus: (String(r.ToStatus ?? 'Active') as AcademicStatus),
+      actionType: (String(r.ActionType ?? 'StatusChange') as StudentStatusAuditLog['actionType']),
+      reason: String(r.Reason ?? ''),
+      graduationDate: r.GraduationDate ? String(r.GraduationDate) : null,
+      graduationYear:
+        r.GraduationYear !== null && r.GraduationYear !== undefined
+          ? Number(r.GraduationYear)
+          : null,
+      changedByUserId:
+        r.ChangedByUserId !== null && r.ChangedByUserId !== undefined
+          ? Number(r.ChangedByUserId)
+          : null,
+      changedByName: String(r.ChangedByName ?? ''),
+      changedAt: r.ChangedAtUtc ? new Date(r.ChangedAtUtc).toISOString() : new Date().toISOString(),
+    }));
+  },
+
+  async getDistinctGraduationYears(): Promise<number[]> {
+    if (!isSqlConfigured()) {
+      const years = Array.from(
+        new Set(
+          store.users
+            .filter((u) => u.roleId === 3 && u.academicStatus === 'Graduate' && u.graduationYear)
+            .map((u) => u.graduationYear as number)
+        )
+      );
+      return years.sort((a, b) => b - a);
+    }
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const res = await pool.request().query(`
+      SELECT DISTINCT GraduationYear
+      FROM dbo.Users
+      WHERE RoleId = 3 AND AcademicStatus = N'Graduate' AND GraduationYear IS NOT NULL
+      ORDER BY GraduationYear DESC
+    `);
+    return res.recordset.map((r) => Number(r.GraduationYear)).filter((y) => Number.isInteger(y) && y > 0);
+  },
+
+  async getGraduatesPaged(params: {
+    search?: string;
+    graduationYear?: number | null;
+    page: number;
+    pageSize: AllowedPageSize;
+  }): Promise<
+    PagedResult<
+      HydratedUser & {
+        overallStats: ReturnType<typeof computeOverallAcademicStatus>;
+        admissionProfile: StudentAdmissionProfile | null;
+      }
+    >
+  > {
+    const searchNorm = normalizeSearchText(params.search);
+    const graduationYear =
+      params.graduationYear && params.graduationYear > 0 ? params.graduationYear : null;
+
+    if (!isSqlConfigured()) {
+      const matched = store.users
+        .filter((u) => u.roleId === 3 && u.academicStatus === 'Graduate')
+        .map((u) => store.hydrateUser(u))
+        .filter((u) => {
+          if (graduationYear && u.graduationYear !== graduationYear) return false;
+          if (searchNorm) {
+            const hay = normalizeSearchText(`${u.fullName} ${u.code} ${u.nationalId} ${u.email}`);
+            if (!hay.includes(searchNorm)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (b.graduationYear ?? 0) - (a.graduationYear ?? 0) || b.id - a.id);
+
+      const pageSlice = sliceInMemoryPage(matched, params.page, params.pageSize);
+      const enriched = await Promise.all(
+        pageSlice.items.map(async (u) => {
+          const [grades, admissionProfile] = await Promise.all([
+            this.getStudentGradesByStudentId(u.id),
+            this.getStudentAdmissionProfile(u.id),
+          ]);
+          return {
+            ...u,
+            overallStats: computeOverallAcademicStatus(grades, {
+              studentId: u.id,
+              includeUnpublished: false,
+            }),
+            admissionProfile,
+          };
+        })
+      );
+      return buildPagedResult(enriched, pageSlice.totalCount, pageSlice.page, pageSlice.pageSize);
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const conditions = [`u.RoleId = 3`, `u.AcademicStatus = N'Graduate'`];
+    const bindInputs = (req: sql.Request) => {
+      if (graduationYear) req.input('GradYear', sql.Int, graduationYear);
+      if (searchNorm) req.input('Q', sql.NVarChar(250), `%${searchNorm}%`);
+      return req;
+    };
+    if (graduationYear) conditions.push('u.GraduationYear = @GradYear');
+    if (searchNorm) {
+      conditions.push(
+        `(${sqlNormalizeExpr('u.FullName')} LIKE @Q OR LOWER(u.Code) LIKE @Q OR LOWER(u.NationalId) LIKE @Q)`
+      );
+    }
+    const whereSql = `WHERE ${conditions.join(' AND ')}`;
+
+    const countRes = await bindInputs(pool.request()).query(
+      `SELECT COUNT(*) AS TotalCount FROM dbo.Users u ${whereSql}`
+    );
+    const totalCount = Number(countRes.recordset[0]?.TotalCount ?? 0);
+    const totalPages = Math.max(1, Math.ceil(totalCount / params.pageSize));
+    const safePage = Math.min(Math.max(1, params.page), totalPages);
+    const offset = (safePage - 1) * params.pageSize;
+
+    const dataRes = await bindInputs(pool.request())
+      .input('Offset', sql.Int, offset)
+      .input('PageSize', sql.Int, params.pageSize)
+      .query(`
+        SELECT u.*, r.Name AS RoleName, g.Name AS GradeName
+        FROM dbo.Users u
+        LEFT JOIN dbo.Roles r ON u.RoleId = r.Id
+        LEFT JOIN dbo.Grades g ON u.GradeId = g.Id
+        ${whereSql}
+        ORDER BY ISNULL(u.GraduationYear, 0) DESC, u.Id DESC
+        OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+      `);
+
+    const usersList = dataRes.recordset.map(mapHydratedUserRow);
+    const studentIds = usersList.map((u) => u.id);
+    const batchGrades = await this.getStudentGradesByStudentIds(studentIds, null);
+    const enriched = await Promise.all(
+      usersList.map(async (u) => {
+        const myGrades = batchGrades.filter((g) => g.studentId === u.id);
+        const admissionProfile = await this.getStudentAdmissionProfile(u.id);
+        return {
+          ...u,
+          overallStats: computeOverallAcademicStatus(myGrades, {
+            studentId: u.id,
+            includeUnpublished: false,
+          }),
+          admissionProfile,
+        };
+      })
+    );
+    return buildPagedResult(enriched, totalCount, safePage, params.pageSize);
+  },
+
+  async getGraduatesForExport(params: {
+    search?: string;
+    graduationYear?: number | null;
+  }) {
+    const res = await this.getGraduatesPaged({
+      search: params.search,
+      graduationYear: params.graduationYear,
+      page: 1,
+      pageSize: 100,
+    });
+    if (res.totalPages <= 1) return res.items;
+    const all = [...res.items];
+    for (let p = 2; p <= res.totalPages; p++) {
+      const nextP = await this.getGraduatesPaged({
+        search: params.search,
+        graduationYear: params.graduationYear,
+        page: p,
+        pageSize: 100,
+      });
+      all.push(...nextP.items);
+    }
+    return all;
+  },
+
+  async getEligibleGraduationCandidates(): Promise<
+    Array<{
+      student: HydratedUser;
+      eligibility: GraduationEligibility;
+    }>
+  > {
+    const [allSubjects, allUsers] = await Promise.all([
+      this.getAllSubjects(),
+      this.getAllUsersForManagement(),
+    ]);
+    const level4CatalogCount = allSubjects.filter((s) => s.gradeId === 4).length;
+    const activeLevel4Students = allUsers.filter(
+      (u) => u.roleId === 3 && (u.academicStatus ?? 'Active') === 'Active' && u.gradeId === 4
+    );
+    if (activeLevel4Students.length === 0) return [];
+    const ids = activeLevel4Students.map((u) => u.id);
+    const [batchGrades, batchAttempts] = await Promise.all([
+      this.getStudentGradesByStudentIds(ids, null),
+      this.getAllAttemptsForStudents(ids),
+    ]);
+    return activeLevel4Students.map((student) => {
+      const grades = batchGrades.filter((g) => g.studentId === student.id);
+      const attempts = batchAttempts.filter((a) => a.studentId === student.id);
+      return {
+        student,
+        eligibility: evaluateGraduationEligibility(student, grades, level4CatalogCount, {
+          attempts,
+          subjectsCatalog: allSubjects,
+        }),
+      };
+    });
+  },
+
+  async getStudentLifecycleDetail(studentId: number): Promise<{
+    student: HydratedUser;
+    admissionProfile: StudentAdmissionProfile | null;
+    auditLogs: StudentStatusAuditLog[];
+    allGrades: HydratedGradeRecord[];
+    attempts: StudentSubjectAttempt[];
+    promotionHistory: AcademicPromotionHistory[];
+    yearHistory: Array<
+      ReturnType<typeof buildStudentYearHistory>[number] & {
+        yearLabel: string;
+        gradeName: string;
+        stats: ReturnType<typeof computeOverallAcademicStatus<HydratedGradeRecord>>;
+        roundOneRows: Array<{ subjectId: number; score: number; maxScore: number }>;
+        roundTwoRows: Array<{ subjectId: number; score: number; maxScore: number; isPublished: boolean }>;
+        finalRows: Array<{
+          subjectId: number;
+          subjectName: string;
+          score: number;
+          maxScore: number;
+          isPassed: boolean;
+        }>;
+      }
+    >;
+    overallStats: ReturnType<typeof computeOverallAcademicStatus>;
+    eligibility: GraduationEligibility;
+  } | null> {
+    const student = await this.getUserById(studentId);
+    if (!student) return null;
+
+    const [admissionProfile, auditLogs, allGrades, attempts, promotionHistory, allSubjects] =
+      await Promise.all([
+        this.getStudentAdmissionProfile(studentId),
+        this.getStudentStatusAuditLogs(studentId),
+        this.getStudentGradesByStudentId(studentId),
+        this.getStudentAttemptsByStudentId(studentId),
+        this.getStudentPromotionHistory(studentId),
+        this.getAllSubjects(),
+      ]);
+    const level4Subjects = allSubjects.filter((s) => s.gradeId === 4);
+
+    const yearHistory = buildStudentYearHistory(allGrades, { includeUnpublished: true }).map((yr) => {
+      const yearGrades = allGrades.filter((g) => {
+        const ny = Number.isInteger(g.year) && g.year > 0 ? g.year : 2025;
+        return ny === yr.year;
+      });
+      const stats = computeOverallAcademicStatus(yearGrades, {
+        studentId,
+        includeUnpublished: true,
+      });
+      const roundOneRows = yearGrades
+        .filter((g) => g.round === 1)
+        .map((g) => ({
+          subjectId: g.subjectId,
+          score: g.score,
+          maxScore: g.subject?.maxScore ?? 100,
+        }));
+      const roundTwoRows = yearGrades
+        .filter((g) => g.round === 2)
+        .map((g) => ({
+          subjectId: g.subjectId,
+          score: g.score,
+          maxScore: g.subject?.maxScore ?? 100,
+          isPublished: g.isPublished,
+        }));
+      const finalRows = stats.finalSubjectResults.map((fr) => {
+        const minScore = fr.subject?.minScore ?? 50;
+        const maxScore = fr.subject?.maxScore ?? 100;
+        return {
+          subjectId: fr.subjectId,
+          subjectName: fr.subject?.name ?? `مادة #${fr.subjectId}`,
+          score: fr.score,
+          maxScore,
+          isPassed: fr.score >= minScore,
+        };
+      });
+      return {
+        ...yr,
+        yearLabel: yr.label,
+        gradeName: yr.historicalLevelLabel,
+        stats,
+        roundOneRows,
+        roundTwoRows,
+        finalRows,
+      };
+    });
+    const overallStats = computeOverallAcademicStatus(allGrades, {
+      studentId,
+      includeUnpublished: false,
+    });
+    const eligibility = evaluateGraduationEligibility(
+      student,
+      allGrades,
+      level4Subjects.length,
+      {
+        attempts,
+        subjectsCatalog: allSubjects,
+      }
+    );
+
+    return {
+      student,
+      admissionProfile,
+      auditLogs,
+      allGrades,
+      attempts,
+      promotionHistory,
+      yearHistory,
+      overallStats,
+      eligibility,
+    };
+  },
+
+  async graduateStudent(params: {
+    studentId: number;
+    graduationDate: string;
+    graduationYear: number;
+    notes?: string;
+    actorUserId: number | null;
+    actorName: string;
+  }): Promise<{ ok: true } | { ok: false; errors: string[] }> {
+    const detail = await this.getStudentLifecycleDetail(params.studentId);
+    if (!detail) return { ok: false, errors: ['الطالب غير موجود.'] };
+
+    if (!detail.eligibility.eligible) {
+      return { ok: false, errors: detail.eligibility.reasons };
+    }
+
+    const fromStatus: AcademicStatus = detail.student.academicStatus ?? 'Active';
+    const notes = (params.notes ?? '').trim();
+
+    if (!isSqlConfigured()) {
+      const u = store.getUser(params.studentId);
+      if (!u) return { ok: false, errors: ['الطالب غير موجود.'] };
+      u.academicStatus = 'Graduate';
+      u.graduationDate = params.graduationDate;
+      u.graduationYear = params.graduationYear;
+      u.graduationNotes = notes || null;
+      // Preserve u.gradeId (remains 4), all studentSubjectGrades, admissionProfile, code, and account!
+      store.studentStatusAuditLogs.push({
+        id: store.nextId('studentStatusAuditLog'),
+        studentId: u.id,
+        fromStatus,
+        toStatus: 'Graduate',
+        actionType: 'Graduate',
+        reason: notes || `اعتماد تخرج الطالب للدفعة ${formatAcademicYearLabel(params.graduationYear)}`,
+        graduationDate: params.graduationDate,
+        graduationYear: params.graduationYear,
+        changedByUserId: params.actorUserId,
+        changedByName: params.actorName,
+        changedAt: new Date().toISOString(),
+      });
+      appCache.invalidate(CACHE_KEYS.userById(params.studentId));
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { ok: true };
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      await new sql.Request(tx)
+        .input('Id', sql.Int, params.studentId)
+        .input('AcademicStatus', sql.NVarChar(20), 'Graduate')
+        .input('GraduationDate', sql.NVarChar(20), params.graduationDate)
+        .input('GraduationYear', sql.Int, params.graduationYear)
+        .input('GraduationNotes', sql.NVarChar(sql.MAX), notes || null)
+        .query(`
+          UPDATE dbo.Users
+          SET AcademicStatus = @AcademicStatus,
+              GraduationDate = @GraduationDate,
+              GraduationYear = @GraduationYear,
+              GraduationNotes = @GraduationNotes
+          WHERE Id = @Id
+        `);
+
+      await new sql.Request(tx)
+        .input('StudentId', sql.Int, params.studentId)
+        .input('FromStatus', sql.NVarChar(20), fromStatus)
+        .input('ToStatus', sql.NVarChar(20), 'Graduate')
+        .input('ActionType', sql.NVarChar(30), 'Graduate')
+        .input(
+          'Reason',
+          sql.NVarChar(sql.MAX),
+          notes || `اعتماد تخرج الطالب للدفعة ${formatAcademicYearLabel(params.graduationYear)}`
+        )
+        .input('GraduationDate', sql.NVarChar(20), params.graduationDate)
+        .input('GraduationYear', sql.Int, params.graduationYear)
+        .input('ChangedByUserId', sql.Int, params.actorUserId)
+        .input('ChangedByName', sql.NVarChar(200), params.actorName)
+        .query(`
+          INSERT INTO dbo.StudentStatusAuditLogs (
+            StudentId, FromStatus, ToStatus, ActionType, Reason, GraduationDate, GraduationYear, ChangedByUserId, ChangedByName
+          )
+          VALUES (
+            @StudentId, @FromStatus, @ToStatus, @ActionType, @Reason, @GraduationDate, @GraduationYear, @ChangedByUserId, @ChangedByName
+          )
+        `);
+
+      await tx.commit();
+      appCache.invalidate(CACHE_KEYS.userById(params.studentId));
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { ok: true };
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  async restoreGraduateStudent(params: {
+    studentId: number;
+    reason: string;
+    actorUserId: number | null;
+    actorName: string;
+  }): Promise<{ ok: true } | { ok: false; message: string }> {
+    const cleanReason = params.reason.trim();
+    if (!cleanReason || cleanReason.length < 5) {
+      return {
+        ok: false,
+        message: 'يرجى كتابة سبب واضح (5 أحرف على الأقل) لتوثيق إعادة الخريج إلى حالة طالب مقيد.',
+      };
+    }
+
+    const user = await this.getUserById(params.studentId);
+    if (!user) return { ok: false, message: 'الطالب غير موجود.' };
+    if (user.academicStatus !== 'Graduate') {
+      return { ok: false, message: 'هذا الحساب ليس مصنفاً كخريج حالياً.' };
+    }
+
+    const prevGradDate = user.graduationDate ?? null;
+    const prevGradYear = user.graduationYear ?? null;
+
+    if (!isSqlConfigured()) {
+      const u = store.getUser(params.studentId);
+      if (!u) return { ok: false, message: 'الطالب غير موجود.' };
+      u.academicStatus = 'Active';
+      u.graduationDate = null;
+      u.graduationYear = null;
+      u.graduationNotes = null;
+      store.studentStatusAuditLogs.push({
+        id: store.nextId('studentStatusAuditLog'),
+        studentId: u.id,
+        fromStatus: 'Graduate',
+        toStatus: 'Active',
+        actionType: 'Restore',
+        reason: cleanReason,
+        graduationDate: prevGradDate,
+        graduationYear: prevGradYear,
+        changedByUserId: params.actorUserId,
+        changedByName: params.actorName,
+        changedAt: new Date().toISOString(),
+      });
+      appCache.invalidate(CACHE_KEYS.userById(params.studentId));
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { ok: true };
+    }
+
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      await new sql.Request(tx)
+        .input('Id', sql.Int, params.studentId)
+        .query(`
+          UPDATE dbo.Users
+          SET AcademicStatus = N'Active',
+              GraduationDate = NULL,
+              GraduationYear = NULL,
+              GraduationNotes = NULL
+          WHERE Id = @Id
+        `);
+
+      await new sql.Request(tx)
+        .input('StudentId', sql.Int, params.studentId)
+        .input('FromStatus', sql.NVarChar(20), 'Graduate')
+        .input('ToStatus', sql.NVarChar(20), 'Active')
+        .input('ActionType', sql.NVarChar(30), 'Restore')
+        .input('Reason', sql.NVarChar(sql.MAX), cleanReason)
+        .input('GraduationDate', sql.NVarChar(20), prevGradDate)
+        .input('GraduationYear', sql.Int, prevGradYear)
+        .input('ChangedByUserId', sql.Int, params.actorUserId)
+        .input('ChangedByName', sql.NVarChar(200), params.actorName)
+        .query(`
+          INSERT INTO dbo.StudentStatusAuditLogs (
+            StudentId, FromStatus, ToStatus, ActionType, Reason, GraduationDate, GraduationYear, ChangedByUserId, ChangedByName
+          )
+          VALUES (
+            @StudentId, @FromStatus, @ToStatus, @ActionType, @Reason, @GraduationDate, @GraduationYear, @ChangedByUserId, @ChangedByName
+          )
+        `);
+
+      await tx.commit();
+      appCache.invalidate(CACHE_KEYS.userById(params.studentId));
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { ok: true };
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  // =========================
+  // ACADEMIC PROMOTION & ATTEMPTS
+  // =========================
+  async getStudentAttemptsByStudentId(studentId: number): Promise<StudentSubjectAttempt[]> {
+    if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
+      return store.studentSubjectAttempts
+        .filter((a) => a.studentId === studentId)
+        .sort((a, b) => a.attemptNumber - b.attemptNumber || a.id - b.id);
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('StudentId', sql.Int, studentId)
+      .query(`
+        SELECT Id, StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+               Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+               SourceGradeRecordId, CreatedByUserId, CreatedByName, CreatedAtUtc,
+               UpdatedByUserId, UpdatedByName, UpdatedAtUtc
+        FROM dbo.StudentSubjectAttempts
+        WHERE StudentId = @StudentId
+        ORDER BY SubjectId ASC, AttemptNumber ASC, Id ASC
+      `);
+    return res.recordset.map(mapAttemptRow);
+  },
+
+  async getAllAttemptsForStudents(studentIds: number[]): Promise<StudentSubjectAttempt[]> {
+    if (studentIds.length === 0) return [];
+    if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
+      const set = new Set(studentIds);
+      return store.studentSubjectAttempts
+        .filter((a) => set.has(a.studentId))
+        .sort((a, b) => a.attemptNumber - b.attemptNumber || a.id - b.id);
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const req = pool.request();
+    const placeholders = studentIds.map((id, i) => {
+      const p = `Sid${i}`;
+      req.input(p, sql.Int, id);
+      return `@${p}`;
+    });
+    const res = await req.query(`
+      SELECT Id, StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+             Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+             SourceGradeRecordId, CreatedByUserId, CreatedByName, CreatedAtUtc,
+             UpdatedByUserId, UpdatedByName, UpdatedAtUtc
+      FROM dbo.StudentSubjectAttempts
+      WHERE StudentId IN (${placeholders.join(', ')})
+      ORDER BY StudentId ASC, SubjectId ASC, AttemptNumber ASC, Id ASC
+    `);
+    return res.recordset.map(mapAttemptRow);
+  },
+
+  async recordSubjectRetakeAttempt(params: {
+    studentId: number;
+    subjectId: number;
+    academicYear: number;
+    examRound: ExamRoundType;
+    score: number;
+    attemptDate: string;
+    isPublished: boolean;
+    actorUserId: number | null;
+    actorName: string;
+  }): Promise<{ ok: true; attempt: StudentSubjectAttempt } | { ok: false; error: string }> {
+    const [student, subject] = await Promise.all([
+      this.getUserById(params.studentId),
+      this.getSubjectById(params.subjectId),
+    ]);
+    if (!student || student.roleId !== 3) {
+      return { ok: false, error: 'الطالب المحدد غير موجود.' };
+    }
+    if (!subject) {
+      return { ok: false, error: 'المادة الدراسية المحددة غير موجودة.' };
+    }
+    if (!Number.isFinite(params.score) || params.score < 0 || params.score > subject.maxScore) {
+      return { ok: false, error: `يجب أن تكون الدرجة بين 0 و ${subject.maxScore}.` };
+    }
+    if (![1, 2, 3].includes(params.examRound)) {
+      return { ok: false, error: 'نوع الدور غير صالح.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const attemptDate = params.attemptDate.trim() || nowIso.slice(0, 10);
+
+    if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
+      const prevAttempts = store.studentSubjectAttempts.filter(
+        (a) => a.studentId === params.studentId && a.subjectId === params.subjectId
+      );
+      const nextNum = prevAttempts.reduce((m, a) => Math.max(m, a.attemptNumber), 0) + 1;
+      const attempt: StudentSubjectAttempt = {
+        id: store.nextId('subjectAttempt'),
+        studentId: params.studentId,
+        subjectId: params.subjectId,
+        originalGradeId: subject.gradeId,
+        academicYear: params.academicYear,
+        examRound: params.examRound,
+        attemptNumber: nextNum,
+        score: params.score,
+        maxScoreAtAttempt: subject.maxScore,
+        minScoreAtAttempt: subject.minScore,
+        attemptDate,
+        isPublished: params.isPublished,
+        sourceGradeRecordId: null,
+        createdByUserId: params.actorUserId,
+        createdByName: params.actorName,
+        createdAt: nowIso,
+        updatedByUserId: null,
+        updatedByName: null,
+        updatedAt: null,
+      };
+      store.studentSubjectAttempts.push(attempt);
+      appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return { ok: true, attempt };
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('StudentId', sql.Int, params.studentId)
+      .input('SubjectId', sql.Int, params.subjectId)
+      .input('OriginalGradeId', sql.Int, subject.gradeId)
+      .input('AcademicYear', sql.Int, params.academicYear)
+      .input('ExamRound', sql.Int, params.examRound)
+      .input('Score', sql.Float, params.score)
+      .input('MaxScore', sql.Float, subject.maxScore)
+      .input('MinScore', sql.Float, subject.minScore)
+      .input('AttemptDate', sql.NVarChar(30), attemptDate)
+      .input('IsPublished', sql.Bit, params.isPublished)
+      .input('CreatedByUserId', sql.Int, params.actorUserId)
+      .input('CreatedByName', sql.NVarChar(200), params.actorName)
+      .query(`
+        DECLARE @NextAttempt INT = (
+          SELECT ISNULL(MAX(AttemptNumber), 0) + 1
+          FROM dbo.StudentSubjectAttempts
+          WHERE StudentId = @StudentId AND SubjectId = @SubjectId
+        );
+        INSERT INTO dbo.StudentSubjectAttempts (
+          StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+          Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+          SourceGradeRecordId, CreatedByUserId, CreatedByName
+        )
+        OUTPUT INSERTED.*
+        VALUES (
+          @StudentId, @SubjectId, @OriginalGradeId, @AcademicYear, @ExamRound, @NextAttempt,
+          @Score, @MaxScore, @MinScore, @AttemptDate, @IsPublished,
+          NULL, @CreatedByUserId, @CreatedByName
+        );
+      `);
+    appCache.invalidate(CACHE_KEYS.GRADE_YEARS);
+    appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+    return { ok: true, attempt: mapAttemptRow(res.recordset[0]) };
+  },
+
+  async publishSubjectAttempt(
+    attemptId: number,
+    actor: { userId: number | null; name: string }
+  ): Promise<boolean> {
+    if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
+      const att = store.studentSubjectAttempts.find((a) => a.id === attemptId);
+      if (!att) return false;
+      att.isPublished = true;
+      att.updatedByUserId = actor.userId;
+      att.updatedByName = actor.name;
+      att.updatedAt = new Date().toISOString();
+      if (att.sourceGradeRecordId) {
+        const g = store.studentSubjectGrades.find((x) => x.id === att.sourceGradeRecordId);
+        if (g) g.isPublished = true;
+      }
+      return true;
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, attemptId)
+      .input('UpdatedByUserId', sql.Int, actor.userId)
+      .input('UpdatedByName', sql.NVarChar(200), actor.name)
+      .query(`
+        UPDATE dbo.StudentSubjectAttempts
+        SET IsPublished = 1,
+            UpdatedByUserId = @UpdatedByUserId,
+            UpdatedByName = @UpdatedByName,
+            UpdatedAtUtc = SYSUTCDATETIME()
+        OUTPUT INSERTED.SourceGradeRecordId AS SourceGradeRecordId
+        WHERE Id = @Id;
+      `);
+    if (res.recordset.length === 0) return false;
+    const srcId = Number(res.recordset[0]?.SourceGradeRecordId ?? 0);
+    if (srcId > 0) {
+      await pool
+        .request()
+        .input('SrcId', sql.Int, srcId)
+        .query('UPDATE dbo.StudentSubjectGrades SET IsPublished = 1 WHERE Id = @SrcId');
+    }
+    return true;
+  },
+
+  async getPromotionHistoryList(
+    academicYear?: number | null
+  ): Promise<AcademicPromotionHistory[]> {
+    if (!isSqlConfigured()) {
+      return store.academicPromotionHistories
+        .filter((h) => academicYear === undefined || academicYear === null || h.academicYear === academicYear)
+        .slice()
+        .sort((a, b) => b.academicYear - a.academicYear || b.id - a.id)
+        .map((h) => {
+          const u = store.getUser(h.studentId);
+          return {
+            ...h,
+            studentCode: u?.code ?? h.studentCode ?? '',
+            studentName: u?.fullName ?? h.studentName ?? `طالب #${h.studentId}`,
+            previousGradeName: formatLevelName(h.previousGradeId),
+            newGradeName: formatLevelName(h.newGradeId),
+            academicYearLabel: formatAcademicYearLabel(h.academicYear),
+          };
+        });
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const req = pool.request();
+    const whereClause =
+      academicYear !== undefined && academicYear !== null
+        ? (req.input('AcademicYear', sql.Int, academicYear), 'WHERE h.AcademicYear = @AcademicYear')
+        : '';
+    const res = await req.query(`
+      SELECT h.*, u.Code AS StudentCode, u.FullName AS StudentName
+      FROM dbo.AcademicPromotionHistories h
+      LEFT JOIN dbo.Users u ON h.StudentId = u.Id
+      ${whereClause}
+      ORDER BY h.AcademicYear DESC, h.Id DESC
+    `);
+    return res.recordset.map(mapPromotionHistoryRow);
+  },
+
+  async getStudentPromotionHistory(studentId: number): Promise<AcademicPromotionHistory[]> {
+    if (!isSqlConfigured()) {
+      return store.academicPromotionHistories
+        .filter((h) => h.studentId === studentId)
+        .slice()
+        .sort((a, b) => b.academicYear - a.academicYear || b.id - a.id)
+        .map((h) => ({
+          ...h,
+          previousGradeName: formatLevelName(h.previousGradeId),
+          newGradeName: formatLevelName(h.newGradeId),
+          academicYearLabel: formatAcademicYearLabel(h.academicYear),
+        }));
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('StudentId', sql.Int, studentId)
+      .query(`
+        SELECT h.*, u.Code AS StudentCode, u.FullName AS StudentName
+        FROM dbo.AcademicPromotionHistories h
+        LEFT JOIN dbo.Users u ON h.StudentId = u.Id
+        WHERE h.StudentId = @StudentId
+        ORDER BY h.AcademicYear DESC, h.Id DESC
+      `);
+    return res.recordset.map(mapPromotionHistoryRow);
+  },
+
+  async getAcademicPromotionPreview(academicYear: number): Promise<{
+    academicYear: number;
+    academicYearLabel: string;
+    readiness: {
+      publishedRound1Count: number;
+      publishedRound2Count: number;
+      publishedRetakeCount: number;
+      unpublishedRound1Count: number;
+      unpublishedRound2Count: number;
+      unpublishedRetakeCount: number;
+      alreadyFinalizedStudentsCount: number;
+      totalActiveStudentsCount: number;
+    };
+    evaluations: StudentPromotionEvaluation[];
+    historyForYear: AcademicPromotionHistory[];
+  }> {
+    const [allUsers, allSubjects, historyForYear] = await Promise.all([
+      this.getAllUsersForManagement(),
+      this.getAllSubjects(),
+      this.getPromotionHistoryList(academicYear),
+    ]);
+
+    const activeStudents = allUsers
+      .filter((u) => u.roleId === 3 && (u.academicStatus ?? 'Active') === 'Active')
+      .sort((a, b) => (a.gradeId ?? 1) - (b.gradeId ?? 1) || a.fullName.localeCompare(b.fullName, 'ar'));
+
+    const allAttempts = await this.getAllAttemptsForStudents(activeStudents.map((s) => s.id));
+    const historyByStudent = new Map<number, AcademicPromotionHistory>(
+      historyForYear.map((h) => [h.studentId, h])
+    );
+
+    const yearAttempts = allAttempts.filter((a) => a.academicYear === academicYear);
+    const readiness = {
+      publishedRound1Count: yearAttempts.filter((a) => a.examRound === 1 && a.isPublished).length,
+      publishedRound2Count: yearAttempts.filter((a) => a.examRound === 2 && a.isPublished).length,
+      publishedRetakeCount: yearAttempts.filter((a) => a.examRound === 3 && a.isPublished).length,
+      unpublishedRound1Count: yearAttempts.filter((a) => a.examRound === 1 && !a.isPublished).length,
+      unpublishedRound2Count: yearAttempts.filter((a) => a.examRound === 2 && !a.isPublished).length,
+      unpublishedRetakeCount: yearAttempts.filter((a) => a.examRound === 3 && !a.isPublished).length,
+      alreadyFinalizedStudentsCount: historyForYear.length,
+      totalActiveStudentsCount: activeStudents.length,
+    };
+
+    const evaluations = activeStudents.map((student) =>
+      evaluateStudentPromotion({
+        student,
+        academicYear,
+        attempts: allAttempts.filter((a) => a.studentId === student.id),
+        subjectsCatalog: allSubjects,
+        existingHistory: historyByStudent.get(student.id) ?? null,
+      })
+    );
+
+    return {
+      academicYear,
+      academicYearLabel: formatAcademicYearLabel(academicYear),
+      readiness,
+      evaluations,
+      historyForYear,
+    };
+  },
+
+  async confirmAcademicPromotions(params: {
+    academicYear: number;
+    studentIds?: number[] | null;
+    actorUserId: number | null;
+    actorName: string;
+  }): Promise<{
+    ok: boolean;
+    promotedCount: number;
+    remainCount: number;
+    graduationEligibleCount: number;
+    skippedAlreadyPromotedCount: number;
+    error?: string;
+  }> {
+    const preview = await this.getAcademicPromotionPreview(params.academicYear);
+    const filterSet =
+      params.studentIds && params.studentIds.length > 0 ? new Set(params.studentIds) : null;
+
+    const candidates = preview.evaluations.filter(
+      (e) => !filterSet || filterSet.has(e.studentId)
+    );
+
+    let promotedCount = 0;
+    let remainCount = 0;
+    let graduationEligibleCount = 0;
+    let skippedAlreadyPromotedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    if (!isSqlConfigured()) {
+      for (const ev of candidates) {
+        const alreadyExists = store.academicPromotionHistories.some(
+          (h) => h.studentId === ev.studentId && h.academicYear === params.academicYear
+        );
+        if (alreadyExists) {
+          skippedAlreadyPromotedCount++;
+          continue;
+        }
+        const carriedIds = ev.unresolvedSubjects.map((s) => s.subjectId);
+        const carriedSummary = ev.unresolvedSubjects
+          .map((s) => `${s.subjectName} (${s.originalGradeName})`)
+          .join('، ');
+
+        store.academicPromotionHistories.push({
+          id: store.nextId('promotionHistory'),
+          studentId: ev.studentId,
+          studentCode: ev.studentCode,
+          studentName: ev.studentName,
+          previousGradeId: ev.currentGradeId,
+          previousGradeName: ev.currentGradeName,
+          newGradeId: ev.newGradeId,
+          newGradeName: ev.newGradeName,
+          academicYear: params.academicYear,
+          academicYearLabel: ev.academicYearLabel,
+          unresolvedSubjectsCount: ev.unresolvedSubjectsCount,
+          passedSubjectsCount: ev.passedSubjectsCount,
+          carriedOverSubjectIds: carriedIds,
+          carriedOverSubjectsSummary: carriedSummary,
+          decision: ev.decision,
+          decisionReason: ev.decisionReason,
+          decisionDate: nowIso,
+          confirmedByUserId: params.actorUserId,
+          confirmedByName: params.actorName,
+        });
+
+        if (ev.decision === 'Promote' || ev.decision === 'PromoteWithCarryOver') {
+          const u = store.getUser(ev.studentId);
+          if (u) u.gradeId = ev.newGradeId;
+          promotedCount++;
+        } else if (ev.decision === 'EligibleForGraduation') {
+          graduationEligibleCount++;
+        } else {
+          remainCount++;
+        }
+      }
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return {
+        ok: true,
+        promotedCount,
+        remainCount,
+        graduationEligibleCount,
+        skippedAlreadyPromotedCount,
+      };
+    }
+
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      for (const ev of candidates) {
+        const dupRes = await new sql.Request(tx)
+          .input('StudentId', sql.Int, ev.studentId)
+          .input('AcademicYear', sql.Int, params.academicYear)
+          .query(`
+            SELECT 1 FROM dbo.AcademicPromotionHistories
+            WHERE StudentId = @StudentId AND AcademicYear = @AcademicYear
+          `);
+        if (dupRes.recordset.length > 0) {
+          skippedAlreadyPromotedCount++;
+          continue;
+        }
+
+        const carriedIds = ev.unresolvedSubjects.map((s) => s.subjectId);
+        const carriedSummary = ev.unresolvedSubjects
+          .map((s) => `${s.subjectName} (${s.originalGradeName})`)
+          .join('، ');
+
+        await new sql.Request(tx)
+          .input('StudentId', sql.Int, ev.studentId)
+          .input('PreviousGradeId', sql.Int, ev.currentGradeId)
+          .input('NewGradeId', sql.Int, ev.newGradeId)
+          .input('AcademicYear', sql.Int, params.academicYear)
+          .input('UnresolvedCount', sql.Int, ev.unresolvedSubjectsCount)
+          .input('PassedCount', sql.Int, ev.passedSubjectsCount)
+          .input('CarriedJson', sql.NVarChar(sql.MAX), JSON.stringify(carriedIds))
+          .input('CarriedSummary', sql.NVarChar(sql.MAX), carriedSummary)
+          .input('Decision', sql.NVarChar(40), ev.decision)
+          .input('DecisionReason', sql.NVarChar(sql.MAX), ev.decisionReason)
+          .input('ConfirmedByUserId', sql.Int, params.actorUserId)
+          .input('ConfirmedByName', sql.NVarChar(200), params.actorName)
+          .query(`
+            INSERT INTO dbo.AcademicPromotionHistories (
+              StudentId, PreviousGradeId, NewGradeId, AcademicYear,
+              UnresolvedSubjectsCount, PassedSubjectsCount,
+              CarriedOverSubjectIdsJson, CarriedOverSubjectsSummary,
+              Decision, DecisionReason, ConfirmedByUserId, ConfirmedByName
+            )
+            VALUES (
+              @StudentId, @PreviousGradeId, @NewGradeId, @AcademicYear,
+              @UnresolvedCount, @PassedCount,
+              @CarriedJson, @CarriedSummary,
+              @Decision, @DecisionReason, @ConfirmedByUserId, @ConfirmedByName
+            );
+          `);
+
+        if (ev.decision === 'Promote' || ev.decision === 'PromoteWithCarryOver') {
+          await new sql.Request(tx)
+            .input('StudentId', sql.Int, ev.studentId)
+            .input('NewGradeId', sql.Int, ev.newGradeId)
+            .query(`
+              UPDATE dbo.Users SET GradeId = @NewGradeId WHERE Id = @StudentId;
+            `);
+          promotedCount++;
+        } else if (ev.decision === 'EligibleForGraduation') {
+          graduationEligibleCount++;
+        } else {
+          remainCount++;
+        }
+        appCache.invalidate(CACHE_KEYS.userById(ev.studentId));
+      }
+
+      await tx.commit();
+      appCache.invalidate(CACHE_KEYS.ADMIN_DASHBOARD_STATS);
+      return {
+        ok: true,
+        promotedCount,
+        remainCount,
+        graduationEligibleCount,
+        skippedAlreadyPromotedCount,
+      };
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
+  },
+
+  async getGradesImportTemplateData(): Promise<GradesTemplateDataset> {
+    let gradesList: Grade[] = [];
+    let allSubjects: Subject[] = [];
+    let allStudents: User[] = [];
+
+    if (!isSqlConfigured()) {
+      gradesList = [...store.grades].sort((a, b) => a.id - b.id);
+      allSubjects = [...store.subjects].sort((a, b) => a.gradeId - b.gradeId || a.id - b.id);
+      allStudents = [...store.users]
+        .filter((u) => u.roleId === 3)
+        .sort((a, b) => a.id - b.id);
+    } else {
+      await ensureUserProfileSchema();
+      const pool = await getSqlPool();
+      const [gRes, sRes, uRes] = await Promise.all([
+        pool.request().query('SELECT Id, Name FROM dbo.Grades ORDER BY Id ASC'),
+        pool
+          .request()
+          .query('SELECT Id, Name, MaxScore, MinScore, GradeId FROM dbo.Subjects ORDER BY GradeId ASC, Id ASC'),
+        pool
+          .request()
+          .query(
+            'SELECT Id, Code, FullName, NationalId, Email, PasswordHash, RoleId, GradeId, ProfilePicture, AcademicStatus, GraduationDate, GraduationYear, GraduationNotes FROM dbo.Users WHERE RoleId = 3 ORDER BY Id ASC'
+          ),
+      ]);
+      gradesList = gRes.recordset.map((r) => ({ id: Number(r.Id), name: String(r.Name) }));
+      allSubjects = sRes.recordset.map(mapSubjectRow);
+      allStudents = uRes.recordset.map(mapUserRow);
+    }
+
+    const gradeMap = new Map<number, Grade>(gradesList.map((g) => [g.id, g]));
+    const targetGradeIds = Array.from(new Set([...gradesList.map((g) => g.id), 1, 2, 3, 4]))
+      .filter((id) => id >= 1 && id <= 5)
+      .sort((a, b) => a - b);
+
+    const rows: GradesTemplateRow[] = [];
+    const coverage: GradesTemplateLevelCoverage[] = [];
+    const notices: string[] = [];
+
+    for (const gradeId of targetGradeIds) {
+      const gradeRow = gradeMap.get(gradeId);
+      const gradeName = gradeRow?.name || getLevelDisplayLabel(gradeId);
+      const levelLabel = getLevelDisplayLabel(gradeId);
+      const levelSubjects = allSubjects.filter((s) => s.gradeId === gradeId);
+
+      // For levels 1..4 prefer Active students; for level 5 (Graduates) check Graduate/GradeId=5 students
+      const levelStudents =
+        gradeId === 5
+          ? allStudents.filter(
+              (u) => u.gradeId === 5 || (u.academicStatus ?? 'Active') === 'Graduate'
+            )
+          : allStudents.filter(
+              (u) =>
+                u.gradeId === gradeId &&
+                (u.academicStatus ?? 'Active') !== 'Graduate' &&
+                (u.academicStatus ?? 'Active') !== 'Withdrawn'
+            );
+
+      const repStudent = levelStudents[0] ?? null;
+      const hasStudents = repStudent !== null;
+      const hasSubjects = levelSubjects.length > 0;
+
+      if (gradeId === 5 && !hasSubjects) {
+        const notice = hasStudents
+          ? `${levelLabel}: يوجد ${levelStudents.length} خريج مسجل، لكن جدول المواد لا يحتوي على مواد دراسية مخصصة لمستوى الخريجين (نظام الدرجات الحالي يغطي الفرق 1 إلى 4 فقط).`
+          : `${levelLabel}: لا توجد مواد دراسية مسجلة لمستوى الخريجين في جدول المواد (غير مطبق على نظام الدرجات الحالي).`;
+        coverage.push({
+          gradeId,
+          levelLabel,
+          gradeName,
+          hasStudents,
+          hasSubjects,
+          representativeStudent: repStudent
+            ? { id: repStudent.id, code: repStudent.code, fullName: repStudent.fullName, gradeId }
+            : null,
+          subjectCount: 0,
+          rowCount: 0,
+          included: false,
+          notice,
+        });
+        notices.push(notice);
+        continue;
+      }
+
+      if (!hasStudents || !hasSubjects) {
+        let notice = '';
+        if (!hasStudents && !hasSubjects) {
+          notice = `${levelLabel}: لا يوجد طلاب مسجلون ولا مواد دراسية مسندة لهذه الفرقة في قاعدة البيانات.`;
+        } else if (!hasStudents) {
+          notice = `${levelLabel}: لا يوجد طلاب مسجلون حالياً في قاعدة البيانات (رغم وجود ${levelSubjects.length} مادة مسندة للفرقة).`;
+        } else {
+          notice = `${levelLabel}: لا توجد مواد دراسية مسندة لهذه الفرقة في جدول المواد.`;
+        }
+        coverage.push({
+          gradeId,
+          levelLabel,
+          gradeName,
+          hasStudents,
+          hasSubjects,
+          representativeStudent: repStudent
+            ? {
+                id: repStudent.id,
+                code: repStudent.code,
+                fullName: repStudent.fullName,
+                gradeId: repStudent.gradeId ?? gradeId,
+              }
+            : null,
+          subjectCount: levelSubjects.length,
+          rowCount: 0,
+          included: false,
+          notice,
+        });
+        notices.push(notice);
+        continue;
+      }
+
+      for (const subj of levelSubjects) {
+        rows.push({
+          studentCode: repStudent.code,
+          studentName: repStudent.fullName,
+          academicLevel: gradeName,
+          gradeId,
+          subjectName: subj.name,
+          maxScore: subj.maxScore,
+          minScore: subj.minScore,
+          academicYearLabel: DEFAULT_TEMPLATE_YEAR_LABEL,
+          examRound: 1,
+        });
+      }
+
+      coverage.push({
+        gradeId,
+        levelLabel,
+        gradeName,
+        hasStudents: true,
+        hasSubjects: true,
+        representativeStudent: {
+          id: repStudent.id,
+          code: repStudent.code,
+          fullName: repStudent.fullName,
+          gradeId: repStudent.gradeId ?? gradeId,
+        },
+        subjectCount: levelSubjects.length,
+        rowCount: levelSubjects.length,
+        included: true,
+        notice: null,
+      });
+    }
+
+    return {
+      defaultYear: DEFAULT_TEMPLATE_YEAR,
+      defaultYearLabel: DEFAULT_TEMPLATE_YEAR_LABEL,
+      defaultRound: 1,
+      rows,
+      coverage,
+      notices,
+    };
+  },
 };
 
 let userProfileSchemaEnsured = false;
@@ -4339,6 +6720,77 @@ async function ensureUserProfileSchema(): Promise<void> {
         IF COL_LENGTH('dbo.Users', 'ProfilePicture') IS NULL
         BEGIN
             ALTER TABLE dbo.Users ADD ProfilePicture NVARCHAR(500) NULL;
+        END;
+
+        IF COL_LENGTH('dbo.Users', 'AcademicStatus') IS NULL
+        BEGIN
+            ALTER TABLE dbo.Users ADD AcademicStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_Users_AcademicStatus DEFAULT (N'Active');
+        END;
+
+        IF COL_LENGTH('dbo.Users', 'GraduationDate') IS NULL
+        BEGIN
+            ALTER TABLE dbo.Users ADD GraduationDate NVARCHAR(20) NULL;
+        END;
+
+        IF COL_LENGTH('dbo.Users', 'GraduationYear') IS NULL
+        BEGIN
+            ALTER TABLE dbo.Users ADD GraduationYear INT NULL;
+        END;
+
+        IF COL_LENGTH('dbo.Users', 'GraduationNotes') IS NULL
+        BEGIN
+            ALTER TABLE dbo.Users ADD GraduationNotes NVARCHAR(MAX) NULL;
+        END;
+
+        IF OBJECT_ID('dbo.StudentAdmissionProfiles', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.StudentAdmissionProfiles (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_StudentAdmissionProfiles PRIMARY KEY,
+                StudentId INT NOT NULL,
+                ApplicationNumber NVARCHAR(60) NULL,
+                ApplicationDate NVARCHAR(20) NULL,
+                FullNameEnglish NVARCHAR(200) NULL,
+                DateOfBirth NVARCHAR(20) NULL,
+                PlaceOfBirth NVARCHAR(150) NULL,
+                Gender NVARCHAR(20) NULL,
+                Address NVARCHAR(400) NULL,
+                MobileNumber NVARCHAR(40) NULL,
+                ParentName NVARCHAR(200) NULL,
+                ParentMobile NVARCHAR(40) NULL,
+                PreviousQualification NVARCHAR(250) NULL,
+                PreviousSchool NVARCHAR(250) NULL,
+                ChurchName NVARCHAR(200) NULL,
+                Diocese NVARCHAR(200) NULL,
+                ConfessionFather NVARCHAR(200) NULL,
+                AdmissionNotes NVARCHAR(MAX) NULL,
+                AdmissionStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_StudentAdmissionProfiles_Status DEFAULT (N'Accepted'),
+                SourceAdmissionRequestId INT NULL,
+                DocumentsJson NVARCHAR(MAX) NOT NULL CONSTRAINT DF_StudentAdmissionProfiles_Docs DEFAULT (N'[]'),
+                CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_StudentAdmissionProfiles_Created DEFAULT (SYSUTCDATETIME()),
+                UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_StudentAdmissionProfiles_Updated DEFAULT (SYSUTCDATETIME()),
+                CONSTRAINT UQ_StudentAdmissionProfiles_StudentId UNIQUE (StudentId),
+                CONSTRAINT FK_StudentAdmissionProfiles_Users
+                    FOREIGN KEY (StudentId) REFERENCES dbo.Users(Id) ON DELETE CASCADE
+            );
+        END;
+
+        IF OBJECT_ID('dbo.StudentStatusAuditLogs', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.StudentStatusAuditLogs (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_StudentStatusAuditLogs PRIMARY KEY,
+                StudentId INT NOT NULL,
+                FromStatus NVARCHAR(20) NOT NULL,
+                ToStatus NVARCHAR(20) NOT NULL,
+                ActionType NVARCHAR(30) NOT NULL,
+                Reason NVARCHAR(MAX) NOT NULL,
+                GraduationDate NVARCHAR(20) NULL,
+                GraduationYear INT NULL,
+                ChangedByUserId INT NULL,
+                ChangedByName NVARCHAR(200) NOT NULL,
+                ChangedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_StudentStatusAuditLogs_At DEFAULT (SYSUTCDATETIME()),
+                CONSTRAINT FK_StudentStatusAuditLogs_Users
+                    FOREIGN KEY (StudentId) REFERENCES dbo.Users(Id) ON DELETE CASCADE
+            );
         END;
       `);
       userProfileSchemaEnsured = true;
@@ -4884,4 +7336,315 @@ async function ensureCmsTables(): Promise<void> {
   }
   await cmsSchemaPromise;
 }
+
+function syncInMemoryMissingAttempts(): void {
+  const existingSourceIds = new Set<number>();
+  const maxAttemptByKey = new Map<string, number>();
+
+  for (const att of store.studentSubjectAttempts) {
+    if (att.sourceGradeRecordId !== null && att.sourceGradeRecordId !== undefined) {
+      existingSourceIds.add(att.sourceGradeRecordId);
+    }
+    const key = `${att.studentId}:${att.subjectId}`;
+    const prev = maxAttemptByKey.get(key) ?? 0;
+    if (att.attemptNumber > prev) {
+      maxAttemptByKey.set(key, att.attemptNumber);
+    }
+  }
+
+  const orderedGrades = store.studentSubjectGrades
+    .slice()
+    .sort((a, b) => a.year - b.year || a.round - b.round || a.id - b.id);
+
+  const nowIso = new Date().toISOString();
+  const todayIso = nowIso.slice(0, 10);
+
+  for (const g of orderedGrades) {
+    if (existingSourceIds.has(g.id)) continue;
+    const key = `${g.studentId}:${g.subjectId}`;
+    const nextAttempt = (maxAttemptByKey.get(key) ?? 0) + 1;
+    maxAttemptByKey.set(key, nextAttempt);
+    existingSourceIds.add(g.id);
+
+    const sub = store.getSubject(g.subjectId);
+    const yr = normalizeStoredAcademicYear(g.year);
+    const round: ExamRoundType = g.round === 2 ? 2 : g.round === 3 ? 3 : 1;
+
+    store.studentSubjectAttempts.push({
+      id: store.nextId('subjectAttempt'),
+      studentId: g.studentId,
+      subjectId: g.subjectId,
+      originalGradeId: g.gradeId > 0 ? g.gradeId : sub?.gradeId ?? 1,
+      academicYear: yr,
+      examRound: round,
+      attemptNumber: nextAttempt,
+      score: g.score,
+      maxScoreAtAttempt: sub?.maxScore ?? 100,
+      minScoreAtAttempt: sub?.minScore ?? 50,
+      attemptDate: todayIso,
+      isPublished: Boolean(g.isPublished),
+      sourceGradeRecordId: g.id,
+      createdByUserId: null,
+      createdByName: 'النظام',
+      createdAt: nowIso,
+      updatedByUserId: null,
+      updatedByName: null,
+      updatedAt: null,
+    });
+  }
+}
+
+function mapAttemptRow(r: Record<string, any>): StudentSubjectAttempt {
+  const roundRaw = Number(r.ExamRound ?? 1);
+  const examRound: ExamRoundType = roundRaw === 2 ? 2 : roundRaw === 3 ? 3 : 1;
+  return {
+    id: Number(r.Id),
+    studentId: Number(r.StudentId),
+    subjectId: Number(r.SubjectId),
+    originalGradeId: Number(r.OriginalGradeId ?? 1),
+    academicYear: normalizeStoredAcademicYear(r.AcademicYear),
+    examRound,
+    attemptNumber: Number(r.AttemptNumber ?? 1),
+    score: Number(r.Score ?? 0),
+    maxScoreAtAttempt: Number(r.MaxScoreAtAttempt ?? 100),
+    minScoreAtAttempt: Number(r.MinScoreAtAttempt ?? 50),
+    attemptDate: String(r.AttemptDate ?? '').slice(0, 30),
+    isPublished: Boolean(r.IsPublished),
+    sourceGradeRecordId:
+      r.SourceGradeRecordId !== null && r.SourceGradeRecordId !== undefined
+        ? Number(r.SourceGradeRecordId)
+        : null,
+    createdByUserId:
+      r.CreatedByUserId !== null && r.CreatedByUserId !== undefined
+        ? Number(r.CreatedByUserId)
+        : null,
+    createdByName: String(r.CreatedByName ?? 'الإدارة'),
+    createdAt: r.CreatedAtUtc ? new Date(r.CreatedAtUtc).toISOString() : new Date().toISOString(),
+    updatedByUserId:
+      r.UpdatedByUserId !== null && r.UpdatedByUserId !== undefined
+        ? Number(r.UpdatedByUserId)
+        : null,
+    updatedByName: r.UpdatedByName ? String(r.UpdatedByName) : null,
+    updatedAt: r.UpdatedAtUtc ? new Date(r.UpdatedAtUtc).toISOString() : null,
+  };
+}
+
+function mapPromotionHistoryRow(r: Record<string, any>): AcademicPromotionHistory {
+  let carriedIds: number[] = [];
+  try {
+    const parsed = JSON.parse(String(r.CarriedOverSubjectIdsJson ?? '[]'));
+    if (Array.isArray(parsed)) {
+      carriedIds = parsed.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0);
+    }
+  } catch {
+    carriedIds = [];
+  }
+
+  const prevGradeId = Number(r.PreviousGradeId ?? 1);
+  const newGradeId = Number(r.NewGradeId ?? prevGradeId);
+  const academicYear = normalizeStoredAcademicYear(r.AcademicYear);
+  const decisionRaw = String(r.Decision ?? 'Remain') as PromotionDecisionType;
+
+  return {
+    id: Number(r.Id),
+    studentId: Number(r.StudentId),
+    studentCode: r.StudentCode ? String(r.StudentCode) : '',
+    studentName: r.StudentName ? String(r.StudentName) : `طالب #${r.StudentId}`,
+    previousGradeId: prevGradeId,
+    previousGradeName: formatLevelName(prevGradeId),
+    newGradeId,
+    newGradeName: formatLevelName(newGradeId),
+    academicYear,
+    academicYearLabel: formatAcademicYearLabel(academicYear),
+    unresolvedSubjectsCount: Number(r.UnresolvedSubjectsCount ?? 0),
+    passedSubjectsCount: Number(r.PassedSubjectsCount ?? 0),
+    carriedOverSubjectIds: carriedIds,
+    carriedOverSubjectsSummary: String(r.CarriedOverSubjectsSummary ?? ''),
+    decision: decisionRaw,
+    decisionReason: String(r.DecisionReason ?? ''),
+    decisionDate: r.DecisionDateUtc
+      ? new Date(r.DecisionDateUtc).toISOString()
+      : new Date().toISOString(),
+    confirmedByUserId:
+      r.ConfirmedByUserId !== null && r.ConfirmedByUserId !== undefined
+        ? Number(r.ConfirmedByUserId)
+        : null,
+    confirmedByName: String(r.ConfirmedByName ?? 'الإدارة'),
+  };
+}
+
+let promotionSchemaEnsured = false;
+let promotionSchemaPromise: Promise<void> | null = null;
+
+async function ensurePromotionAndAttemptSchema(): Promise<void> {
+  if (promotionSchemaEnsured) return;
+  if (!promotionSchemaPromise) {
+    promotionSchemaPromise = (async () => {
+      await ensureAcademicYearReconciled();
+      const pool = await getSqlPool();
+      const caps = await getGradeSchemaCaps();
+      const roundExpr = caps.hasRound ? 'ISNULL(ssg.[Round], 1)' : '1';
+      const pubExpr = caps.hasIsPublished ? 'ISNULL(ssg.IsPublished, CAST(1 AS BIT))' : 'CAST(1 AS BIT)';
+
+      await pool.request().query(`
+        IF OBJECT_ID('dbo.StudentSubjectAttempts', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.StudentSubjectAttempts (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_StudentSubjectAttempts PRIMARY KEY,
+                StudentId INT NOT NULL,
+                SubjectId INT NOT NULL,
+                OriginalGradeId INT NOT NULL,
+                AcademicYear INT NOT NULL,
+                ExamRound INT NOT NULL CONSTRAINT DF_StudentSubjectAttempts_Round DEFAULT (1),
+                AttemptNumber INT NOT NULL,
+                Score FLOAT NOT NULL,
+                MaxScoreAtAttempt FLOAT NOT NULL CONSTRAINT DF_StudentSubjectAttempts_MaxScore DEFAULT (100),
+                MinScoreAtAttempt FLOAT NOT NULL CONSTRAINT DF_StudentSubjectAttempts_MinScore DEFAULT (50),
+                AttemptDate NVARCHAR(30) NOT NULL,
+                IsPublished BIT NOT NULL CONSTRAINT DF_StudentSubjectAttempts_IsPub DEFAULT (0),
+                SourceGradeRecordId INT NULL,
+                CreatedByUserId INT NULL,
+                CreatedByName NVARCHAR(200) NOT NULL CONSTRAINT DF_StudentSubjectAttempts_CreatedBy DEFAULT (N'النظام'),
+                CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_StudentSubjectAttempts_CreatedAt DEFAULT (SYSUTCDATETIME()),
+                UpdatedByUserId INT NULL,
+                UpdatedByName NVARCHAR(200) NULL,
+                UpdatedAtUtc DATETIME2 NULL,
+                CONSTRAINT CK_StudentSubjectAttempts_Round CHECK (ExamRound IN (1, 2, 3)),
+                CONSTRAINT UQ_StudentSubjectAttempts_StuSubNum UNIQUE (StudentId, SubjectId, AttemptNumber),
+                CONSTRAINT FK_StudentSubjectAttempts_Users FOREIGN KEY (StudentId) REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+                CONSTRAINT FK_StudentSubjectAttempts_Subjects FOREIGN KEY (SubjectId) REFERENCES dbo.Subjects(Id)
+            );
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.indexes
+            WHERE name = 'IX_StudentSubjectAttempts_Student_Year_Pub'
+              AND object_id = OBJECT_ID('dbo.StudentSubjectAttempts')
+        )
+        BEGIN
+            CREATE NONCLUSTERED INDEX IX_StudentSubjectAttempts_Student_Year_Pub
+            ON dbo.StudentSubjectAttempts (StudentId, AcademicYear, IsPublished, SubjectId, AttemptNumber);
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.indexes
+            WHERE name = 'IX_StudentSubjectAttempts_Subject_Year'
+              AND object_id = OBJECT_ID('dbo.StudentSubjectAttempts')
+        )
+        BEGIN
+            CREATE NONCLUSTERED INDEX IX_StudentSubjectAttempts_Subject_Year
+            ON dbo.StudentSubjectAttempts (SubjectId, AcademicYear, ExamRound);
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.indexes
+            WHERE name = 'IX_StudentSubjectAttempts_SourceGradeRecordId'
+              AND object_id = OBJECT_ID('dbo.StudentSubjectAttempts')
+        )
+        BEGIN
+            CREATE NONCLUSTERED INDEX IX_StudentSubjectAttempts_SourceGradeRecordId
+            ON dbo.StudentSubjectAttempts (SourceGradeRecordId)
+            WHERE SourceGradeRecordId IS NOT NULL;
+        END;
+
+        IF OBJECT_ID('dbo.AcademicPromotionHistories', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.AcademicPromotionHistories (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AcademicPromotionHistories PRIMARY KEY,
+                StudentId INT NOT NULL,
+                PreviousGradeId INT NOT NULL,
+                NewGradeId INT NOT NULL,
+                AcademicYear INT NOT NULL,
+                UnresolvedSubjectsCount INT NOT NULL CONSTRAINT DF_AcademicPromotionHistories_Unres DEFAULT (0),
+                PassedSubjectsCount INT NOT NULL CONSTRAINT DF_AcademicPromotionHistories_Pass DEFAULT (0),
+                CarriedOverSubjectIdsJson NVARCHAR(MAX) NOT NULL CONSTRAINT DF_AcademicPromotionHistories_CarriedJson DEFAULT (N'[]'),
+                CarriedOverSubjectsSummary NVARCHAR(MAX) NOT NULL CONSTRAINT DF_AcademicPromotionHistories_CarriedSum DEFAULT (N''),
+                Decision NVARCHAR(40) NOT NULL,
+                DecisionReason NVARCHAR(MAX) NOT NULL CONSTRAINT DF_AcademicPromotionHistories_Reason DEFAULT (N''),
+                DecisionDateUtc DATETIME2 NOT NULL CONSTRAINT DF_AcademicPromotionHistories_Date DEFAULT (SYSUTCDATETIME()),
+                ConfirmedByUserId INT NULL,
+                ConfirmedByName NVARCHAR(200) NOT NULL CONSTRAINT DF_AcademicPromotionHistories_By DEFAULT (N'الإدارة'),
+                CONSTRAINT UQ_AcademicPromotionHistories_StuYear UNIQUE (StudentId, AcademicYear),
+                CONSTRAINT FK_AcademicPromotionHistories_Users FOREIGN KEY (StudentId) REFERENCES dbo.Users(Id) ON DELETE CASCADE
+            );
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.indexes
+            WHERE name = 'IX_AcademicPromotionHistories_Year_Decision'
+              AND object_id = OBJECT_ID('dbo.AcademicPromotionHistories')
+        )
+        BEGIN
+            CREATE NONCLUSTERED INDEX IX_AcademicPromotionHistories_Year_Decision
+            ON dbo.AcademicPromotionHistories (AcademicYear, Decision);
+        END;
+
+        IF OBJECT_ID('dbo.StudentSubjectGrades', 'U') IS NOT NULL
+        BEGIN
+            ;WITH MissingGrades AS (
+                SELECT
+                    ssg.Id AS GradeRecordId,
+                    ssg.StudentId,
+                    ssg.SubjectId,
+                    CASE WHEN ssg.GradeId > 0 THEN ssg.GradeId ELSE ISNULL(sub.GradeId, 1) END AS OriginalGradeId,
+                    CASE WHEN ISNULL(ssg.[Year], 0) = 0 THEN 2025 ELSE ssg.[Year] END AS AcademicYear,
+                    CASE WHEN ${roundExpr} IN (1, 2, 3) THEN ${roundExpr} ELSE 1 END AS ExamRound,
+                    ssg.Score,
+                    ISNULL(sub.MaxScore, 100) AS MaxScoreAtAttempt,
+                    ISNULL(sub.MinScore, 50) AS MinScoreAtAttempt,
+                    ${pubExpr} AS IsPublished,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY ssg.StudentId, ssg.SubjectId
+                        ORDER BY CASE WHEN ISNULL(ssg.[Year], 0) = 0 THEN 2025 ELSE ssg.[Year] END ASC,
+                                 ${roundExpr} ASC,
+                                 ssg.Id ASC
+                    ) AS RowNum
+                FROM dbo.StudentSubjectGrades ssg
+                LEFT JOIN dbo.Subjects sub ON ssg.SubjectId = sub.Id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM dbo.StudentSubjectAttempts att
+                    WHERE att.SourceGradeRecordId = ssg.Id
+                )
+            ),
+            BaseAttempt AS (
+                SELECT
+                    StudentId,
+                    SubjectId,
+                    ISNULL(MAX(AttemptNumber), 0) AS BaseNum
+                FROM dbo.StudentSubjectAttempts
+                GROUP BY StudentId, SubjectId
+            )
+            INSERT INTO dbo.StudentSubjectAttempts (
+                StudentId, SubjectId, OriginalGradeId, AcademicYear, ExamRound, AttemptNumber,
+                Score, MaxScoreAtAttempt, MinScoreAtAttempt, AttemptDate, IsPublished,
+                SourceGradeRecordId, CreatedByName
+            )
+            SELECT
+                m.StudentId,
+                m.SubjectId,
+                m.OriginalGradeId,
+                m.AcademicYear,
+                m.ExamRound,
+                ISNULL(b.BaseNum, 0) + m.RowNum AS AttemptNumber,
+                m.Score,
+                m.MaxScoreAtAttempt,
+                m.MinScoreAtAttempt,
+                CONVERT(NVARCHAR(10), SYSUTCDATETIME(), 23),
+                m.IsPublished,
+                m.GradeRecordId,
+                N'ترحيل تلقائي للسجل التاريخي'
+            FROM MissingGrades m
+            LEFT JOIN BaseAttempt b ON b.StudentId = m.StudentId AND b.SubjectId = m.SubjectId;
+        END;
+      `);
+
+      promotionSchemaEnsured = true;
+    })().catch((err) => {
+      promotionSchemaPromise = null;
+      throw err;
+    });
+  }
+  await promotionSchemaPromise;
+}
+
 

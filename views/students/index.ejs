@@ -23,26 +23,34 @@
 
     .btn-adm-primary {
         display: inline-flex; align-items: center; gap: .4rem;
-        background: #6F4E37; color: #fff; padding: .5rem 1.1rem;
+        background: #6F4E37; color: #fff; padding: .5rem 1.05rem;
         border-radius: 9px; font-size: .83rem; font-weight: 600;
         text-decoration: none; border: none; cursor: pointer; transition: background .2s;
     }
     .btn-adm-primary:hover { background: #4B3621; color: #fff; }
     .btn-adm-secondary {
         display: inline-flex; align-items: center; gap: .4rem;
-        background: #A67B5B; color: #fff; padding: .5rem 1.1rem;
+        background: #A67B5B; color: #fff; padding: .5rem 1.05rem;
+        border-radius: 9px; font-size: .83rem; font-weight: 600;
+        text-decoration: none; border: none; transition: background .2s; cursor: pointer;
+    }
+    .btn-adm-secondary:hover { background: #8B6B4F; color: #fff; }
+    .btn-adm-purple {
+        display: inline-flex; align-items: center; gap: .4rem;
+        background: #5B21B6; color: #fff; padding: .5rem 1.05rem;
         border-radius: 9px; font-size: .83rem; font-weight: 600;
         text-decoration: none; border: none; transition: background .2s;
     }
-    .btn-adm-secondary:hover { background: #8B6B4F; color: #fff; }
+    .btn-adm-purple:hover { background: #4C1D95; color: #fff; }
 
     .adm-content { padding: 1.5rem; }
     .summary-strip { display: flex; gap: .85rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
     .ss-box {
         background: var(--card); border: 1px solid var(--border);
         border-radius: var(--radius); padding: .85rem 1.25rem;
-        flex: 1; min-width: 120px; box-shadow: var(--shadow);
+        flex: 1; min-width: 140px; box-shadow: var(--shadow);
         display: flex; align-items: center; gap: .75rem;
+        text-decoration: none; color: inherit;
     }
     .ss-icon {
         width: 38px; height: 38px; border-radius: 9px;
@@ -70,13 +78,13 @@
     .adm-table { margin: 0; }
     .adm-table thead th {
         background: rgba(111,78,55,.08); color: var(--navy);
-        font-size: .72rem; font-weight: 700; letter-spacing: .06em;
-        text-transform: uppercase; border-bottom: 2px solid var(--border);
-        padding: .85rem 1.1rem; white-space: nowrap;
+        font-size: .72rem; font-weight: 700; letter-spacing: .04em;
+        border-bottom: 2px solid var(--border);
+        padding: .85rem 1rem; white-space: nowrap;
     }
     .adm-table tbody td {
-        padding: .85rem 1.1rem; vertical-align: middle;
-        border-bottom: 1px solid var(--border); font-size: .875rem; color: #374151;
+        padding: .8rem 1rem; vertical-align: middle;
+        border-bottom: 1px solid var(--border); font-size: .86rem; color: #374151;
     }
     .adm-table tbody tr:last-child td { border-bottom: none; }
     .adm-table tbody tr:hover { background: rgba(198,156,109,.08); }
@@ -91,52 +99,67 @@
     .stu-name { font-weight: 600; color: #1e2535; font-size: .9rem; }
     .stu-code { font-size: .74rem; color: #8B7355; margin-top: .05rem; }
 
-    .role-badge { display: inline-block; padding: .25rem .7rem; border-radius: 20px; font-size: .74rem; font-weight: 600; }
+    .role-badge { display: inline-block; padding: .24rem .68rem; border-radius: 20px; font-size: .73rem; font-weight: 600; }
     .role-admin { background: rgba(111,78,55,.15); color: #5C4033; }
     .role-student { background: rgba(198,156,109,.15); color: #8B5E34; }
     .grade-badge {
         display: inline-flex; align-items: center; gap: .3rem;
-        padding: .25rem .7rem; border-radius: 20px;
-        background: rgba(198,156,109,.18); color: #8B5E34; font-size: .74rem; font-weight: 600;
+        padding: .24rem .68rem; border-radius: 20px;
+        background: rgba(198,156,109,.18); color: #8B5E34; font-size: .73rem; font-weight: 600;
     }
+    .status-pill {
+        display: inline-flex; align-items: center; gap: .25rem;
+        padding: .22rem .65rem; border-radius: 20px; font-size: .72rem; font-weight: 700;
+    }
+    .status-active { background: #DCFCE7; color: #166534; }
+    .status-graduate { background: #EDE9FE; color: #5B21B6; }
+    .status-withdrawn { background: #FEE2E2; color: #991B1B; }
     .action-btn {
         display: inline-flex; align-items: center; justify-content: center;
         width: 30px; height: 30px; border-radius: 7px; text-decoration: none; font-size: .82rem;
     }
     .action-edit { background: rgba(166,123,91,.15); color: #6F4E37; }
+    .action-grad { background: rgba(91,33,182,.12); color: #5B21B6; }
     .action-delete { background: rgba(220,38,38,.1); color: #dc2626; }
 
     .empty-state { text-align: center; padding: 3.5rem 1rem; }
     .empty-state i { font-size: 2.5rem; color: #d1d5db; display: block; margin-bottom: .75rem; }
     .empty-state p { color: #6b7280; font-size: .9rem; }
-
-    .table-footer {
-        padding: .85rem 1.25rem; border-top: 1px solid var(--border);
-        display: flex; align-items: center; justify-content: space-between;
-        font-size: .78rem; color: #8B7355; flex-wrap: wrap; gap: .5rem;
-    }
-    .pagination-wrapper { display: flex; align-items: center; gap: 10px; }
-    .pagination-wrapper button { min-width: 40px; }
 </style>
 
 <%
   const _pg = typeof pagination !== 'undefined' && pagination ? pagination : { totalCount: students.length, page: 1, pageSize: 20, startItem: 1, endItem: students.length };
-  const _filters = typeof filters !== 'undefined' && filters ? filters : { q: '', gradeId: '', roleId: '' };
+  const _filters = typeof filters !== 'undefined' && filters ? filters : { q: '', gradeId: '', roleId: '', status: 'active_only' };
   const _gradesList = typeof gradeOptions !== 'undefined' && Array.isArray(gradeOptions) ? gradeOptions : [];
   const _rolesList = typeof roleOptions !== 'undefined' && Array.isArray(roleOptions) ? roleOptions : [];
+  const _gradCount = typeof graduatesCount !== 'undefined' ? graduatesCount : 0;
+  const _req = typeof requiredConfig !== 'undefined' && requiredConfig ? requiredConfig : {};
+  const _cfgLabels = typeof configurableFieldLabels !== 'undefined' && Array.isArray(configurableFieldLabels) ? configurableFieldLabels : [];
 %>
 
 <div class="adm-page-header">
     <div>
         <h1 class="adm-page-title">إدارة الطلاب</h1>
-        <div class="adm-page-sub"><%= _pg.totalCount %> حساب مطابق في النظام</div>
+        <div class="adm-page-sub"><%= _pg.totalCount %> حساب مطابق في العرض الحالي · استبعاد الخريجين افتراضياً</div>
     </div>
 
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         <a href="/Admin/Dashboard" class="btn-adm-secondary">
             <i class="bi bi-house-door-fill"></i>
             لوحة التحكم
         </a>
+        <a href="/Admin/Graduates" class="btn-adm-purple">
+            <i class="bi bi-mortarboard-fill"></i>
+            قسم الخريجون (<%= _gradCount %>)
+        </a>
+        <a href="/Students/Import" class="btn-adm-secondary" style="background:#166534;">
+            <i class="bi bi-file-earmark-excel-fill"></i>
+            استيراد طلاب Excel
+        </a>
+        <button type="button" class="btn-adm-secondary" data-bs-toggle="modal" data-bs-target="#admissionConfigModal">
+            <i class="bi bi-sliders"></i>
+            الحقول المطلوبة
+        </button>
         <a href="/Students/Create" class="btn-adm-primary">
             <i class="bi bi-person-plus-fill"></i>
             إضافة طالب جديد
@@ -145,6 +168,14 @@
 </div>
 
 <div class="adm-content">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
     <div class="summary-strip">
         <div class="ss-box">
             <div class="ss-icon" style="background:rgba(26,58,92,.08);color:var(--navy)"><i class="bi bi-people-fill"></i></div>
@@ -160,18 +191,18 @@
                 <div class="ss-lbl">طلاب في هذه الصفحة</div>
             </div>
         </div>
-        <div class="ss-box">
-            <div class="ss-icon" style="background:rgba(139,92,246,.1);color:#6d28d9"><i class="bi bi-shield-fill"></i></div>
+        <a href="/Admin/Graduates" class="ss-box">
+            <div class="ss-icon" style="background:rgba(91,33,182,.12);color:#5B21B6"><i class="bi bi-mortarboard-fill"></i></div>
             <div>
-                <div class="ss-val" style="color:#6d28d9"><%= students.filter(u => u.role && u.role.name === 'Admin').length %></div>
-                <div class="ss-lbl">مشرفون في الصفحة</div>
+                <div class="ss-val" style="color:#5B21B6"><%= _gradCount %></div>
+                <div class="ss-lbl">الخريجون (قسم مستقل)</div>
             </div>
-        </div>
+        </a>
         <div class="ss-box">
-            <div class="ss-icon" style="background:rgba(184,147,58,.12);color:#92400e"><i class="bi bi-mortarboard-fill"></i></div>
+            <div class="ss-icon" style="background:rgba(184,147,58,.12);color:#92400e"><i class="bi bi-layers-fill"></i></div>
             <div>
                 <div class="ss-val" style="color:#92400e"><%= _gradesList.length %></div>
-                <div class="ss-lbl">سنوات دراسية</div>
+                <div class="ss-lbl">فرق دراسية</div>
             </div>
         </div>
     </div>
@@ -181,7 +212,7 @@
         <i class="bi bi-search" style="color:#9ca3af"></i>
         <input type="search" name="q" value="<%= _filters.q %>" placeholder="بحث بالاسم أو الكود أو الرقم القومي أو البريد...">
         <select name="gradeId">
-            <option value="">كل السنوات</option>
+            <option value="">كل الفرق</option>
             <% _gradesList.forEach(function(g) { %>
                 <option value="<%= g.id %>" <%= _filters.gradeId === String(g.id) ? 'selected' : '' %>><%= g.name %></option>
             <% }); %>
@@ -194,8 +225,15 @@
                 </option>
             <% }); %>
         </select>
+        <select name="status">
+            <option value="active_only" <%= _filters.status === 'active_only' ? 'selected' : '' %>>الطلاب النشطون (بدون الخريجين)</option>
+            <option value="Active" <%= _filters.status === 'Active' ? 'selected' : '' %>>طالب مقيد فقط</option>
+            <option value="Withdrawn" <%= _filters.status === 'Withdrawn' ? 'selected' : '' %>>منسحب فقط</option>
+            <option value="Graduate" <%= _filters.status === 'Graduate' ? 'selected' : '' %>>الخريجون فقط</option>
+            <option value="all" <%= _filters.status === 'all' ? 'selected' : '' %>>الكل (شامل الخريجين)</option>
+        </select>
         <button type="submit" class="btn-adm-primary">تطبيق</button>
-        <% if (_filters.q || _filters.gradeId || _filters.roleId) { %>
+        <% if (_filters.q || _filters.gradeId || _filters.roleId || _filters.status !== 'active_only') { %>
             <a href="/Students?pageSize=<%= _pg.pageSize %>" class="btn-adm-secondary">مسح</a>
         <% } %>
     </form>
@@ -205,21 +243,22 @@
             <thead>
                 <tr>
                     <th style="width:42px">#</th>
-                    <th>الطالب</th>
+                    <th>الطالب / المستخدم</th>
                     <th>الرقم القومي</th>
                     <th>البريد الإلكتروني</th>
-                    <th>السنة الدراسية</th>
+                    <th>الفرقة الدراسية</th>
+                    <th>الحالة الأكاديمية</th>
                     <th>الدور</th>
-                    <th style="width:110px">إجراءات</th>
+                    <th style="width:130px">إجراءات</th>
                 </tr>
             </thead>
             <tbody>
                 <% if (students.length === 0) { %>
                     <tr>
-                        <td colspan="7">
+                        <td colspan="8">
                             <div class="empty-state">
                                 <i class="bi bi-people"></i>
-                                <p>لا يوجد طلاب مطابقون للبحث الحالي</p>
+                                <p>لا توجد حسابات مطابقة للبحث الحالي</p>
                                 <a href="/Students/Create" class="btn-adm-primary" style="margin-top:.5rem">
                                     <i class="bi bi-person-plus-fill"></i> أضف طالب
                                 </a>
@@ -231,6 +270,7 @@
                     const init = item.fullName?.length > 0 ? item.fullName[0] : '؟';
                     const roleClass = item.role?.name === 'Admin' ? 'role-admin' : 'role-student';
                     const roleName = item.role?.name === 'Admin' ? 'مشرف' : item.role?.name === 'Doctor' ? 'معلم' : 'طالب';
+                    const stMeta = typeof getAcademicStatusMeta === 'function' ? getAcademicStatusMeta(item.academicStatus) : { label: 'طالب مقيد', badgeClass: 'status-active', icon: 'bi-person-check-fill' };
                     const rowNumber = (_pg.startItem > 0 ? _pg.startItem - 1 : 0) + idx + 1;
                 %>
                     <tr>
@@ -265,12 +305,26 @@
                                 </span>
                             <% } %>
                         </td>
+                        <td>
+                            <% if (item.roleId === 3) { %>
+                                <span class="status-pill <%= stMeta.badgeClass %>">
+                                    <i class="bi <%= stMeta.icon %>"></i> <%= stMeta.label %>
+                                </span>
+                            <% } else { %>
+                                <span class="text-muted small">—</span>
+                            <% } %>
+                        </td>
                         <td><span class="role-badge <%= roleClass %>"><%= roleName %></span></td>
                         <td>
                             <div class="d-flex gap-1">
                                 <a href="/Students/Edit/<%= item.id %>" class="action-btn action-edit" title="تعديل">
                                     <i class="bi bi-pencil-fill"></i>
                                 </a>
+                                <% if (item.roleId === 3) { %>
+                                    <a href="/Admin/Graduates/<%= item.id %>" class="action-btn action-grad" title="السجل الأكاديمي والتخرج">
+                                        <i class="bi bi-mortarboard-fill"></i>
+                                    </a>
+                                <% } %>
                                 <a href="/Students/Delete/<%= item.id %>" class="action-btn action-delete" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
                                     <i class="bi bi-trash-fill"></i>
                                 </a>
@@ -281,6 +335,46 @@
             </tbody>
         </table>
         <%- include('../partials/pagination') %>
+    </div>
+</div>
+
+<!-- Configurable Required Fields Modal -->
+<div class="modal fade" id="admissionConfigModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <form action="/Students/AdmissionConfig" method="post">
+                <input type="hidden" name="returnTo" value="/Students" />
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" style="color:#5C4033;">
+                        <i class="bi bi-sliders me-2"></i>تخصيص الحقول الإلزامية في طلب الالتحاق
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">
+                        حدد الحقول التي تصبح إلزامية عند إنشاء طالب جديد أو تعديل بياناته أو استيراده عبر ملف Excel.
+                    </p>
+                    <div class="row g-2">
+                        <% _cfgLabels.forEach(function(item) { %>
+                            <div class="col-md-6">
+                                <label class="d-flex align-items-center gap-2 p-2 rounded border bg-light" style="cursor:pointer;">
+                                    <input type="checkbox" name="<%= item.key %>" value="true"
+                                           class="form-check-input mt-0"
+                                           <%= _req[item.key] ? 'checked' : '' %> />
+                                    <span class="small fw-semibold"><%= item.label %></span>
+                                </label>
+                            </div>
+                        <% }); %>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                    <button type="submit" class="btn btn-sm text-white fw-bold" style="background:#6F4E37;">
+                        <i class="bi bi-check2-circle me-1"></i> حفظ الإعدادات
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 

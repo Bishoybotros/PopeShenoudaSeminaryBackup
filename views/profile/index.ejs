@@ -247,6 +247,60 @@
                 </div>
             </div>
         </div>
+
+        <% if (user.roleId === 3 && typeof carriedOverSubjects !== 'undefined') { %>
+            <div class="prof-card p-4 mb-4" id="profileCarriedOverSection">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <h5 class="fw-bold mb-0" style="color:#4B3621;">
+                        <i class="bi bi-arrow-repeat me-1" style="color:#C69C6D;"></i>
+                        مواد التخلف (Carried-Over Subjects)
+                    </h5>
+                    <a href="/Student/Grades#carriedOverSection" class="btn btn-sm btn-outline-secondary">
+                        عرض السجل الكامل للدرجات
+                    </a>
+                </div>
+                <% if (carriedOverSubjects.length === 0) { %>
+                    <p class="text-muted mb-0 small">لا توجد مواد تخلف مسجلة حالياً.</p>
+                <% } else { %>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" style="font-variant-numeric:tabular-nums;">
+                            <thead>
+                                <tr>
+                                    <th>المادة</th>
+                                    <th>الفرقة الأصلية</th>
+                                    <th>السنة الأصلية</th>
+                                    <th>أحدث محاولة</th>
+                                    <th>الدرجة</th>
+                                    <th>الحد الأدنى</th>
+                                    <th>المحاولات</th>
+                                    <th>الحالة</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% carriedOverSubjects.forEach(function(item) { %>
+                                    <tr>
+                                        <td class="fw-semibold"><%= item.subjectName %></td>
+                                        <td><%= item.originalGradeName %></td>
+                                        <td><%= item.originalAcademicYearLabel %></td>
+                                        <td>#<%= item.latestAttemptNumber %> — <%= item.latestExamRoundLabel %></td>
+                                        <td><strong><%= item.latestScore %> / <%= item.maxScore %></strong></td>
+                                        <td><%= item.minPassingScore %></td>
+                                        <td><%= item.attemptsCount %></td>
+                                        <td>
+                                            <% if (item.status === 'Passed') { %>
+                                                <span class="badge bg-success">تم الاجتياز (Passed)</span>
+                                            <% } else { %>
+                                                <span class="badge bg-danger">قيد الانتظار (Pending)</span>
+                                            <% } %>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+        <% } %>
     </div>
 </div>
 

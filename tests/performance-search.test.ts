@@ -185,9 +185,10 @@ describe('Performance Optimizations & Smart Search System', () => {
     assert.equal(admRes.status, 200);
 
     const stuCookie = await loginAs('student@seminary.edu', 'student123');
-    const myGradesRes = await request('/Student/Grades?year=2025&page=1&pageSize=20', { cookie: stuCookie });
+    const myGradesRes = await request('/Student/Grades?year=2025', { cookie: stuCookie });
     assert.equal(myGradesRes.status, 200);
     assert.ok(myGradesRes.body.includes('overallPassedSubjects'));
+    assert.ok(!myGradesRes.body.includes('data-pagination-bar'), '/Student/Grades must not render pagination');
   });
 
   it('3. sharp image optimization compresses large uploads to WebP, strips EXIF, generates thumbnails, and serves ?size=thumb', async () => {

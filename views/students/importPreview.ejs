@@ -1,0 +1,211 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #5C4033;
+        --surface: #F7F1EA;
+        --card: #FFFDF9;
+        --border: #E6D8C9;
+        --radius: 14px;
+        --shadow: 0 4px 16px rgba(92,64,51,.09);
+    }
+    body { background: #F5EFE6; }
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+    }
+    .adm-page-title { font-size: 1.15rem; font-weight: 800; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .82rem; color: #8B7355; margin-top: .15rem; }
+    .back-btn {
+        display: inline-flex; align-items: center; gap: .4rem; color: var(--navy);
+        text-decoration: none; font-size: .83rem; padding: .45rem .85rem; font-weight: 600;
+        border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .adm-content { padding: 1.5rem; max-width: 1180px; margin: 0 auto; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .9rem; margin-bottom: 1.3rem; }
+    @media (max-width: 767px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi-box {
+        background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+        padding: 1rem 1.15rem; box-shadow: var(--shadow);
+    }
+    .kpi-val { font-size: 1.55rem; font-weight: 800; line-height: 1.1; }
+    .kpi-lbl { font-size: .78rem; color: #8B7355; margin-top: .25rem; }
+    .prv-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 1.3rem;
+    }
+    .prv-header {
+        padding: .95rem 1.35rem; border-bottom: 1px solid var(--border);
+        background: rgba(198,156,109,.08); display: flex; align-items: center; justify-content: space-between;
+    }
+    .prv-header h5 { margin: 0; font-size: .95rem; font-weight: 800; color: var(--navy); }
+</style>
+
+<div class="adm-page-header">
+    <div class="d-flex align-items-center gap-3">
+        <a href="/Students/Import" class="back-btn"><i class="bi bi-arrow-right"></i> رفع ملف آخر</a>
+        <div>
+            <h1 class="adm-page-title">معاينة استيراد بيانات الطلاب</h1>
+            <div class="adm-page-sub">الملف: <%= preview.fileName %> · إجمالي صفوف البيانات: <%= preview.totalDataRows %></div>
+        </div>
+    </div>
+    <% if (preview.canImport) { %>
+        <form action="/Students/Import/Confirm" method="post" class="m-0">
+            <button type="submit" class="btn btn-success fw-bold">
+                <i class="bi bi-check2-circle me-1"></i> تأكيد وحفظ (<%= preview.validRows.length %>) طالب في النظام
+            </button>
+        </form>
+    <% } %>
+</div>
+
+<div class="adm-content">
+    <div class="kpi-grid">
+        <div class="kpi-box">
+            <div class="kpi-val" style="color:#5C4033;"><%= preview.totalDataRows %></div>
+            <div class="kpi-lbl">إجمالي الصفوف المقروءة</div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-val text-success"><%= preview.validRows.length %></div>
+            <div class="kpi-lbl">صفوف صالحة وجاهزة للاستيراد</div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-val text-danger"><%= preview.rejectedRows.length %></div>
+            <div class="kpi-lbl">صفوف مرفوضة بأخطاء</div>
+        </div>
+        <div class="kpi-box">
+            <div class="kpi-val text-warning"><%= preview.duplicateRows.length %></div>
+            <div class="kpi-lbl">صفوف مكررة (ممنوع الاستبدال)</div>
+        </div>
+    </div>
+
+    <% if (!preview.canImport) { %>
+        <div class="alert alert-danger shadow-sm mb-3">
+            <i class="bi bi-shield-exclamation me-2"></i>
+            <strong>تم إيقاف تأكيد الاستيراد:</strong>
+            يوجد <%= preview.rejectedRows.length %> صف به أخطاء تحقق و <%= preview.duplicateRows.length %> صف مكرر. لا يتم استبدال بيانات الطلاب الحاليين أو تجاهل الصفوف الخاطئة بصمت — يرجى تصحيح الملف وإعادة رفعه.
+        </div>
+    <% } else { %>
+        <div class="alert alert-success shadow-sm mb-3">
+            <i class="bi bi-check-circle-fill me-2"></i>
+            جميع الصفوف (<%= preview.validRows.length %>) اجتازت التحقق وعدم التكرار بنجاح. يمكنك الآن تأكيد الاستيراد النهائي.
+        </div>
+    <% } %>
+
+    <% if (preview.duplicateRows.length > 0) { %>
+        <div class="prv-card" style="border-color:#F59E0B;">
+            <div class="prv-header" style="background:#FFFBEB;">
+                <h5 style="color:#92400E;"><i class="bi bi-files me-1"></i> السجلات المكررة (<%= preview.duplicateRows.length %>)</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>رقم الصف</th>
+                            <th>الكود</th>
+                            <th>الاسم</th>
+                            <th>الرقم القومي</th>
+                            <th>النطاق</th>
+                            <th>تفاصيل التكرار والأسباب</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% preview.duplicateRows.forEach(function(r) { %>
+                            <tr>
+                                <td class="fw-bold">#<%= r.row %></td>
+                                <td><%= r.code || '—' %></td>
+                                <td><%= r.fullName || '—' %></td>
+                                <td><%= r.nationalId || '—' %></td>
+                                <td><span class="badge bg-warning text-dark"><%= r.duplicateScope === 'file' ? 'تكرار داخل الملف' : 'موجود بقاعدة البيانات' %></span></td>
+                                <td class="text-danger small"><%= r.reasons.join(' • ') %></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
+
+    <% if (preview.rejectedRows.length > 0) { %>
+        <div class="prv-card" style="border-color:#EF4444;">
+            <div class="prv-header" style="background:#FEF2F2;">
+                <h5 style="color:#991B1B;"><i class="bi bi-x-octagon-fill me-1"></i> الصفوف المرفوضة بسبب أخطاء التحقق (<%= preview.rejectedRows.length %>)</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>رقم الصف</th>
+                            <th>الكود</th>
+                            <th>الاسم</th>
+                            <th>أسباب الرفض</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% preview.rejectedRows.forEach(function(r) { %>
+                            <tr>
+                                <td class="fw-bold">#<%= r.row %></td>
+                                <td><%= r.code || '—' %></td>
+                                <td><%= r.fullName || '—' %></td>
+                                <td class="text-danger small"><%= r.reasons.join(' • ') %></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
+
+    <% if (preview.validRows.length > 0) { %>
+        <div class="prv-card">
+            <div class="prv-header">
+                <h5><i class="bi bi-check2-square me-1"></i> الطلاب الجاهزون للاستيراد (<%= preview.validRows.length %>)</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>الصف</th>
+                            <th>كود الطالب</th>
+                            <th>الاسم الكامل</th>
+                            <th>الرقم القومي</th>
+                            <th>البريد الإلكتروني</th>
+                            <th>الفرقة</th>
+                            <th>رقم الطلب</th>
+                            <th>الكنيسة / الإيبارشية</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% preview.validRows.forEach(function(r) { %>
+                            <tr>
+                                <td class="text-muted">#<%= r.row %></td>
+                                <td class="fw-bold"><%= r.code %></td>
+                                <td>
+                                    <div><%= r.fullName %></div>
+                                    <% if (r.fullNameEnglish) { %><small class="text-muted"><%= r.fullNameEnglish %></small><% } %>
+                                </td>
+                                <td style="font-family:monospace;"><%= r.nationalId %></td>
+                                <td class="small"><%= r.email %></td>
+                                <td><span class="badge bg-secondary"><%= r.gradeLabel %></span></td>
+                                <td class="small"><%= r.applicationNumber || '—' %></td>
+                                <td class="small"><%= [r.churchName, r.diocese].filter(Boolean).join(' - ') || '—' %></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
+
+    <div class="d-flex gap-2 justify-content-between flex-wrap">
+        <a href="/Students/Import" class="back-btn"><i class="bi bi-arrow-right"></i> العودة وتعديل الملف</a>
+        <% if (preview.canImport) { %>
+            <form action="/Students/Import/Confirm" method="post" class="m-0">
+                <button type="submit" class="btn btn-success fw-bold px-4">
+                    <i class="bi bi-check2-circle me-1"></i> تأكيد الاستيراد النهائي (<%= preview.validRows.length %> طالب)
+                </button>
+            </form>
+        <% } %>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

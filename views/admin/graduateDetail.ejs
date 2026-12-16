@@ -1,0 +1,276 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #5C4033;
+        --purple: #5B21B6;
+        --surface: #F7F1EA;
+        --card: #FFFDF9;
+        --border: #E6D8C9;
+        --radius: 14px;
+        --shadow: 0 4px 16px rgba(92,64,51,.09);
+    }
+    body { background: #F5EFE6; }
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+    }
+    .adm-page-title { font-size: 1.15rem; font-weight: 800; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .82rem; color: #8B7355; margin-top: .15rem; }
+    .back-btn {
+        display: inline-flex; align-items: center; gap: .4rem; color: var(--navy);
+        text-decoration: none; font-size: .83rem; padding: .45rem .85rem; font-weight: 600;
+        border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .adm-content { padding: 1.5rem; max-width: 1120px; margin: 0 auto; }
+    .det-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 1.35rem;
+    }
+    .det-header {
+        padding: 1rem 1.35rem; border-bottom: 1px solid var(--border);
+        background: rgba(198,156,109,.08); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+    }
+    .det-header h5 { margin: 0; font-size: .96rem; font-weight: 800; color: var(--navy); }
+    .det-body { padding: 1.35rem; }
+    .kv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .85rem; }
+    @media (max-width: 767px) { .kv-grid { grid-template-columns: 1fr; } }
+    .kv-item { background: #FCF9F4; border: 1px solid var(--border); border-radius: 10px; padding: .75rem .95rem; }
+    .kv-lbl { font-size: .74rem; color: #8B7355; font-weight: 700; }
+    .kv-val { font-size: .92rem; color: #1e2535; font-weight: 700; margin-top: .15rem; }
+    .status-pill {
+        display: inline-flex; align-items: center; gap: .3rem;
+        padding: .3rem .8rem; border-radius: 20px; font-size: .8rem; font-weight: 700;
+    }
+    .status-active { background: #DCFCE7; color: #166534; }
+    .status-graduate { background: #EDE9FE; color: #5B21B6; }
+    .status-withdrawn { background: #FEE2E2; color: #991B1B; }
+</style>
+
+<%
+  const s = detail.student;
+  const adm = detail.admissionProfile;
+  const logs = detail.auditLogs || [];
+  const years = detail.yearHistory || [];
+  const overall = detail.overallStats;
+  const elig = detail.eligibility;
+%>
+
+<div class="adm-page-header">
+    <div class="d-flex align-items-center gap-3">
+        <a href="/Admin/Graduates" class="back-btn"><i class="bi bi-arrow-right"></i> قسم الخريجون</a>
+        <div>
+            <h1 class="adm-page-title">السجل الأكاديمي وملف التخرج — <%= s.fullName %></h1>
+            <div class="adm-page-sub">كود الطالب: <%= s.code %> · الرقم القومي: <%= s.nationalId %></div>
+        </div>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        <span class="status-pill <%= academicStatusMeta.badgeClass %>">
+            <i class="bi <%= academicStatusMeta.icon %>"></i> <%= academicStatusMeta.label %>
+        </span>
+        <a href="/Students/Edit/<%= s.id %>" class="back-btn"><i class="bi bi-pencil-fill"></i> تعديل الملف</a>
+    </div>
+</div>
+
+<div class="adm-content">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <!-- Summary & Graduation Info -->
+    <div class="det-card">
+        <div class="det-header" style="background:rgba(91,33,182,.06);">
+            <h5><i class="bi bi-mortarboard-fill me-2" style="color:#5B21B6;"></i>الملخص الأكاديمي وبيانات التخرج</h5>
+        </div>
+        <div class="det-body">
+            <div class="kv-grid mb-3">
+                <div class="kv-item">
+                    <div class="kv-lbl">الحالة الأكاديمية</div>
+                    <div class="kv-val"><%= academicStatusMeta.label %></div>
+                </div>
+                <div class="kv-item">
+                    <div class="kv-lbl">الفرقة الدراسية المسجلة</div>
+                    <div class="kv-val"><%= s.grade ? s.grade.name : 'غير محدد' %></div>
+                </div>
+                <div class="kv-item">
+                    <div class="kv-lbl">المعدل العام النهائي</div>
+                    <div class="kv-val text-success"><%= overall.overallAvgPercent %> (<%= overall.passedSubjectsCount %> ناجح / <%= overall.failedSubjectsCount %> راسب)</div>
+                </div>
+                <% if (s.academicStatus === 'Graduate') { %>
+                    <div class="kv-item">
+                        <div class="kv-lbl">سنة دفعة التخرج</div>
+                        <div class="kv-val" style="color:#5B21B6;"><%= formatGraduationSummaryYear(s.graduationYear) %></div>
+                    </div>
+                    <div class="kv-item">
+                        <div class="kv-lbl">تاريخ اعتماد التخرج</div>
+                        <div class="kv-val"><%= s.graduationDate || '—' %></div>
+                    </div>
+                    <div class="kv-item">
+                        <div class="kv-lbl">ملاحظات التخرج</div>
+                        <div class="kv-val small"><%= s.graduationNotes || 'لا توجد ملاحظات' %></div>
+                    </div>
+                <% } %>
+            </div>
+
+            <% if (s.academicStatus === 'Graduate') { %>
+                <form action="/Admin/Graduates/<%= s.id %>/Restore" method="post" class="border rounded-3 p-3 bg-light">
+                    <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= s.id %>" />
+                    <h6 class="fw-bold text-danger mb-2"><i class="bi bi-arrow-counterclockwise me-1"></i>إعادة الخريج إلى حالة طالب مقيد</h6>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <input name="Reason" class="form-control form-control-sm" style="flex:1;min-width:240px;" placeholder="سبب الإعادة (إلزامي للتوثيق في سجل المراجعة)..." required minlength="5" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger fw-bold">تأكيد الإعادة</button>
+                    </div>
+                </form>
+            <% } else if (elig.eligible) { %>
+                <form action="/Admin/Graduates/<%= s.id %>/Graduate" method="post" class="border rounded-3 p-3" style="background:#FAF6F0;">
+                    <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= s.id %>" />
+                    <h6 class="fw-bold mb-2" style="color:#5B21B6;"><i class="bi bi-award-fill me-1"></i>اعتماد تخرج الطالب الآن</h6>
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <input type="date" name="GraduationDate" value="<%= new Date().toISOString().slice(0, 10) %>" class="form-control form-control-sm" required />
+                        </div>
+                        <div class="col-md-3">
+                            <input type="number" name="GraduationYear" value="<%= new Date().getFullYear() %>" min="2001" max="2100" class="form-control form-control-sm" required />
+                        </div>
+                        <div class="col-md-4">
+                            <input type="text" name="GraduationNotes" class="form-control form-control-sm" placeholder="ملاحظات التخرج..." />
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-sm text-white fw-bold w-100" style="background:#5B21B6;">اعتماد التخرج</button>
+                        </div>
+                    </div>
+                </form>
+            <% } else { %>
+                <div class="alert alert-warning small mb-0">
+                    <strong>غير مؤهل للتخرج حالياً:</strong> <%= elig.reasons.join(' • ') %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+    <!-- Admission Profile Summary -->
+    <% if (adm) { %>
+        <div class="det-card">
+            <div class="det-header">
+                <h5><i class="bi bi-file-earmark-person-fill me-2"></i>بيانات طلب الالتحاق المحفوظة</h5>
+            </div>
+            <div class="det-body">
+                <div class="kv-grid">
+                    <div class="kv-item"><div class="kv-lbl">رقم الطلب</div><div class="kv-val"><%= adm.applicationNumber || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">تاريخ التقديم</div><div class="kv-val"><%= adm.applicationDate || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">الاسم الإنجليزي</div><div class="kv-val"><%= adm.fullNameEnglish || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">تاريخ الميلاد</div><div class="kv-val"><%= adm.dateOfBirth || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">الموبايل</div><div class="kv-val"><%= adm.mobileNumber || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">المؤهل السابق</div><div class="kv-val"><%= adm.previousQualification || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">الكنيسة</div><div class="kv-val"><%= adm.churchName || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">الإيبارشية</div><div class="kv-val"><%= adm.diocese || '—' %></div></div>
+                    <div class="kv-item"><div class="kv-lbl">أب الاعتراف</div><div class="kv-val"><%= adm.confessionFather || '—' %></div></div>
+                </div>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- Complete Academic History Across All Years & Levels -->
+    <div class="det-card">
+        <div class="det-header">
+            <h5><i class="bi bi-bar-chart-steps me-2"></i>السجل التاريخي الكامل للدرجات عبر السنوات الدراسية (<%= years.length %>)</h5>
+        </div>
+        <div class="det-body">
+            <% if (years.length === 0) { %>
+                <p class="text-muted small mb-0">لا توجد درجات مسجلة لهذا الطالب حتى الآن.</p>
+            <% } %>
+            <% years.forEach(function(yr) { %>
+                <div class="mb-4 border rounded-3 overflow-hidden">
+                    <div class="p-2 px-3 bg-light border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="fw-bold" style="color:#5C4033;">
+                            السنة الدراسية <%= yr.yearLabel %> — الفرقة: <%= yr.gradeName %>
+                        </div>
+                        <div class="small">
+                            المواد: <strong><%= yr.stats.totalSubjectsCount %></strong> ·
+                            ناجح: <strong class="text-success"><%= yr.stats.passedSubjectsCount %></strong> ·
+                            راسب: <strong class="text-danger"><%= yr.stats.failedSubjectsCount %></strong> ·
+                            المتوسط: <strong><%= yr.stats.overallAvgPercent %></strong>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>المادة</th>
+                                    <th>الدور الأول</th>
+                                    <th>الدور الثاني</th>
+                                    <th>النتيجة النهائية</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% yr.finalRows.forEach(function(fr) {
+                                    const r1 = yr.roundOneRows.find(function(x) { return x.subjectId === fr.subjectId; });
+                                    const r2 = yr.roundTwoRows.find(function(x) { return x.subjectId === fr.subjectId; });
+                                %>
+                                    <tr>
+                                        <td class="fw-semibold"><%= fr.subjectName %></td>
+                                        <td class="small"><%= r1 ? (r1.score + ' / ' + r1.maxScore) : '—' %></td>
+                                        <td class="small">
+                                            <% if (r2) { %>
+                                                <%= r2.score %> / <%= r2.maxScore %>
+                                                <span class="badge <%= r2.isPublished ? 'bg-info text-dark' : 'bg-secondary' %>"><%= r2.isPublished ? 'منشور' : 'غير منشور' %></span>
+                                            <% } else { %>—<% } %>
+                                        </td>
+                                        <td>
+                                            <span class="badge <%= fr.isPassed ? 'bg-success' : 'bg-danger' %>">
+                                                <%= fr.isPassed ? 'ناجح' : 'راسب' %> (<%= fr.score %> / <%= fr.maxScore %>)
+                                            </span>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            <% }); %>
+        </div>
+    </div>
+
+    <!-- Immutable Audit Trail -->
+    <div class="det-card">
+        <div class="det-header">
+            <h5><i class="bi bi-clock-history me-2"></i>سجل المراجعة لتغييرات الحالة الأكاديمية (<%= logs.length %>)</h5>
+        </div>
+        <div class="det-body">
+            <% if (logs.length === 0) { %>
+                <p class="text-muted small mb-0">لا توجد تغييرات حالة مسجلة بعد.</p>
+            <% } else { %>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>الإجراء</th>
+                                <th>من → إلى</th>
+                                <th>السبب / الملاحظات</th>
+                                <th>تم بواسطة</th>
+                                <th>التاريخ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% logs.forEach(function(l) { %>
+                                <tr>
+                                    <td class="fw-bold"><%= l.actionType === 'Graduate' ? 'تخريج' : l.actionType === 'Restore' ? 'إعادة للطلاب' : l.actionType %></td>
+                                    <td class="small"><%= l.fromStatus %> ← <%= l.toStatus %></td>
+                                    <td class="small"><%= l.reason %></td>
+                                    <td class="small"><%= l.changedByName %></td>
+                                    <td class="small text-muted"><%= l.changedAt ? l.changedAt.slice(0, 16).replace('T', ' ') : '' %></td>
+                                </tr>
+                            <% }); %>
+                        </tbody>
+                    </table>
+                </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

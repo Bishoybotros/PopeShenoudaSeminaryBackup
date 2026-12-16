@@ -13,6 +13,18 @@ import {
   type CmsSettingEntry,
   type CmsTeacher,
 } from './cmsHelper.js';
+import {
+  DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG,
+  type AcademicStatus,
+  type StudentAdmissionProfile,
+  type StudentAdmissionRequiredConfig,
+  type StudentStatusAuditLog,
+} from './studentLifecycleHelper.js';
+import type {
+  AcademicPromotionHistory,
+  ExamRoundType,
+  StudentSubjectAttempt,
+} from './promotionHelper.js';
 
 export interface Role {
   id: number;
@@ -34,6 +46,10 @@ export interface User {
   roleId: number;
   gradeId: number | null;
   profilePicture?: string | null;
+  academicStatus?: AcademicStatus;
+  graduationDate?: string | null;
+  graduationYear?: number | null;
+  graduationNotes?: string | null;
 }
 
 export interface Subject {
@@ -80,6 +96,9 @@ export interface ImportRow {
   studentId: number;
   subjectId: number;
   gradeId: number;
+  year?: number;
+  round?: number;
+  levelName?: string;
   action: 'insert' | 'update';
   existingId?: number;
   oldScore?: number;
@@ -98,6 +117,8 @@ export interface ImportPreview {
   errors: ImportError[];
   hasConflicts: boolean;
   canImport: boolean;
+  isTemplateFormat?: boolean;
+  skippedBlankScoreCount?: number;
 }
 
 const roles: Role[] = [
@@ -350,6 +371,51 @@ const cmsPublishState: CmsPublishState = {
   lastDraftUpdatedAt: null,
 };
 
+const studentAdmissionProfiles: StudentAdmissionProfile[] = [];
+const studentStatusAuditLogs: StudentStatusAuditLog[] = [];
+const studentAdmissionFieldConfig: StudentAdmissionRequiredConfig = {
+  ...DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG,
+};
+
+function buildSeededAttempts(): StudentSubjectAttempt[] {
+  const attemptCounts = new Map<string, number>();
+  const sorted = [...studentSubjectGrades].sort((a, b) => {
+    if (a.year !== b.year) return a.year - b.year;
+    if (a.round !== b.round) return a.round - b.round;
+    return a.id - b.id;
+  });
+  return sorted.map((g, idx) => {
+    const key = `${g.studentId}|${g.subjectId}`;
+    const num = (attemptCounts.get(key) ?? 0) + 1;
+    attemptCounts.set(key, num);
+    const sub = subjects.find((s) => s.id === g.subjectId);
+    return {
+      id: idx + 1,
+      studentId: g.studentId,
+      subjectId: g.subjectId,
+      originalGradeId: g.gradeId,
+      academicYear: g.year,
+      examRound: (g.round === 2 ? 2 : 1) as ExamRoundType,
+      attemptNumber: num,
+      score: g.score,
+      maxScoreAtAttempt: sub?.maxScore ?? 100,
+      minScoreAtAttempt: sub?.minScore ?? 50,
+      attemptDate: '2026-06-01',
+      isPublished: g.isPublished,
+      sourceGradeRecordId: g.id,
+      createdByUserId: 1,
+      createdByName: 'النظام',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      updatedByUserId: null,
+      updatedByName: null,
+      updatedAt: null,
+    };
+  });
+}
+
+const studentSubjectAttempts: StudentSubjectAttempt[] = buildSeededAttempts();
+const academicPromotionHistories: AcademicPromotionHistory[] = [];
+
 let nextIds = {
   user: users.length + 1,
   subject: subjects.length + 1,
@@ -359,6 +425,9 @@ let nextIds = {
   admissionRequest: 1,
   admissionHistory: 1,
   cmsMedia: cmsMedia.length + 1,
+  studentStatusAuditLog: 1,
+  subjectAttempt: studentSubjectAttempts.length + 1,
+  promotionHistory: 1,
 };
 
 export const store = {
@@ -369,6 +438,8 @@ export const store = {
   books,
   schedules,
   studentSubjectGrades,
+  studentSubjectAttempts,
+  academicPromotionHistories,
   admissionRequests,
   admissionHistory,
   cmsSections,
@@ -376,6 +447,9 @@ export const store = {
   cmsSettings,
   cmsMedia,
   cmsPublishState,
+  studentAdmissionProfiles,
+  studentStatusAuditLogs,
+  studentAdmissionFieldConfig,
   nextId(key: keyof typeof nextIds): number {
     return nextIds[key]++;
   },
@@ -395,6 +469,7 @@ export const store = {
   hydrateUser(u: User) {
     return {
       ...u,
+      academicStatus: u.academicStatus ?? 'Active',
       role: this.getRole(u.roleId) ?? null,
       grade: this.getGrade(u.gradeId) ?? null,
     };

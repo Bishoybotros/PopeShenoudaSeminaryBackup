@@ -163,7 +163,7 @@
                 <% if (typeof yearHistory !== 'undefined' && yearHistory.length > 0) { %>
                     <div class="d-flex flex-wrap gap-1">
                         <% yearHistory.forEach(function(yh) { %>
-                            <a href="/Student/Grades?year=<%= yh.year %><%= typeof pagination !== 'undefined' && pagination ? '&pageSize=' + pagination.pageSize : '' %>"
+                            <a href="/Student/Grades?year=<%= yh.year %>"
                                class="btn btn-sm <%= selectedYear === yh.year ? 'btn-dark' : 'btn-outline-secondary' %>"
                                style="<%= selectedYear === yh.year ? 'background:var(--navy); border-color:var(--navy);' : '' %>">
                                 <%= yh.label %>
@@ -174,9 +174,6 @@
                 <% } %>
             </div>
             <form method="get" action="/Student/Grades" class="d-flex align-items-center gap-2">
-                <% if (typeof pagination !== 'undefined' && pagination) { %>
-                    <input type="hidden" name="pageSize" value="<%= pagination.pageSize %>" />
-                <% } %>
                 <select name="year" id="studentYearSelect" class="form-select form-select-sm" style="min-width:190px;" onchange="this.form.submit()">
                     <% availableYears.forEach(function(yr) { %>
                         <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>>
@@ -304,7 +301,6 @@
                 <% } %>
             </tbody>
         </table>
-        <%- include('../partials/pagination') %>
     </div>
 
     <% if (typeof secondRoundGrades !== 'undefined' && secondRoundGrades.length > 0) { %>
@@ -353,6 +349,92 @@
             </div>
         </div>
     <% } %>
+
+    <%
+      const _carried = typeof carriedOverSubjects !== 'undefined' && Array.isArray(carriedOverSubjects)
+        ? carriedOverSubjects
+        : [];
+      const _pendingCarried = _carried.filter(c => c.status === 'Pending');
+    %>
+    <div class="second-round-section" id="carriedOverSection">
+        <div class="grades-card">
+            <div class="second-round-header" style="background:rgba(111,78,55,.08);">
+                <div>
+                    <h4><i class="bi bi-arrow-repeat me-2" style="color:var(--gold)"></i> مواد التخلف والمواد المعلقة (Carried-Over Subjects)</h4>
+                    <small class="text-muted d-block mt-1">قسم مستقل لمتابعة المواد غير المجتازة من السنوات أو الفرق السابقة ومحاولات الإعادة المنشورة</small>
+                </div>
+                <span class="badge <%= _pendingCarried.length > 0 ? 'bg-danger' : 'bg-success' %>" style="font-variant-numeric:tabular-nums;">
+                    <%= _pendingCarried.length %> قيد الانتظار · <%= _carried.length %> إجمالي
+                </span>
+            </div>
+            <div class="table-responsive">
+                <table class="table grades-table" style="font-variant-numeric:tabular-nums;">
+                    <thead>
+                        <tr>
+                            <th>المادة</th>
+                            <th>الفرقة الأصلية</th>
+                            <th>السنة الأصلية</th>
+                            <th>أحدث محاولة</th>
+                            <th>أحدث درجة</th>
+                            <th>درجة النجاح</th>
+                            <th>عدد المحاولات</th>
+                            <th>الحالة الحالية</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (_carried.length === 0) { %>
+                            <tr>
+                                <td colspan="8" class="text-center p-4 text-muted">
+                                    لا توجد مواد تخلف مسجلة في سجلك الأكاديمي.
+                                </td>
+                            </tr>
+                        <% } %>
+                        <% _carried.forEach(function(item, idx) { %>
+                            <tr data-carried-subject="<%= item.subjectId %>">
+                                <td>
+                                    <span class="subject-name"><%= item.subjectName %></span>
+                                    <% if (item.attempts && item.attempts.length > 1) { %>
+                                        <div class="mt-1">
+                                            <button class="btn btn-link btn-sm p-0 text-decoration-none"
+                                                    type="button"
+                                                    data-bs-toggle="collapse"
+                                                    data-bs-target="#stuCarriedAttempts<%= idx %>"
+                                                    style="font-size:.75rem; color:var(--navy);">
+                                                <i class="bi bi-clock-history"></i> عرض سجل المحاولات (<%= item.attempts.length %>)
+                                            </button>
+                                            <div class="collapse mt-1" id="stuCarriedAttempts<%= idx %>">
+                                                <ul class="list-unstyled mb-0 small text-muted">
+                                                    <% item.attempts.forEach(function(a) { %>
+                                                        <li>• محاولة #<%= a.attemptNumber %> (<%= a.academicYearLabel %> — <%= a.roundLabel %>): <strong><%= a.score %> / <%= a.maxScoreAtAttempt %></strong> (<%= a.isPassed ? 'ناجح' : 'راسب' %>)</li>
+                                                    <% }); %>
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    <% } %>
+                                </td>
+                                <td><%= item.originalGradeName %></td>
+                                <td><%= item.originalAcademicYearLabel %></td>
+                                <td>
+                                    <strong>#<%= item.latestAttemptNumber %></strong>
+                                    <small class="text-muted d-block"><%= item.latestExamRoundLabel %> (<%= item.latestAcademicYearLabel %>)</small>
+                                </td>
+                                <td><strong><%= item.latestScore %> / <%= item.maxScore %></strong></td>
+                                <td><%= item.minPassingScore %></td>
+                                <td><span class="badge bg-secondary"><%= item.attemptsCount %></span></td>
+                                <td>
+                                    <% if (item.status === 'Passed') { %>
+                                        <span class="score-pill score-excellent">تم الاجتياز (Passed)</span>
+                                    <% } else { %>
+                                        <span class="score-pill score-fail">قيد الانتظار (Pending)</span>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
 </div>
 
 <%- include('../partials/layoutBottom') %>

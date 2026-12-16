@@ -201,6 +201,9 @@
         <a href="/Import" class="btn-adm-secondary">
             <i class="bi bi-file-earmark-excel-fill"></i> استيراد Excel
         </a>
+        <a href="/Admin/AcademicPromotion" class="btn-adm-secondary" style="background:#6F4E37;">
+            <i class="bi bi-diagram-3-fill"></i> الترقية الأكاديمية والتخلف
+        </a>
         <a href="/Admin/AddStudentGrade" class="btn-adm-primary">
             <i class="bi bi-person-plus-fill"></i> إضافة درجة
         </a>
@@ -286,10 +289,16 @@
                         الفرقة الحالية المسجلة بحساب الطالب: <strong><%= _selectedStudent.grade?.name || ('فرقة ' + (_selectedStudent.gradeId || '—')) %></strong>
                     </div>
                 </div>
-                <a href="/Admin/ExportGrades?studentId=<%= _selectedStudent.id %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
-                   class="btn btn-sm btn-outline-success">
-                    <i class="bi bi-file-earmark-spreadsheet"></i> تصدير سجل الطالب
-                </a>
+                <div class="d-flex gap-2 flex-wrap">
+                    <a href="/Admin/AcademicPromotion/Student/<%= _selectedStudent.id %>"
+                       class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-clock-history"></i> سجل المحاولات ومواد التخلف
+                    </a>
+                    <a href="/Admin/ExportGrades?studentId=<%= _selectedStudent.id %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
+                       class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-file-earmark-spreadsheet"></i> تصدير سجل الطالب
+                    </a>
+                </div>
             </div>
             <% if (_selectedHistory.length > 0) { %>
                 <div class="year-history-pills">

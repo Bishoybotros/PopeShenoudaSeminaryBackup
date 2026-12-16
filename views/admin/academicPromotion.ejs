@@ -1,0 +1,401 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --promo-navy: #4B3621;
+        --promo-brown: #6F4E37;
+        --promo-gold: #C69C6D;
+        --promo-surface: #F7F1EA;
+        --promo-card: #FFFDF9;
+        --promo-border: #E6D8C9;
+        --promo-radius: 14px;
+    }
+    body { background: var(--promo-surface); }
+    .promo-header {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .promo-card {
+        background: var(--promo-card);
+        border: 1px solid var(--promo-border);
+        border-radius: var(--promo-radius);
+        box-shadow: 0 3px 14px rgba(75,54,33,.07);
+        overflow: hidden;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .stat-tile {
+        background: var(--promo-card);
+        border: 1px solid var(--promo-border);
+        border-radius: 12px;
+        padding: 1rem 1.15rem;
+        height: 100%;
+    }
+    .stat-tile-val { font-size: 1.6rem; font-weight: 800; line-height: 1.1; color: var(--promo-navy); }
+    .stat-tile-lbl { font-size: .78rem; color: #7C6650; margin-top: .25rem; }
+    .bg-purple { background: #5B21B6 !important; color: #fff !important; }
+    .promo-table thead th {
+        background: rgba(111,78,55,.06);
+        color: var(--promo-navy);
+        font-size: .76rem;
+        font-weight: 700;
+        border-bottom: 2px solid var(--promo-border);
+        padding: .85rem .9rem;
+        white-space: nowrap;
+    }
+    .promo-table tbody td {
+        padding: .85rem .9rem;
+        border-bottom: 1px solid var(--promo-border);
+        vertical-align: middle;
+        font-size: .875rem;
+    }
+</style>
+
+<div class="promo-header">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1 small">
+                    <a href="/Admin/Dashboard" class="text-white-50 text-decoration-none">
+                        <i class="bi bi-speedometer2 me-1"></i> لوحة الإدارة
+                    </a>
+                    <span class="text-white-50">/</span>
+                    <span>الترقية الأكاديمية ومواد التخلف</span>
+                </div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-diagram-3-fill me-2" style="color:var(--promo-gold);"></i>
+                    الترقية الأكاديمية وإدارة مواد التخلف
+                </h1>
+                <p class="mb-0 small text-white-50">
+                    تقييم الطلاب للعام الدراسي <strong class="text-white"><%= selectedYearLabel %></strong> وفق لائحة الكلية الإكليريكية المعتمدة
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="/Admin/AllStudentsGrades" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-bar-chart-fill me-1"></i> سجل الدرجات
+                </a>
+                <a href="/Admin/Graduates" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-mortarboard-fill me-1"></i> قسم الخريجين
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <!-- Rules Summary + Year Filter -->
+    <div class="promo-card p-3 p-md-4 mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-7">
+                <form method="get" action="/Admin/AcademicPromotion" class="row g-2 align-items-end">
+                    <div class="col-sm-4">
+                        <label class="form-label fw-bold small mb-1" style="color:var(--promo-navy);">السنة الدراسية</label>
+                        <select name="year" class="form-select form-select-sm" onchange="this.form.submit()">
+                            <% yearOptions.forEach(function(yr) { %>
+                                <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>>
+                                    <%= formatAcademicYearLabel(yr) %>
+                                </option>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label fw-bold small mb-1" style="color:var(--promo-navy);">تصفية حسب الفرقة</label>
+                        <select name="gradeId" class="form-select form-select-sm">
+                            <option value="">كل الفرق (١ - ٤)</option>
+                            <% gradeOptions.forEach(function(g) { %>
+                                <option value="<%= g.id %>" <%= gradeFilter === String(g.id) ? 'selected' : '' %>>
+                                    <%= formatLevelName(g.id) %>
+                                </option>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label fw-bold small mb-1" style="color:var(--promo-navy);">تصفية حسب القرار</label>
+                        <div class="d-flex gap-1">
+                            <select name="decision" class="form-select form-select-sm">
+                                <option value="all" <%= decisionFilter === 'all' ? 'selected' : '' %>>الكل</option>
+                                <option value="Promote" <%= decisionFilter === 'Promote' ? 'selected' : '' %>>ترقية بدون تخلف</option>
+                                <option value="PromoteWithCarryOver" <%= decisionFilter === 'PromoteWithCarryOver' ? 'selected' : '' %>>ترقية بمواد تخلف</option>
+                                <option value="Remain" <%= decisionFilter === 'Remain' ? 'selected' : '' %>>بقاء</option>
+                                <option value="EligibleForGraduation" <%= decisionFilter === 'EligibleForGraduation' ? 'selected' : '' %>>مؤهل للتخرج</option>
+                            </select>
+                            <button type="submit" class="btn btn-sm text-white" style="background:var(--promo-brown);">تطبيق</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="col-lg-5">
+                <div class="p-3 rounded-3" style="background:#FBF6EE; border:1px solid var(--promo-border); font-size:.82rem; color:#4B3621;">
+                    <div class="fw-bold mb-1"><i class="bi bi-shield-check me-1" style="color:var(--promo-brown);"></i> قواعد الترقية الرسمية المعتمدة:</div>
+                    <div>• <strong>الفرق ١ و٢ و٣:</strong> الترقية مسموحة بحد أقصى <strong>٣ مواد تخلف مميزة</strong> (٤ فأكثر = بقاء).</div>
+                    <div>• <strong>الفرقة الرابعة:</strong> يجب اجتياز <strong>كافة المواد (0 تخلف)</strong> للتأهل للتخرج ولا ينطبق حد الـ ٣ مواد.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Publication Readiness & KPI Strip -->
+    <div class="row g-3 mb-4 tabular-nums">
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="stat-tile">
+                <div class="stat-tile-val"><%= summaryCounts.total %></div>
+                <div class="stat-tile-lbl">طلاب مقيدون</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="stat-tile">
+                <div class="stat-tile-val text-success"><%= summaryCounts.promoteClean %></div>
+                <div class="stat-tile-lbl">ترقية كاملة (0 تخلف)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="stat-tile">
+                <div class="stat-tile-val text-info"><%= summaryCounts.promoteCarryOver %></div>
+                <div class="stat-tile-lbl">ترقية مع تخلف (1–3)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="stat-tile">
+                <div class="stat-tile-val text-danger"><%= summaryCounts.remain %></div>
+                <div class="stat-tile-lbl">بقاء في الفرقة</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="stat-tile">
+                <div class="stat-tile-val" style="color:#5B21B6;"><%= summaryCounts.eligibleForGraduation %></div>
+                <div class="stat-tile-lbl">مؤهل للتخرج (فرقة 4)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <div class="stat-tile">
+                <div class="stat-tile-val" style="color:#92400E;"><%= readiness.publishedRound2Count %> / <%= readiness.publishedRound2Count + readiness.unpublishedRound2Count %></div>
+                <div class="stat-tile-lbl">دور ثانٍ منشور (<%= selectedYearLabel %>)</div>
+            </div>
+        </div>
+    </div>
+
+    <% if (readiness.unpublishedRound1Count > 0 || readiness.unpublishedRound2Count > 0 || readiness.unpublishedRetakeCount > 0) { %>
+        <div class="alert alert-warning shadow-sm mb-4 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div>
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                <strong>تنبيه جاهزية النشر للسنة (<%= selectedYearLabel %>):</strong>
+                توجد نتائج غير منشورة حالياً (دور أول: <strong><%= readiness.unpublishedRound1Count %></strong> · دور ثانٍ: <strong><%= readiness.unpublishedRound2Count %></strong> · إعادة/تخلف: <strong><%= readiness.unpublishedRetakeCount %></strong>).
+                يتم استبعاد جميع النتائج غير المنشورة تلقائياً من احتساب قرارات الترقية حتى يتم نشرها رسمياً.
+            </div>
+            <a href="/Admin/AllStudentsGrades?year=<%= selectedYear %>&published=pending" class="btn btn-sm btn-outline-dark">
+                مراجعة النتائج غير المنشورة
+            </a>
+        </div>
+    <% } %>
+
+    <!-- Promotion Preview & Confirmation Form -->
+    <form action="/Admin/AcademicPromotion/Confirm" method="post" id="promotionConfirmForm">
+        <input type="hidden" name="AcademicYear" value="<%= selectedYear %>" />
+
+        <div class="promo-card mb-4">
+            <div class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background:rgba(111,78,55,.04); border-bottom:1px solid var(--promo-border);">
+                <div>
+                    <h2 class="h6 fw-bold mb-0" style="color:var(--promo-navy);">
+                        <i class="bi bi-table me-1" style="color:var(--promo-gold);"></i>
+                        معاينة قرارات الترقية للعام الدراسي (<%= selectedYearLabel %>)
+                    </h2>
+                    <small class="text-muted">معتمد مسبقاً: <%= summaryCounts.alreadyFinalized %> · قيد التأكيد: <%= summaryCounts.pendingConfirmation %></small>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="form-check m-0">
+                        <input class="form-check-input" type="checkbox" name="confirmResultsFinalized" value="true" id="confirmFinalizedChk" required />
+                        <label class="form-check-label small fw-bold" for="confirmFinalizedChk" style="color:#4B3621;">
+                            أقرّ بأن نتائج الدور الثاني للسنة <%= selectedYearLabel %> معتمدة ومنشورة نهائياً
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-sm text-white fw-bold px-3" style="background:var(--promo-brown);"
+                            <%= summaryCounts.pendingConfirmation === 0 ? 'disabled' : '' %>>
+                        <i class="bi bi-check2-circle me-1"></i>
+                        تأكيد وحفظ الترقية (<%= summaryCounts.pendingConfirmation %>)
+                    </button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table promo-table mb-0 tabular-nums">
+                    <thead>
+                        <tr>
+                            <th style="width:36px;">
+                                <input type="checkbox" class="form-check-input" id="selectAllStudentsChk" checked title="تحديد الكل" />
+                            </th>
+                            <th>الطالب</th>
+                            <th>الفرقة الحالية</th>
+                            <th>مواد مجتازة</th>
+                            <th>مواد غير مجتازة (التخلف)</th>
+                            <th>القرار المحسوب</th>
+                            <th>الفرقة التالية</th>
+                            <th>حالة الاعتماد</th>
+                            <th>إجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (evaluations.length === 0) { %>
+                            <tr>
+                                <td colspan="9" class="text-center py-5 text-muted">
+                                    لا توجد سجلات طلاب مطابقة لمعايير التصفية الحالية.
+                                </td>
+                            </tr>
+                        <% } %>
+                        <% evaluations.forEach(function(ev) { %>
+                            <tr data-student-row="<%= ev.studentId %>">
+                                <td>
+                                    <% if (!ev.alreadyFinalizedForYear) { %>
+                                        <input type="checkbox" class="form-check-input student-promo-chk"
+                                               name="studentIds" value="<%= ev.studentId %>" checked />
+                                    <% } else { %>
+                                        <i class="bi bi-lock-fill text-muted" title="تم الاعتماد مسبقاً"></i>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <div class="fw-bold" style="color:var(--promo-navy);"><%= ev.studentName %></div>
+                                    <small class="text-muted">كود: <%= ev.studentCode %></small>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-dark border"><%= ev.currentGradeName %></span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-success"><%= ev.passedSubjectsCount %></span>
+                                </td>
+                                <td>
+                                    <span class="badge <%= ev.unresolvedSubjectsCount > 0 ? 'bg-danger' : 'bg-secondary' %>">
+                                        <%= ev.unresolvedSubjectsCount %>
+                                    </span>
+                                    <% if (ev.unresolvedSubjects.length > 0) { %>
+                                        <div class="mt-1 d-flex flex-wrap gap-1">
+                                            <% ev.unresolvedSubjects.forEach(function(us) { %>
+                                                <span class="badge bg-warning text-dark" style="font-size:.7rem;">
+                                                    <%= us.subjectName %> (<%= us.originalGradeName %>)
+                                                </span>
+                                            <% }); %>
+                                        </div>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <span class="badge <%= ev.decisionBadgeClass %>"><%= ev.decisionLabel %></span>
+                                    <div class="small text-muted mt-1" style="max-width:260px;"><%= ev.decisionReason %></div>
+                                </td>
+                                <td>
+                                    <strong><%= ev.newGradeName %></strong>
+                                    <% if (ev.eligibleForGraduation) { %>
+                                        <div class="mt-1">
+                                            <a href="/Admin/Graduates" class="badge bg-purple text-decoration-none">
+                                                <i class="bi bi-mortarboard-fill me-1"></i> مراجعة التخرج
+                                            </a>
+                                        </div>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <% if (ev.alreadyFinalizedForYear) { %>
+                                        <span class="badge bg-success">
+                                            <i class="bi bi-check-all me-1"></i> معتمد للسنة
+                                        </span>
+                                    <% } else { %>
+                                        <span class="badge bg-secondary">قيد المراجعة</span>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <a href="/Admin/AcademicPromotion/Student/<%= ev.studentId %>?year=<%= selectedYear %>"
+                                       class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-clock-history me-1"></i> المحاولات والتفاصيل
+                                    </a>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </form>
+
+    <!-- Audit Log of Promotion Histories -->
+    <div class="promo-card">
+        <div class="p-3 d-flex align-items-center justify-content-between flex-wrap gap-2" style="background:rgba(111,78,55,.04); border-bottom:1px solid var(--promo-border);">
+            <h2 class="h6 fw-bold mb-0" style="color:var(--promo-navy);">
+                <i class="bi bi-journal-text me-1" style="color:var(--promo-gold);"></i>
+                سجل قرارات الترقية المعتمدة (Audit History)
+            </h2>
+            <span class="badge bg-secondary tabular-nums"><%= promotionHistory.length %> قرار مسجل</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table promo-table mb-0 tabular-nums">
+                <thead>
+                    <tr>
+                        <th>السنة الدراسية</th>
+                        <th>الطالب</th>
+                        <th>من فرقة</th>
+                        <th>إلى فرقة</th>
+                        <th>عدد مواد التخلف</th>
+                        <th>مواد التخلف المرحلة</th>
+                        <th>القرار</th>
+                        <th>اعتمد بواسطة</th>
+                        <th>تاريخ الاعتماد</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (promotionHistory.length === 0) { %>
+                        <tr>
+                            <td colspan="9" class="text-center py-4 text-muted">
+                                لم يتم اعتماد قرارات ترقية بعد.
+                            </td>
+                        </tr>
+                    <% } %>
+                    <% promotionHistory.forEach(function(h) {
+                        const decMeta = formatPromotionDecisionLabel(h.decision);
+                    %>
+                        <tr>
+                            <td><strong><%= h.academicYearLabel || formatAcademicYearLabel(h.academicYear) %></strong></td>
+                            <td>
+                                <a href="/Admin/AcademicPromotion/Student/<%= h.studentId %>" class="fw-bold text-decoration-none" style="color:var(--promo-navy);">
+                                    <%= h.studentName %>
+                                </a>
+                                <% if (h.studentCode) { %>
+                                    <div class="small text-muted"><%= h.studentCode %></div>
+                                <% } %>
+                            </td>
+                            <td><%= h.previousGradeName %></td>
+                            <td><strong><%= h.newGradeName %></strong></td>
+                            <td>
+                                <span class="badge <%= h.unresolvedSubjectsCount > 0 ? 'bg-warning text-dark' : 'bg-success' %>">
+                                    <%= h.unresolvedSubjectsCount %>
+                                </span>
+                            </td>
+                            <td class="small" style="max-width:220px;"><%= h.carriedOverSubjectsSummary || 'لا يوجد' %></td>
+                            <td><span class="badge <%= decMeta.badgeClass %>"><%= decMeta.label %></span></td>
+                            <td><%= h.confirmedByName %></td>
+                            <td class="small text-muted"><%= String(h.decisionDate || '').slice(0, 10) %></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var selectAll = document.getElementById('selectAllStudentsChk');
+    if (selectAll) {
+        selectAll.addEventListener('change', function () {
+            document.querySelectorAll('.student-promo-chk').forEach(function (chk) {
+                chk.checked = selectAll.checked;
+            });
+        });
+    }
+})();
+</script>
+
+<%- include('../partials/layoutBottom') %>

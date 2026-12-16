@@ -1,0 +1,184 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --navy: #5C4033;
+        --gold: #C69C6D;
+        --surface: #F7F1EA;
+        --card: #FFFDF9;
+        --border: #E6D8C9;
+        --radius: 14px;
+        --shadow: 0 4px 16px rgba(92,64,51,.09);
+    }
+    body { background: #F5EFE6; }
+    .adm-page-header {
+        background: var(--card); border-bottom: 1px solid var(--border);
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+    }
+    .adm-page-title { font-size: 1.15rem; font-weight: 800; color: var(--navy); margin: 0; }
+    .adm-page-sub { font-size: .82rem; color: #8B7355; margin-top: .15rem; }
+    .back-btn {
+        display: inline-flex; align-items: center; gap: .4rem; color: var(--navy);
+        text-decoration: none; font-size: .83rem; padding: .45rem .85rem; font-weight: 600;
+        border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+    }
+    .adm-content { padding: 1.5rem; max-width: 980px; margin: 0 auto; }
+    .imp-card {
+        background: var(--card); border: 1px solid var(--border);
+        border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 1.35rem;
+    }
+    .imp-card-header {
+        padding: 1rem 1.35rem; border-bottom: 1px solid var(--border);
+        background: rgba(198,156,109,.08); display: flex; align-items: center; gap: .75rem;
+    }
+    .imp-card-header h5 { margin: 0; font-size: .96rem; font-weight: 800; color: var(--navy); }
+    .imp-card-body { padding: 1.35rem; }
+    .step-badge {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 28px; height: 28px; border-radius: 50%; background: #6F4E37; color: #fff;
+        font-size: .82rem; font-weight: 800; flex-shrink: 0;
+    }
+    .steps-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .85rem; margin-bottom: 1.25rem; }
+    @media (max-width: 767px) { .steps-row { grid-template-columns: 1fr; } }
+    .step-box {
+        border: 1px solid var(--border); border-radius: 11px; padding: .95rem; background: #FCF9F4;
+        display: flex; align-items: flex-start; gap: .7rem;
+    }
+</style>
+
+<%
+  const _req = typeof requiredConfig !== 'undefined' && requiredConfig ? requiredConfig : {};
+  const _cfgLabels = typeof configurableFieldLabels !== 'undefined' && Array.isArray(configurableFieldLabels) ? configurableFieldLabels : [];
+  const activeCustomRequired = _cfgLabels.filter(function(item) { return Boolean(_req[item.key]); });
+%>
+
+<div class="adm-page-header">
+    <div class="d-flex align-items-center gap-3">
+        <a href="/Students" class="back-btn"><i class="bi bi-arrow-right"></i> رجوع للطلاب</a>
+        <div>
+            <h1 class="adm-page-title">استيراد بيانات الطلاب الجدد وطلبات الالتحاق عبر Excel</h1>
+            <div class="adm-page-sub">تحميل القالب الرسمي ← تعبئة البيانات ← رفع الملف للمعاينة والتحقق ← تأكيد الحفظ</div>
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/Students/Import/Template" class="btn btn-success btn-sm fw-bold">
+            <i class="bi bi-file-earmark-arrow-down-fill me-1"></i> تحميل قالب Excel الرسمي (.xlsx)
+        </a>
+    </div>
+</div>
+
+<div class="adm-content">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <% if (typeof importSummary !== 'undefined' && importSummary) { %>
+        <div class="imp-card" style="border-color:#ABEFC6;">
+            <div class="imp-card-header" style="background:#ECFDF3;">
+                <i class="bi bi-check-circle-fill text-success fs-5"></i>
+                <h5 style="color:#067647;">ملخص آخر عملية استيراد مكتملة (<%= importSummary.fileName %>)</h5>
+            </div>
+            <div class="imp-card-body">
+                <div class="row g-3 text-center">
+                    <div class="col-md-4">
+                        <div class="p-3 rounded border bg-light">
+                            <div class="fs-4 fw-bold text-success"><%= importSummary.insertedCount %></div>
+                            <div class="small text-muted">تم استيرادهم بنجاح</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 rounded border bg-light">
+                            <div class="fs-4 fw-bold text-danger"><%= importSummary.rejectedCount %></div>
+                            <div class="small text-muted">صفوف مرفوضة بأخطاء</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 rounded border bg-light">
+                            <div class="fs-4 fw-bold text-warning"><%= importSummary.duplicateCount %></div>
+                            <div class="small text-muted">صفوف مكررة</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <a href="/Students" class="btn btn-sm text-white fw-bold" style="background:#6F4E37;">
+                        <i class="bi bi-people-fill me-1"></i> عرض قائمة الطلاب المحدثة
+                    </a>
+                </div>
+            </div>
+        </div>
+    <% } %>
+
+    <div class="steps-row">
+        <div class="step-box">
+            <span class="step-badge">1</span>
+            <div>
+                <div class="fw-bold small" style="color:#5C4033;">تحميل القالب الرسمي</div>
+                <div class="text-muted" style="font-size:.77rem;">يحتوي على الـ 22 عموداً المطلوبة مع قوائم منسدلة وتعليمات التعبئة.</div>
+            </div>
+        </div>
+        <div class="step-box">
+            <span class="step-badge">2</span>
+            <div>
+                <div class="fw-bold small" style="color:#5C4033;">رفع الملف للمعاينة والفحص</div>
+                <div class="text-muted" style="font-size:.77rem;">يتم فحص الصيغ والتكرار داخل الملف وفي قاعدة البيانات دون تعديل أو استبدال بيانات حالية.</div>
+            </div>
+        </div>
+        <div class="step-box">
+            <span class="step-badge">3</span>
+            <div>
+                <div class="fw-bold small" style="color:#5C4033;">تأكيد الاستيراد الآمن</div>
+                <div class="text-muted" style="font-size:.77rem;">حفظ جماعي داخل معاملة واحدة مع تشفير كلمات المرور تلقائياً.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="imp-card">
+        <div class="imp-card-header">
+            <i class="bi bi-cloud-arrow-up-fill" style="color:#6F4E37;"></i>
+            <h5>رفع ملف Excel لاستيراد الطلاب</h5>
+        </div>
+        <div class="imp-card-body">
+            <div class="mb-3 p-3 rounded border" style="background:#FCF9F4; font-size:.83rem;">
+                <div class="fw-bold mb-1" style="color:#5C4033;"><i class="bi bi-shield-check me-1"></i>الحقول الإلزامية الحالية:</div>
+                <div>
+                    <span class="badge bg-secondary me-1">كود الطالب</span>
+                    <span class="badge bg-secondary me-1">الاسم الكامل بالعربية</span>
+                    <span class="badge bg-secondary me-1">الرقم القومي</span>
+                    <span class="badge bg-secondary me-1">البريد الإلكتروني</span>
+                    <span class="badge bg-secondary me-1">الفرقة الدراسية (الأولى - الرابعة)</span>
+                    <% activeCustomRequired.forEach(function(f) { %>
+                        <span class="badge bg-warning text-dark me-1"><%= f.label %></span>
+                    <% }); %>
+                </div>
+            </div>
+
+            <form action="/Students/Import/Upload" method="post" enctype="multipart/form-data">
+                <div class="mb-3">
+                    <label for="excelFileInput" class="form-label fw-bold small" style="color:#5C4033;">ملف Excel (.xlsx فقط — بحد أقصى 10 ميجابايت)</label>
+                    <input type="file" id="excelFileInput" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control" required />
+                </div>
+
+                <div class="mb-3">
+                    <label for="defaultPwdInput" class="form-label fw-bold small" style="color:#5C4033;">كلمة مرور مبدئية موحدة للحسابات المستوردة (اختياري)</label>
+                    <input type="password" id="defaultPwdInput" name="DefaultPassword" class="form-control" placeholder="اتركه فارغاً لتوليد كلمة مرور عشوائية مشفرة لكل طالب" autocomplete="new-password" />
+                    <div class="form-text small">في حال إدخالها يجب أن تستوفي شروط الأمان (حرف كبير، صغير، رقم، ورمز خاص، 6 أحرف على الأقل)، ويتم تشفيرها فوراً قبل الحفظ.</div>
+                </div>
+
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="submit" class="btn text-white fw-bold" style="background:#6F4E37;">
+                        <i class="bi bi-search me-1"></i> فحص ومعاينة الملف قبل الحفظ
+                    </button>
+                    <a href="/Students/Import/Template" class="btn btn-outline-success fw-semibold">
+                        <i class="bi bi-download me-1"></i> تحميل القالب الرسمي
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

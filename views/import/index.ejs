@@ -11,31 +11,36 @@
     }
     body { background: var(--surface); color: var(--text); }
     .import-page { min-height: calc(100vh - 100px); padding: 2rem 0 4rem; }
-    .import-page-header { margin-bottom: 2rem; }
-    .import-page-header h1 { color: var(--primary); font-size: 2rem; font-weight: 700; margin-bottom: .5rem; }
+    .import-page-header { margin-bottom: 1.5rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
+    .import-page-header h1 { color: var(--primary); font-size: 2rem; font-weight: 700; margin-bottom: .35rem; }
     .import-page-header p { color: var(--text-muted); font-size: .9rem; margin: 0; }
-    .import-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 1.5rem; align-items: start; }
+    .btn-template {
+        background: #217346; color: #fff; border: none; border-radius: 10px;
+        padding: .78rem 1.4rem; font-size: .95rem; font-weight: 700;
+        text-decoration: none; display: inline-flex; align-items: center; gap: .55rem;
+        box-shadow: 0 4px 12px rgba(33,115,70,.18); transition: background .2s ease;
+    }
+    .btn-template:hover { background: #185c37; color: #fff; }
+    .import-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 1.5rem; align-items: start; }
     .import-card { background: var(--surface-card); border-radius: var(--radius); border: 1px solid var(--border); box-shadow: var(--shadow); overflow: hidden; }
-    .import-card-header { padding: 1rem 1.25rem; background: var(--surface-high); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: .65rem; }
+    .import-card-header { padding: 1rem 1.25rem; background: var(--surface-high); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+    .import-card-header-left { display: flex; align-items: center; gap: .65rem; }
     .import-card-header .icon { width: 36px; height: 36px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: rgba(198,156,109,.18); color: var(--secondary); font-size: 1.1rem; }
     .import-card-header h3 { margin: 0; color: var(--primary); font-size: 1rem; font-weight: 600; }
     .import-card-body { padding: 1.5rem; }
     .upload-zone {
-        border: 2px dashed var(--outline); border-radius: 12px; min-height: 260px;
-        padding: 2rem; display: flex; flex-direction: column; align-items: center;
+        border: 2px dashed var(--outline); border-radius: 12px; min-height: 240px;
+        padding: 1.75rem; display: flex; flex-direction: column; align-items: center;
         justify-content: center; text-align: center; background: var(--surface-card); cursor: pointer;
     }
     .upload-zone.dragover { border-color: var(--gold); background: rgba(198,156,109,.10); }
-    .upload-icon { width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-high); color: var(--gold); font-size: 2.5rem; margin-bottom: 1rem; }
-    .upload-title { color: var(--primary); font-size: 1.1rem; font-weight: 600; margin-bottom: .4rem; }
-    .upload-description { color: var(--text-muted); font-size: .85rem; margin-bottom: 1.25rem; }
+    .upload-icon { width: 74px; height: 74px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-high); color: var(--gold); font-size: 2.3rem; margin-bottom: .9rem; }
+    .upload-title { color: var(--primary); font-size: 1.08rem; font-weight: 600; margin-bottom: .4rem; }
+    .upload-description { color: var(--text-muted); font-size: .85rem; margin-bottom: 1.1rem; }
     .file-input-wrapper { width: 100%; }
     .file-input { width: 100%; padding: .75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-low); color: var(--text); }
     .format-note { background: var(--surface-low); border: 1px solid rgba(215,184,153,.45); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1.25rem; color: var(--text-muted); font-size: .85rem; line-height: 1.8; }
-    .example-table { background: white; border-color: var(--border); margin-top: .5rem; }
-    .example-table th { background: var(--surface-high); color: var(--primary); font-size: .8rem; font-weight: 600; }
-    .example-table td { font-size: .8rem; color: var(--text-muted); }
-    .import-actions { display: flex; gap: .75rem; margin-top: 1.25rem; }
+    .import-actions { display: flex; gap: .75rem; margin-top: 1.25rem; flex-wrap: wrap; }
     .btn-import { background: var(--primary-container); color: white; border: none; border-radius: 8px; padding: .7rem 1.4rem; font-size: .9rem; font-weight: 600; cursor: pointer; }
     .btn-back { background: transparent; color: var(--secondary); border: 1px solid var(--border); border-radius: 8px; padding: .7rem 1.4rem; font-size: .9rem; font-weight: 600; text-decoration: none; }
     .info-card { background: var(--surface-low); border: 1px solid rgba(215,184,153,.45); border-radius: var(--radius); padding: 1.25rem; }
@@ -56,51 +61,40 @@
         <% } %>
 
         <div class="import-page-header">
-            <h1>استيراد بيانات Excel</h1>
-            <p>قم برفع ملف Excel لإضافة أو تحديث درجات الدور المحدد دون التأثير على نتائج الدور الآخر.</p>
+            <div>
+                <h1>استيراد بيانات Excel</h1>
+                <p>قم بتحميل نموذج Excel الديناميكي المُولّد من قاعدة البيانات أو رفع ملف الدرجات للمراجعة قبل الحفظ.</p>
+            </div>
+            <div>
+                <a href="/Import/Template" id="downloadGradesTemplateBtn" class="btn-template">
+                    <i class="bi bi-file-earmark-excel-fill"></i>
+                    تحميل نموذج Excel للدرجات
+                </a>
+            </div>
         </div>
 
         <div class="import-grid">
             <div class="import-card">
                 <div class="import-card-header">
-                    <div class="icon"><i class="bi bi-upload"></i></div>
-                    <h3>استيراد الدرجات</h3>
+                    <div class="import-card-header-left">
+                        <div class="icon"><i class="bi bi-upload"></i></div>
+                        <h3>استيراد الدرجات</h3>
+                    </div>
+                    <span class="badge bg-secondary">يدعم النموذج القياسي (7 أعمدة) والملف المختصر (3 أعمدة)</span>
                 </div>
 
                 <div class="import-card-body">
-                    <div class="format-note">
-                        يرجى رفع ملف Excel بصيغة <strong>.xlsx</strong>
-                        <hr />
-                        <strong>تنسيق الملف المطلوب:</strong><br />
-                        العمود الأول = كود الطالب<br />
-                        العمود الثاني = اسم المادة<br />
-                        العمود الثالث = الدرجة
-                        <hr />
-                        <strong>مثال:</strong>
-                        <div class="table-responsive mt-2">
-                            <table class="table table-sm table-bordered text-center mb-0 example-table">
-                                <thead>
-                                    <tr><th>كود الطالب</th><th>اسم المادة</th><th>الدرجة</th></tr>
-                                </thead>
-                                <tbody>
-                                    <tr><td>741</td><td>مقدمات عهد جديد</td><td>35</td></tr>
-                                    <tr><td>741</td><td>ل. عقيدي</td><td>40</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
                     <form action="/Import/ImportGrades" method="post" enctype="multipart/form-data">
                         <div class="format-note">
-                            <strong>تحديد الدور والسنة الدراسية:</strong><br />
+                            <strong>إعدادات افتراضية للدور والسنة الدراسية (تُستخدم تلقائياً للملف المختصر من 3 أعمدة أو كبديل للخلايا الفارغة):</strong><br />
                             <div class="mt-2 mb-2">
                                 <label style="margin-left:1rem;"><input type="radio" name="round" value="1" checked /> الدور الأول</label>
                                 <label><input type="radio" name="round" value="2" /> الدور الثاني</label>
                             </div>
                             <div class="d-flex align-items-center gap-2 flex-wrap mt-2">
                                 <label class="fw-bold">السنة الدراسية:</label>
-                                <select name="YearSelect" id="importYearSelect" class="form-select form-select-sm" style="width:auto; min-width:190px;" required>
-                                    <option value="">— اختر السنة الدراسية —</option>
+                                <select name="YearSelect" id="importYearSelect" class="form-select form-select-sm" style="width:auto; min-width:220px;">
+                                    <option value="">— من عمود Academic Year في النموذج —</option>
                                     <% availableYears.forEach(function(y) { %>
                                         <option value="<%= y %>"><%= formatAcademicYearLabel(y) %></option>
                                     <% }); %>
@@ -112,8 +106,9 @@
                             </div>
                             <div class="mt-2">
                                 <small>
-                                    تحديد "الدور الثاني" يحفظ السجلات كـ"قيد المراجعة" ولا تظهر للطلاب حتى اعتمادها.
-                                    تُحدث السجلات المطابقة في نفس الدور المحدد فقط دون المساس بالدور الآخر.
+                                    عند استخدام ملف <strong>Grades Template</strong> القياسي، يتم قراءة السنة الدراسية والدور من كل صف داخل الملف مباشرةً؛
+                                    أما عند رفع الملف المختصر (كود الطالب، اسم المادة، الدرجة)، فيجب اختيار الدور والسنة من هنا.
+                                    تحديد "الدور الثاني" يحفظ السجلات كـ"قيد المراجعة" دون المساس بسجلات الدور الأول.
                                 </small>
                             </div>
                         </div>
@@ -144,11 +139,12 @@
                 <div class="info-card">
                     <div class="info-title"><i class="bi bi-info-circle-fill"></i> تعليمات هامة</div>
                     <ul class="info-list">
-                        <li>العمود الأول = كود الطالب، الثاني = اسم المادة، الثالث = الدرجة.</li>
-                        <li>يجب أن تنتمي المادة إلى نفس الفرقة الدراسية المسجل بها الطالب.</li>
-                        <li>يجب اختيار السنة الدراسية صراحةً قبل المتابعة.</li>
-                        <li>يُمنع تكرار نفس الطالب والمادة داخل ملف Excel الواحد.</li>
-                        <li>السجلات الموجودة مسبقاً في نفس الدور المحدد يتم تحديث درجتها دون التأثير على الدور الآخر.</li>
+                        <li>استخدم زر <strong>تحميل نموذج Excel للدرجات</strong> للحصول على قالب حقيقي مطابق للطلاب والمواد المسجلة في النظام.</li>
+                        <li>أعمدة النموذج: كود الطالب، اسم الطالب، الفرقة، اسم المادة، الدرجة (Score)، السنة (2025/2026)، الدور (1 أو 2).</li>
+                        <li>الصفوف التي يُترك فيها عمود <strong>Score</strong> فارغاً في النموذج يتم تخطيها دون خطأ لتسهيل الإدخال الجزئي.</li>
+                        <li>يجب أن تتطابق المادة والفرقة الدراسية مع الفرقة المسجل بها الطالب.</li>
+                        <li>يُمنع تكرار نفس الطالب والمادة والفرقة والسنة والدور داخل ملف Excel الواحد.</li>
+                        <li>استيراد درجات الدور الثاني (2) لا يعدل أو يحذف درجات الدور الأول (1) المحفوظة مسبقاً.</li>
                         <li>الملف المقبول هو بصيغة <strong>.xlsx</strong>.</li>
                     </ul>
                     <div class="excel-info">

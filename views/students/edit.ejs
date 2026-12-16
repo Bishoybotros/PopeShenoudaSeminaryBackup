@@ -8,37 +8,39 @@
     body { background: #F5EFE6; }
     .adm-page-header {
         background: var(--card); border-bottom: 1px solid var(--border);
-        padding: 1.25rem 1.5rem; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
+        padding: 1.25rem 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
     }
     .adm-page-title { font-size: 1.1rem; font-weight: 700; color: var(--navy); margin: 0; }
     .adm-page-sub { font-size: .8rem; color: #8B7355; margin-top: .15rem; }
     .back-btn {
         display: inline-flex; align-items: center; gap: .4rem; color: #5C4033;
         text-decoration: none; font-size: .83rem; padding: .4rem .85rem;
-        border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+        border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-weight: 600;
     }
-    .adm-content { padding: 1.5rem; }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.15rem; }
+    .adm-content { padding: 1.5rem; max-width: 1020px; margin: 0 auto; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.05rem 1.25rem; }
     @media (max-width: 767px) { .form-grid { grid-template-columns: 1fr; } }
     .span-2 { grid-column: 1 / -1; }
     .form-card {
         background: var(--card); border: 1px solid var(--border);
-        border-radius: var(--radius); box-shadow: var(--shadow); max-width: 820px; overflow: hidden;
-        margin-bottom: 1.5rem;
+        border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+        margin-bottom: 1.4rem;
     }
     .form-card-header {
-        padding: 1rem 1.5rem; border-bottom: 1px solid var(--border);
-        display: flex; align-items: center; gap: .85rem;
+        padding: 1rem 1.4rem; border-bottom: 1px solid var(--border);
+        display: flex; align-items: center; justify-content: space-between; gap: .85rem; flex-wrap: wrap;
+        background: rgba(198,156,109,.07);
     }
+    .form-card-header-left { display: flex; align-items: center; gap: .8rem; }
     .form-card-icon {
         width: 34px; height: 34px; border-radius: 8px;
         background: rgba(111,78,55,.12); display: flex;
         align-items: center; justify-content: center; color: #6F4E37; font-size: 1rem;
     }
-    .form-card-header h5 { font-size: .95rem; font-weight: 700; color: var(--navy); margin: 0; }
+    .form-card-header h5 { font-size: .95rem; font-weight: 800; color: var(--navy); margin: 0; }
     .student-strip {
         background: rgba(198,156,109,.1); border-bottom: 1px solid var(--border);
-        padding: 1.1rem 1.5rem; display: flex; align-items: center; justify-content: space-between;
+        padding: 1.1rem 1.4rem; display: flex; align-items: center; justify-content: space-between;
         gap: 1rem; flex-wrap: wrap;
     }
     .stu-avatar-lg {
@@ -48,21 +50,21 @@
         font-size: 1.6rem; font-weight: 700; flex-shrink: 0;
         object-fit: cover; border: 3px solid #C69C6D;
     }
-    .stu-strip-name { font-size: 1rem; font-weight: 700; color: var(--navy); }
+    .stu-strip-name { font-size: 1rem; font-weight: 800; color: var(--navy); }
     .stu-strip-meta { font-size: .8rem; color: #8B7355; margin-top: .15rem; }
-    .form-card-body { padding: 1.5rem; }
-    .form-label { display: block; font-size: .8rem; font-weight: 700; color: var(--navy); margin-bottom: .4rem; }
+    .form-card-body { padding: 1.4rem; }
+    .form-label { display: block; font-size: .8rem; font-weight: 700; color: var(--navy); margin-bottom: .35rem; }
     .form-label .req { color: #dc2626; }
     .form-control-adm {
-        display: block; width: 100%; padding: .58rem .9rem;
+        display: block; width: 100%; padding: .56rem .88rem;
         border: 1.5px solid var(--border); border-radius: 9px;
         font-size: .875rem; color: #1e2535; background: var(--surface); outline: none;
     }
     .form-control-adm:focus { border-color: #6F4E37; background: #fff; }
-    .section-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: .75rem; margin: .25rem 0; }
-    .section-divider span { font-size: .72rem; font-weight: 700; letter-spacing: .08em; color: #8B7355; white-space: nowrap; }
+    .section-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: .75rem; margin: .4rem 0 .1rem; }
+    .section-divider span { font-size: .76rem; font-weight: 800; color: #6F4E37; white-space: nowrap; }
     .section-divider hr { flex: 1; border-color: var(--border); margin: 0; }
-    .form-card-footer { padding: 1.1rem 1.5rem; border-top: 1px solid var(--border); display: flex; align-items: center; gap: .75rem; }
+    .form-card-footer { padding: 1rem 1.4rem; border-top: 1px solid var(--border); display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
     .btn-save {
         display: inline-flex; align-items: center; gap: .4rem;
         background: #6F4E37; color: #fff; padding: .6rem 1.4rem;
@@ -74,19 +76,55 @@
         text-decoration: none; font-size: .875rem; padding: .6rem 1.1rem;
         border-radius: 9px; border: 1px solid var(--border); background: #fff;
     }
+    .status-pill {
+        display: inline-flex; align-items: center; gap: .35rem;
+        padding: .3rem .75rem; border-radius: 20px; font-size: .78rem; font-weight: 700;
+    }
+    .status-active { background: #DCFCE7; color: #166534; }
+    .status-graduate { background: #EDE9FE; color: #5B21B6; border: 1px solid #DDD6FE; }
+    .status-withdrawn { background: #FEE2E2; color: #991B1B; }
+    .doc-item {
+        display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+        padding: .75rem 1rem; border: 1px solid var(--border); border-radius: 10px; background: #FCF9F4;
+    }
 </style>
 
+<%
+  const _adm = typeof admission !== 'undefined' && admission ? admission : {};
+  const _req = typeof requiredConfig !== 'undefined' && requiredConfig ? requiredConfig : {};
+  const _docs = typeof documents !== 'undefined' && Array.isArray(documents) ? documents : [];
+  const _docCats = typeof docCategories !== 'undefined' && Array.isArray(docCategories) ? docCategories : [];
+  const _logs = typeof auditLogs !== 'undefined' && Array.isArray(auditLogs) ? auditLogs : [];
+  const _statusMeta = typeof academicStatusMeta !== 'undefined' && academicStatusMeta ? academicStatusMeta : { value: 'Active', label: 'طالب مقيد', badgeClass: 'status-active', icon: 'bi-person-check-fill' };
+  const reqStar = (flag) => flag ? '<span class="req">*</span>' : '';
+%>
+
 <div class="adm-page-header">
-    <a href="/Students" class="back-btn"><i class="bi bi-arrow-right"></i> رجوع للقائمة</a>
-    <div>
-        <h1 class="adm-page-title">إدارة وتعديل بيانات المستخدم</h1>
-        <div class="adm-page-sub"><%= student.fullName %> · <%= roleLabel %></div>
+    <div class="d-flex align-items-center gap-3">
+        <a href="/Students" class="back-btn"><i class="bi bi-arrow-right"></i> رجوع للقائمة</a>
+        <div>
+            <h1 class="adm-page-title">إدارة وتعديل بيانات الطالب وطلب الالتحاق</h1>
+            <div class="adm-page-sub"><%= student.fullName %> · <%= roleLabel %> · كود: <%= student.code %></div>
+        </div>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+        <span class="status-pill <%= _statusMeta.badgeClass %>">
+            <i class="bi <%= _statusMeta.icon %>"></i> <%= _statusMeta.label %>
+        </span>
+        <% if (student.roleId === 3) { %>
+            <a href="/Admin/AcademicPromotion/Student/<%= student.id %>" class="back-btn">
+                <i class="bi bi-clock-history"></i> المحاولات ومواد التخلف
+            </a>
+            <a href="/Admin/Graduates/<%= student.id %>" class="back-btn">
+                <i class="bi bi-journal-check"></i> السجل الأكاديمي الكامل
+            </a>
+        <% } %>
     </div>
 </div>
 
 <div class="adm-content">
     <% if (tempData && tempData.alertMessage) { %>
-        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" style="max-width:820px;" role="alert">
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show shadow-sm mb-3" role="alert">
             <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
             <%= tempData.alertMessage %>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
@@ -94,14 +132,16 @@
     <% } %>
 
     <% if (formError) { %>
-        <div class="alert alert-danger shadow-sm mb-3" style="max-width:820px;"><%= formError %></div>
+        <div class="alert alert-danger shadow-sm mb-3"><%= formError %></div>
     <% } %>
 
-    <!-- PROFILE & AVATAR MANAGEMENT CARD -->
+    <!-- PROFILE, AVATAR, ADMISSION & DOC UPLOAD CARD -->
     <div class="form-card">
         <div class="form-card-header">
-            <div class="form-card-icon"><i class="bi bi-pencil-fill"></i></div>
-            <h5>البيانات الأساسية والصورة الشخصية</h5>
+            <div class="form-card-header-left">
+                <div class="form-card-icon"><i class="bi bi-pencil-fill"></i></div>
+                <h5>البيانات الأساسية وطلب الالتحاق</h5>
+            </div>
         </div>
 
         <div class="student-strip">
@@ -136,37 +176,156 @@
             </div>
         </div>
 
-        <form action="/Students/Edit" method="post">
+        <form action="/Students/Edit" method="post" enctype="multipart/form-data">
             <input type="hidden" name="Id" value="<%= student.id %>" />
             <div class="form-card-body">
                 <div class="form-grid">
-                    <div class="section-divider span-2"><span>البيانات الشخصية والأكاديمية</span><hr></div>
+                    <!-- Personal -->
+                    <div class="section-divider"><span>1. البيانات الشخصية</span><hr></div>
 
-                    <div class="form-group">
-                        <label class="form-label">الاسم الكامل <span class="req">*</span></label>
+                    <div>
+                        <label class="form-label">الاسم الكامل بالعربية <span class="req">*</span></label>
                         <input name="FullName" value="<%= student.fullName %>" class="form-control-adm" required />
                         <% if (fieldErrors.FullName) { %><div class="text-danger small mt-1"><%= fieldErrors.FullName %></div><% } %>
                     </div>
 
-                    <div class="form-group">
-                        <label class="form-label">الكود <span class="req">*</span></label>
-                        <input name="Code" value="<%= student.code %>" class="form-control-adm" required />
-                        <% if (fieldErrors.Code) { %><div class="text-danger small mt-1"><%= fieldErrors.Code %></div><% } %>
+                    <div>
+                        <label class="form-label">الاسم الكامل بالإنجليزية <%- reqStar(_req.requireFullNameEnglish) %></label>
+                        <input name="FullNameEnglish" value="<%= _adm.fullNameEnglish || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.FullNameEnglish) { %><div class="text-danger small mt-1"><%= fieldErrors.FullNameEnglish %></div><% } %>
                     </div>
 
-                    <div class="form-group">
+                    <div>
                         <label class="form-label">الرقم القومي <span class="req">*</span></label>
                         <input name="NationalId" value="<%= student.nationalId %>" class="form-control-adm" maxlength="14" required />
                         <% if (fieldErrors.NationalId) { %><div class="text-danger small mt-1"><%= fieldErrors.NationalId %></div><% } %>
                     </div>
 
-                    <div class="form-group">
+                    <div>
+                        <label class="form-label">تاريخ الميلاد <%- reqStar(_req.requireDateOfBirth) %></label>
+                        <input name="DateOfBirth" type="date" value="<%= _adm.dateOfBirth || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.DateOfBirth) { %><div class="text-danger small mt-1"><%= fieldErrors.DateOfBirth %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">محل الميلاد <%- reqStar(_req.requirePlaceOfBirth) %></label>
+                        <input name="PlaceOfBirth" value="<%= _adm.placeOfBirth || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.PlaceOfBirth) { %><div class="text-danger small mt-1"><%= fieldErrors.PlaceOfBirth %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">النوع <%- reqStar(_req.requireGender) %></label>
+                        <select name="Gender" class="form-control-adm">
+                            <option value="">-- غير محدد --</option>
+                            <option value="ذكر" <%= _adm.gender === 'ذكر' ? 'selected' : '' %>>ذكر</option>
+                            <option value="أنثى" <%= _adm.gender === 'أنثى' ? 'selected' : '' %>>أنثى</option>
+                        </select>
+                        <% if (fieldErrors.Gender) { %><div class="text-danger small mt-1"><%= fieldErrors.Gender %></div><% } %>
+                    </div>
+
+                    <!-- Contact -->
+                    <div class="section-divider"><span>2. بيانات التواصل</span><hr></div>
+
+                    <div>
                         <label class="form-label">البريد الإلكتروني <span class="req">*</span></label>
                         <input name="Email" type="email" value="<%= student.email %>" class="form-control-adm" required />
                         <% if (fieldErrors.Email) { %><div class="text-danger small mt-1"><%= fieldErrors.Email %></div><% } %>
                     </div>
 
-                    <div class="form-group">
+                    <div>
+                        <label class="form-label">رقم الموبايل <%- reqStar(_req.requireMobileNumber) %></label>
+                        <input name="MobileNumber" value="<%= _adm.mobileNumber || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.MobileNumber) { %><div class="text-danger small mt-1"><%= fieldErrors.MobileNumber %></div><% } %>
+                    </div>
+
+                    <div class="span-2">
+                        <label class="form-label">العنوان <%- reqStar(_req.requireAddress) %></label>
+                        <input name="Address" value="<%= _adm.address || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.Address) { %><div class="text-danger small mt-1"><%= fieldErrors.Address %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">اسم ولي الأمر <%- reqStar(_req.requireParentName) %></label>
+                        <input name="ParentName" value="<%= _adm.parentName || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.ParentName) { %><div class="text-danger small mt-1"><%= fieldErrors.ParentName %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">رقم موبايل ولي الأمر <%- reqStar(_req.requireParentMobile) %></label>
+                        <input name="ParentMobile" value="<%= _adm.parentMobile || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.ParentMobile) { %><div class="text-danger small mt-1"><%= fieldErrors.ParentMobile %></div><% } %>
+                    </div>
+
+                    <!-- Admission -->
+                    <div class="section-divider"><span>3. بيانات طلب الالتحاق</span><hr></div>
+
+                    <div>
+                        <label class="form-label">رقم طلب الالتحاق <%- reqStar(_req.requireApplicationNumber) %></label>
+                        <input name="ApplicationNumber" value="<%= _adm.applicationNumber || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.ApplicationNumber) { %><div class="text-danger small mt-1"><%= fieldErrors.ApplicationNumber %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">تاريخ تقديم الطلب <%- reqStar(_req.requireApplicationDate) %></label>
+                        <input name="ApplicationDate" type="date" value="<%= _adm.applicationDate || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.ApplicationDate) { %><div class="text-danger small mt-1"><%= fieldErrors.ApplicationDate %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">المؤهل الدراسي السابق <%- reqStar(_req.requirePreviousQualification) %></label>
+                        <input name="PreviousQualification" value="<%= _adm.previousQualification || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.PreviousQualification) { %><div class="text-danger small mt-1"><%= fieldErrors.PreviousQualification %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">المدرسة / المعهد / الجامعة السابقة <%- reqStar(_req.requirePreviousSchool) %></label>
+                        <input name="PreviousSchool" value="<%= _adm.previousSchool || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.PreviousSchool) { %><div class="text-danger small mt-1"><%= fieldErrors.PreviousSchool %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">اسم الكنيسة <%- reqStar(_req.requireChurchName) %></label>
+                        <input name="ChurchName" value="<%= _adm.churchName || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.ChurchName) { %><div class="text-danger small mt-1"><%= fieldErrors.ChurchName %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">الإيبارشية <%- reqStar(_req.requireDiocese) %></label>
+                        <input name="Diocese" value="<%= _adm.diocese || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.Diocese) { %><div class="text-danger small mt-1"><%= fieldErrors.Diocese %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">أب الاعتراف <%- reqStar(_req.requireConfessionFather) %></label>
+                        <input name="ConfessionFather" value="<%= _adm.confessionFather || '' %>" class="form-control-adm" />
+                        <% if (fieldErrors.ConfessionFather) { %><div class="text-danger small mt-1"><%= fieldErrors.ConfessionFather %></div><% } %>
+                    </div>
+
+                    <div>
+                        <label class="form-label">حالة طلب الالتحاق</label>
+                        <select name="AdmissionStatus" class="form-control-adm">
+                            <option value="Accepted" <%= (!_adm.admissionStatus || _adm.admissionStatus === 'Accepted') ? 'selected' : '' %>>مقبول (Accepted)</option>
+                            <option value="Pending" <%= _adm.admissionStatus === 'Pending' ? 'selected' : '' %>>قيد المراجعة (Pending)</option>
+                            <option value="Rejected" <%= _adm.admissionStatus === 'Rejected' ? 'selected' : '' %>>مرفوض (Rejected)</option>
+                        </select>
+                        <% if (fieldErrors.AdmissionStatus) { %><div class="text-danger small mt-1"><%= fieldErrors.AdmissionStatus %></div><% } %>
+                    </div>
+
+                    <div class="span-2">
+                        <label class="form-label">ملاحظات طلب الالتحاق</label>
+                        <textarea name="AdmissionNotes" rows="2" class="form-control-adm"><%= _adm.admissionNotes || '' %></textarea>
+                    </div>
+
+                    <!-- Academic -->
+                    <div class="section-divider"><span>4. البيانات الأكاديمية والحساب</span><hr></div>
+
+                    <div>
+                        <label class="form-label">الكود <span class="req">*</span></label>
+                        <input name="Code" value="<%= student.code %>" class="form-control-adm" required />
+                        <% if (fieldErrors.Code) { %><div class="text-danger small mt-1"><%= fieldErrors.Code %></div><% } %>
+                    </div>
+
+                    <div>
                         <label class="form-label">الدور <span class="req">*</span></label>
                         <select name="RoleId" class="form-control-adm">
                             <% roleOptions.forEach(function(r) { %>
@@ -175,14 +334,40 @@
                         </select>
                     </div>
 
-                    <div class="form-group">
-                        <label class="form-label">السنة الدراسية</label>
+                    <div>
+                        <label class="form-label">الفرقة الدراسية</label>
                         <select name="GradeId" class="form-control-adm">
                             <% gradeOptions.forEach(function(g) { %>
                                 <option value="<%= g.id %>" <%= Number(student.gradeId) === g.id ? 'selected' : '' %>><%= g.name %></option>
                             <% }); %>
                         </select>
                     </div>
+
+                    <div>
+                        <label class="form-label">الحالة الأكاديمية</label>
+                        <% if (student.academicStatus === 'Graduate') { %>
+                            <input type="text" class="form-control-adm" value="خريج (يُدار من قسم الخريجين أدناه)" disabled />
+                        <% } else { %>
+                            <select name="AcademicStatus" class="form-control-adm">
+                                <option value="Active" <%= (!student.academicStatus || student.academicStatus === 'Active') ? 'selected' : '' %>>طالب مقيد (Active)</option>
+                                <option value="Withdrawn" <%= student.academicStatus === 'Withdrawn' ? 'selected' : '' %>>منسحب (Withdrawn)</option>
+                            </select>
+                        <% } %>
+                        <% if (fieldErrors.AcademicStatus) { %><div class="text-danger small mt-1"><%= fieldErrors.AcademicStatus %></div><% } %>
+                    </div>
+
+                    <!-- New Document Uploads -->
+                    <div class="section-divider"><span>5. إرفاق مستندات إضافية جديدة (اختياري)</span><hr></div>
+                    <% _docCats.forEach(function(cat) { %>
+                        <div class="<%= cat.key === 'otherAttachment' ? 'span-2' : '' %>">
+                            <label class="form-label"><%= cat.label %></label>
+                            <input type="file" name="<%= cat.inputName %>" accept="<%= cat.acceptAttr %>"
+                                   class="form-control form-control-sm" <%= cat.key === 'otherAttachment' ? 'multiple' : '' %> />
+                            <% if (fieldErrors['doc_' + cat.key]) { %>
+                                <div class="text-danger small mt-1"><%= fieldErrors['doc_' + cat.key] %></div>
+                            <% } %>
+                        </div>
+                    <% }); %>
                 </div>
             </div>
 
@@ -193,11 +378,169 @@
         </form>
     </div>
 
+    <!-- STORED ADMISSION DOCUMENTS CARD -->
+    <% if (student.roleId === 3) { %>
+        <div class="form-card">
+            <div class="form-card-header">
+                <div class="form-card-header-left">
+                    <div class="form-card-icon"><i class="bi bi-folder2-open"></i></div>
+                    <h5>المستندات والمرفقات المحفوظة (<%= _docs.length %>)</h5>
+                </div>
+            </div>
+            <div class="form-card-body">
+                <% if (_docs.length === 0) { %>
+                    <p class="text-muted small mb-0">لا توجد مستندات مرفقة محفوظة لهذا الطالب حالياً. يمكنك رفع مستندات من النموذج أعلاه.</p>
+                <% } else { %>
+                    <div class="d-flex flex-column gap-2">
+                        <% _docs.forEach(function(doc) { %>
+                            <div class="doc-item">
+                                <div>
+                                    <div class="fw-bold small" style="color:#5C4033;"><i class="bi bi-file-earmark-check me-1"></i> <%= doc.label %></div>
+                                    <div class="text-muted" style="font-size:.76rem;"><%= doc.originalFilename %> · <%= formatFileSizeArabic(doc.sizeBytes) %></div>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <a href="/Students/<%= student.id %>/AdmissionDocuments/<%= doc.id %>" target="_blank" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-eye"></i> معاينة
+                                    </a>
+                                    <a href="/Students/<%= student.id %>/AdmissionDocuments/<%= doc.id %>?download=1" class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-download"></i> تحميل
+                                    </a>
+                                    <form action="/Students/<%= student.id %>/AdmissionDocuments/<%= doc.id %>/Delete" method="post" class="m-0" onsubmit="return confirm('هل تريد حذف هذا المستند نهائياً؟')">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                </div>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- GRADUATION / RESTORE CLASSIFICATION CARD -->
+    <% if (student.roleId === 3) { %>
+        <div class="form-card">
+            <div class="form-card-header" style="background:rgba(91,33,182,.06);">
+                <div class="form-card-header-left">
+                    <div class="form-card-icon" style="background:rgba(91,33,182,.14);color:#5B21B6;"><i class="bi bi-mortarboard-fill"></i></div>
+                    <h5>تصنيف الخريجين والأهلية للتخرج</h5>
+                </div>
+                <span class="status-pill <%= _statusMeta.badgeClass %>">
+                    <i class="bi <%= _statusMeta.icon %>"></i> <%= _statusMeta.label %>
+                </span>
+            </div>
+            <div class="form-card-body">
+                <% if (student.academicStatus === 'Graduate') { %>
+                    <div class="p-3 rounded-3 mb-3" style="background:#F5F3FF; border:1px solid #DDD6FE;">
+                        <div class="fw-bold mb-1" style="color:#5B21B6;">
+                            <i class="bi bi-award-fill me-1"></i> تم اعتماد تخرج الطالب
+                        </div>
+                        <div class="small text-dark">
+                            سنة التخرج: <strong><%= formatGraduationSummaryYear(student.graduationYear) %></strong>
+                            <% if (student.graduationDate) { %> · تاريخ التخرج: <strong><%= student.graduationDate %></strong><% } %>
+                            · الفرقة النهائية المسجلة: <strong><%= student.grade ? student.grade.name : 'الرابعة' %></strong>
+                        </div>
+                        <% if (student.graduationNotes) { %>
+                            <div class="small text-muted mt-1">ملاحظات: <%= student.graduationNotes %></div>
+                        <% } %>
+                        <div class="mt-2">
+                            <a href="/Admin/Graduates/<%= student.id %>" class="btn btn-sm btn-dark">
+                                <i class="bi bi-file-earmark-bar-graph me-1"></i> عرض ملف الخريج والسجل التاريخي الكامل
+                            </a>
+                        </div>
+                    </div>
+
+                    <form action="/Admin/Graduates/<%= student.id %>/Restore" method="post" class="border rounded-3 p-3 bg-light">
+                        <input type="hidden" name="returnTo" value="/Students/Edit/<%= student.id %>" />
+                        <h6 class="fw-bold text-danger mb-2"><i class="bi bi-arrow-counterclockwise me-1"></i>إعادة الخريج إلى حالة طالب مقيد</h6>
+                        <p class="small text-muted mb-2">يتطلب هذا الإجراء كتابة سبب واضح يُسجل بشكل دائم في سجل المراجعة.</p>
+                        <div class="mb-2">
+                            <input name="Reason" class="form-control-adm" placeholder="سبب الإعادة (5 أحرف على الأقل)..." required minlength="5" />
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-outline-danger fw-bold">تأكيد الإعادة لقائمة الطلاب النشطين</button>
+                    </form>
+                <% } else { %>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <div class="p-2 border rounded bg-light small">
+                                مواد الفرقة الرابعة المجتازة: <strong><%= eligibility.level4PassedCount %> / <%= eligibility.level4TotalRecorded %></strong>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-2 border rounded bg-light small">
+                                إجمالي المواد المجتازة: <strong><%= eligibility.overallPassedCount %> / <%= eligibility.overallTotalSubjects %></strong>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-2 border rounded bg-light small">
+                                المعدل العام المنشور: <strong><%= eligibility.overallAvgPercent %>%</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <% if (eligibility.eligible) { %>
+                        <div class="alert alert-success small mb-3">
+                            <i class="bi bi-check-circle-fill me-1"></i>
+                            الطالب مستوفٍ لشروط التخرج (مقيد بالفرقة الرابعة واجتاز جميع المقررات المسجلة بدون مواد راسبة).
+                        </div>
+                        <form action="/Admin/Graduates/<%= student.id %>/Graduate" method="post" class="border rounded-3 p-3" style="background:#FAF6F0;">
+                            <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= student.id %>" />
+                            <div class="form-grid">
+                                <div>
+                                    <label class="form-label">تاريخ التخرج</label>
+                                    <input type="date" name="GraduationDate" value="<%= new Date().toISOString().slice(0, 10) %>" class="form-control-adm" required />
+                                </div>
+                                <div>
+                                    <label class="form-label">سنة دفعة التخرج (مثال: 2026 تعني 2026/2027)</label>
+                                    <input type="number" name="GraduationYear" value="<%= currentDefaultYear %>" min="2001" max="2100" class="form-control-adm" required />
+                                </div>
+                                <div class="span-2">
+                                    <label class="form-label">ملاحظات التخرج</label>
+                                    <input type="text" name="GraduationNotes" class="form-control-adm" placeholder="تقدير التخرج أو ملاحظات إدارية..." />
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-sm text-white fw-bold mt-3" style="background:#5B21B6;">
+                                <i class="bi bi-mortarboard-fill me-1"></i> اعتماد تخرج الطالب ونقله إلى الخريجين
+                            </button>
+                        </form>
+                    <% } else { %>
+                        <div class="alert alert-warning small mb-0">
+                            <div class="fw-bold mb-1"><i class="bi bi-exclamation-circle-fill me-1"></i>الطالب غير مؤهل للتخرج حالياً للأسباب التالية:</div>
+                            <ul class="mb-0 ps-3">
+                                <% eligibility.reasons.forEach(function(r) { %>
+                                    <li><%= r %></li>
+                                <% }); %>
+                            </ul>
+                        </div>
+                    <% } %>
+                <% } %>
+
+                <% if (_logs.length > 0) { %>
+                    <div class="mt-3 pt-3 border-top">
+                        <h6 class="fw-bold small mb-2" style="color:#5C4033;"><i class="bi bi-clock-history me-1"></i>سجل تغييرات الحالة الأكاديمية</h6>
+                        <div class="d-flex flex-column gap-2">
+                            <% _logs.forEach(function(l) { %>
+                                <div class="p-2 rounded border bg-light small">
+                                    <strong><%= l.actionType === 'Graduate' ? 'تخريج' : l.actionType === 'Restore' ? 'إعادة للطلاب' : l.actionType %></strong>
+                                    (<%= l.fromStatus %> → <%= l.toStatus %>)
+                                    — <span><%= l.reason %></span>
+                                    <span class="text-muted"> · بواسطة <%= l.changedByName %></span>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    <% } %>
+
     <!-- DEDICATED ADMIN PASSWORD RESET CARD -->
     <div class="form-card">
         <div class="form-card-header" style="background:rgba(180,83,9,.06);">
-            <div class="form-card-icon" style="background:rgba(180,83,9,.14); color:#b45309;"><i class="bi bi-key-fill"></i></div>
-            <h5>إعادة تعيين كلمة المرور (إجراء إداري مستقل)</h5>
+            <div class="form-card-header-left">
+                <div class="form-card-icon" style="background:rgba(180,83,9,.14); color:#b45309;"><i class="bi bi-key-fill"></i></div>
+                <h5>إعادة تعيين كلمة المرور (إجراء إداري مستقل)</h5>
+            </div>
         </div>
 
         <form action="/Students/<%= student.id %>/ResetPassword" method="post" novalidate>
