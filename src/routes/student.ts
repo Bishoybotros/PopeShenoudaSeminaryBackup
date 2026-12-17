@@ -13,6 +13,11 @@ import {
 } from '../promotionHelper.js';
 import { requireAuth } from '../middleware/auth.js';
 import { repo } from '../repo.js';
+import {
+  buildReportDownloadFilename,
+  buildStudentAcademicReportData,
+  generateStudentAcademicReportPdf,
+} from '../studentReportPdf.js';
 
 const router = Router();
 
@@ -224,6 +229,83 @@ router.get('/Student/Grades', async (req, res, next) => {
       promotionHistory,
       formatPromotionDecisionLabel,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/Student/Report/Pdf', async (req, res, next) => {
+  try {
+    const sessionUserId = req.session.userId;
+    const sessionRole = req.session.role;
+    if (!sessionUserId) {
+      return res.redirect('/Account/Login');
+    }
+    if (sessionRole !== 'Student' && sessionRole !== 'Admin') {
+      return res.status(403).send('Forbidden');
+    }
+
+    let targetStudentId = sessionUserId;
+    if (req.query.studentId !== undefined && String(req.query.studentId).trim() !== '') {
+      const parsedId = Number(String(req.query.studentId).trim());
+      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+        return res.status(400).send('Invalid studentId parameter');
+      }
+      if (sessionRole !== 'Admin' && parsedId !== sessionUserId) {
+        return res.status(403).send('غير مصرح لك بتحميل تقرير درجات طالب آخر.');
+      }
+      targetStudentId = parsedId;
+    }
+
+    let requestedYear: number | null = null;
+    if (req.query.year !== undefined && String(req.query.year).trim() !== '') {
+      const parsedYear = parseOptionalYear(req.query.year);
+      if (parsedYear === null) {
+        return res.status(400).send('Invalid academic year parameter');
+      }
+      requestedYear = parsedYear;
+    }
+
+    const [student, admissionProfile, allGrades, promotionHistory, siteSettings] =
+      await Promise.all([
+        repo.getUserById(targetStudentId),
+        repo.getStudentAdmissionProfile(targetStudentId),
+        repo.getStudentGradesByStudentId(targetStudentId),
+        repo.getStudentPromotionHistory(targetStudentId),
+        repo.getCmsSettings('Published'),
+      ]);
+
+    if (!student) {
+      return res.status(404).send('Student record not found');
+    }
+
+    const yearHistory = buildStudentYearHistory(allGrades, { includeUnpublished: false });
+    const reportData = buildStudentAcademicReportData({
+      student,
+      admissionProfile,
+      allGrades,
+      promotionHistory,
+      yearHistory,
+      requestedYear,
+      siteSettings,
+    });
+
+    const pdfBuffer = await generateStudentAcademicReportPdf(reportData);
+    const { asciiFallback, utf8Filename } = buildReportDownloadFilename(
+      reportData.studentName,
+      reportData.studentCode,
+      reportData.selectedYearLabel
+    );
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(utf8Filename)}`
+    );
+    res.setHeader('Content-Length', String(pdfBuffer.length));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(pdfBuffer);
   } catch (err) {
     next(err);
   }

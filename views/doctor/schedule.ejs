@@ -1,0 +1,283 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --doc-navy: #4B3621;
+        --doc-brown: #6F4E37;
+        --doc-gold: #C69C6D;
+        --doc-bg: #F5EFE6;
+        --doc-card: #FFFDF9;
+        --doc-border: #E6D8C9;
+    }
+    body { background: var(--doc-bg); }
+    .doc-hero {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .doc-card {
+        background: var(--doc-card);
+        border: 1px solid var(--doc-border);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(75,54,33,.07);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .day-card {
+        background: #FFFDF9;
+        border: 1px solid var(--doc-border);
+        border-radius: 12px;
+        overflow: hidden;
+        height: 100%;
+    }
+    .day-card-head {
+        background: rgba(111,78,55,.08);
+        border-bottom: 1px solid var(--doc-border);
+        padding: .7rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .lecture-slot {
+        border: 1px solid #EAE0D5;
+        border-right: 4px solid #6F4E37;
+        border-radius: 8px;
+        padding: .75rem .9rem;
+        background: #fff;
+    }
+    .lecture-slot.is-cancelled {
+        border-right-color: #dc2626;
+        background: #fef2f2;
+    }
+    @media print {
+        header, nav, .no-print { display: none !important; }
+        body { background: #fff !important; }
+        .doc-hero { background: #4B3621 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .doc-card, .day-card { box-shadow: none !important; break-inside: avoid; }
+    }
+</style>
+
+<div class="doc-hero">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="small text-white-50 mb-1">بوابة عضو هيئة التدريس · عرض للقراءة فقط</div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-calendar2-week-fill me-2" style="color:#F3D2A2;"></i>
+                    جدولي ومواعيد الإشراف
+                </h1>
+                <div class="small text-white-50">
+                    عضو هيئة التدريس: <strong class="text-white"><%= doctor.fullName %></strong>
+                    <span class="mx-2">·</span>
+                    الكود: <strong class="text-white tabular-nums"><%= doctor.code %></strong>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <button type="button" onclick="window.print()" class="btn btn-sm fw-semibold" style="background:#C69C6D; color:#1E140B;">
+                    <i class="bi bi-printer me-1"></i>
+                    طباعة الجدول
+                </button>
+                <a href="/Profile" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-person-badge me-1"></i>
+                    الملف الشخصي
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <!-- Filter & KPI Bar -->
+    <div class="doc-card p-3 mb-4 no-print">
+        <form method="get" action="/Doctor/Schedule" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-bold mb-1" for="doctorYearSelect">السنة الدراسية</label>
+                <select id="doctorYearSelect" name="year" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <% yearOptions.forEach(function(y) { %>
+                        <option value="<%= y %>" <%= y === selectedYear ? 'selected' : '' %>><%= y %> / <%= y + 1 %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-md-8 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
+                <span class="badge bg-light text-dark border tabular-nums px-3 py-2">
+                    <i class="bi bi-easel2 me-1" style="color:#6F4E37;"></i>
+                    المحاضرات المكلف بها: <strong><%= assignedLectures.length %></strong>
+                </span>
+                <span class="badge bg-light text-dark border tabular-nums px-3 py-2">
+                    <i class="bi bi-shield-check me-1 text-success"></i>
+                    مهام الإشراف والمراقبة المعيّنة: <strong><%= supervisions.length %></strong>
+                </span>
+            </div>
+        </form>
+    </div>
+
+    <div class="d-none d-print-block mb-3">
+        <h4 class="fw-bold mb-1">الكلية الإكليريكية — جدول عضو هيئة التدريس (<%= selectedYearLabel %>)</h4>
+        <div class="small text-muted">الدكتور / المحاضر: <%= doctor.fullName %> (<%= doctor.code %>)</div>
+    </div>
+
+    <!-- Section 1: Weekly Assigned Lectures -->
+    <div class="doc-card p-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold mb-1" style="color:#4B3621;">
+                    <i class="bi bi-calendar-week me-1" style="color:#C69C6D;"></i>
+                    جدول المحاضرات المكلف بها
+                </h5>
+                <div class="small text-muted">يتم عرض المحاضرات المنشورة فقط المسندة إليكم في العام الدراسي <%= selectedYearLabel %></div>
+            </div>
+            <span class="badge bg-secondary-subtle text-dark tabular-nums"><%= assignedLectures.length %> محاضرة</span>
+        </div>
+
+        <% if (assignedLectures.length === 0) { %>
+            <div class="text-center py-4 border rounded-3 bg-light">
+                <i class="bi bi-calendar-x fs-2 text-muted d-block mb-2"></i>
+                <p class="text-muted small mb-0">لا توجد محاضرات منشورة مسندة إليكم في العام الدراسي (<%= selectedYearLabel %>).</p>
+            </div>
+        <% } else { %>
+            <div class="row g-3 mb-4">
+                <% groupedByDay.forEach(function(dayGroup) { %>
+                    <% if (dayGroup.entries.length > 0) { %>
+                        <div class="col-md-6 col-lg-4">
+                            <div class="day-card">
+                                <div class="day-card-head">
+                                    <span class="fw-bold" style="color:#4B3621;"><%= dayGroup.day %></span>
+                                    <span class="badge bg-secondary-subtle text-dark tabular-nums"><%= dayGroup.entries.length %></span>
+                                </div>
+                                <div class="p-3 d-flex flex-column gap-2">
+                                    <% dayGroup.entries.forEach(function(entry) { %>
+                                        <div class="lecture-slot <%= entry.status === 'Cancelled' ? 'is-cancelled' : '' %>">
+                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                                <strong class="small" style="color:#4B3621;"><%= entry.subjectName %></strong>
+                                                <% if (entry.status === 'Cancelled') { %>
+                                                    <span class="badge bg-danger">ملغاة</span>
+                                                <% } %>
+                                            </div>
+                                            <div class="small mb-1">
+                                                <span class="badge bg-light text-dark border"><%= formatLevelName(entry.gradeId) %></span>
+                                            </div>
+                                            <div class="small text-muted tabular-nums">
+                                                <i class="bi bi-clock me-1"></i><%= entry.startTime %> — <%= entry.endTime %>
+                                            </div>
+                                            <div class="small text-muted">
+                                                <i class="bi bi-geo-alt me-1"></i><%= entry.room %>
+                                            </div>
+                                            <% if (entry.status === 'Cancelled' && entry.cancelReason) { %>
+                                                <div class="small text-danger mt-1 fw-semibold">
+                                                    سبب الإلغاء: <%= entry.cancelReason %>
+                                                </div>
+                                            <% } %>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            </div>
+                        </div>
+                    <% } %>
+                <% }); %>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>اليوم</th>
+                            <th>الفرقة</th>
+                            <th>المادة</th>
+                            <th>الوقت</th>
+                            <th>القاعة / المكان</th>
+                            <th>الحالة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% assignedLectures.forEach(function(entry) {
+                            const stBadge = formatLectureStatusLabel(entry.status);
+                        %>
+                            <tr class="<%= entry.status === 'Cancelled' ? 'table-danger' : '' %>">
+                                <td class="fw-bold"><%= entry.dayOfWeek %></td>
+                                <td><%= formatLevelName(entry.gradeId) %></td>
+                                <td class="fw-semibold"><%= entry.subjectName %></td>
+                                <td class="tabular-nums"><%= entry.startTime %> — <%= entry.endTime %></td>
+                                <td><%= entry.room %></td>
+                                <td>
+                                    <span class="badge <%= stBadge.css %>"><%= stBadge.label %></span>
+                                    <% if (entry.status === 'Cancelled' && entry.cancelReason) { %>
+                                        <span class="small text-danger ms-1">(<%= entry.cancelReason %>)</span>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+
+    <!-- Section 2: Explicit Exam Supervision Assignments -->
+    <div class="doc-card p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold mb-1" style="color:#4B3621;">
+                    <i class="bi bi-shield-check me-1" style="color:#C69C6D;"></i>
+                    تكليفات الإشراف والمراقبة على الامتحانات
+                </h5>
+                <div class="small text-muted">تظهر هنا تكليفات الإشراف والمراقبة المعيّنة رسمياً من الإدارة على الامتحانات المنشورة فقط</div>
+            </div>
+            <span class="badge bg-secondary-subtle text-dark tabular-nums"><%= supervisions.length %> تكليف</span>
+        </div>
+
+        <% if (supervisions.length === 0) { %>
+            <div class="text-center py-4 border rounded-3 bg-light">
+                <i class="bi bi-clipboard2-check fs-2 text-muted d-block mb-2"></i>
+                <p class="text-muted small mb-0">لا توجد تكليفات إشراف أو مراقبة على الامتحانات مسجلة باسمكم حالياً في العام الدراسي (<%= selectedYearLabel %>).</p>
+            </div>
+        <% } else { %>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>تاريخ الامتحان</th>
+                            <th>اليوم</th>
+                            <th>الفرقة</th>
+                            <th>المادة</th>
+                            <th>الدور</th>
+                            <th>الوقت</th>
+                            <th>اللجنة / القاعة</th>
+                            <th>صفة التكليف</th>
+                            <th>حالة الامتحان</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% supervisions.forEach(function(item) {
+                            const exam = item.exam;
+                            const stBadge = formatExamStatusLabel(exam.status);
+                        %>
+                            <tr class="<%= exam.status === 'Cancelled' ? 'table-danger' : exam.status === 'Postponed' ? 'table-warning' : '' %>">
+                                <td class="tabular-nums fw-bold">
+                                    <%= exam.examDate %>
+                                    <% if (exam.status === 'Postponed' && exam.postponedFromDate) { %>
+                                        <div class="small text-muted text-decoration-line-through"><%= exam.postponedFromDate %></div>
+                                    <% } %>
+                                </td>
+                                <td><%= exam.dayName %></td>
+                                <td><%= formatLevelName(exam.gradeId) %></td>
+                                <td class="fw-semibold"><%= exam.subjectName %></td>
+                                <td><%= exam.examRound === 1 ? 'الدور الأول' : 'الدور الثاني' %></td>
+                                <td class="tabular-nums"><%= exam.startTime %> — <%= exam.endTime %></td>
+                                <td class="fw-semibold"><%= exam.examHall %></td>
+                                <td><span class="badge bg-primary-subtle text-primary-emphasis"><%= item.assignment.roleLabel %></span></td>
+                                <td>
+                                    <span class="badge <%= stBadge.css %>"><%= stBadge.label %></span>
+                                    <% if (exam.statusReason) { %>
+                                        <div class="small text-muted mt-1"><%= exam.statusReason %></div>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>

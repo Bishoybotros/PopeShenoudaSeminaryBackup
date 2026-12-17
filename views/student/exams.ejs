@@ -1,0 +1,225 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --ex-navy: #1A3A5C;
+        --ex-gold: #C69C6D;
+        --ex-bg: #F5EFE6;
+        --ex-card: #FFFDF9;
+        --ex-border: #E6D8C9;
+    }
+    body { background: var(--ex-bg); }
+    .ex-hero {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .ex-card {
+        background: var(--ex-card);
+        border: 1px solid var(--ex-border);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(75,54,33,.07);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .ex-table thead th {
+        background: rgba(75,54,33,.06);
+        color: #4B3621;
+        font-size: .8rem;
+        font-weight: 700;
+        padding: .8rem .9rem;
+        border-bottom: 2px solid var(--ex-border);
+        white-space: nowrap;
+    }
+    .ex-table tbody td {
+        padding: .85rem .9rem;
+        border-bottom: 1px solid var(--ex-border);
+        font-size: .87rem;
+        vertical-align: middle;
+    }
+    @media print {
+        header, nav, .no-print { display: none !important; }
+        body { background: #fff !important; }
+        .ex-hero { background: #4B3621 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .ex-card { box-shadow: none !important; }
+    }
+</style>
+
+<%
+  const carriedCount = exams.filter(e => e.isCarriedOverForStudent).length;
+  const scheduledCount = exams.filter(e => e.status === 'Scheduled').length;
+  const postponedOrCancelledCount = exams.filter(e => e.status !== 'Scheduled').length;
+%>
+
+<div class="ex-hero">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="small text-white-50 mb-1">بوابة الطالب · المواعيد واللجان الرسمية</div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-journal-check me-2" style="color:#F3D2A2;"></i>
+                    جدول امتحاناتي
+                </h1>
+                <div class="small text-white-50">
+                    الطالب: <strong class="text-white"><%= student.fullName %></strong>
+                    <span class="mx-2">·</span>
+                    الكود: <strong class="text-white tabular-nums"><%= student.code %></strong>
+                    <span class="mx-2">·</span>
+                    الفرقة: <strong class="text-white"><%= formatLevelName(student.gradeId) %></strong>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <a href="/Student/Exams/Pdf?year=<%= selectedYear %>&examRound=<%= examRoundFilter ?? 'all' %>"
+                   class="btn btn-sm fw-semibold"
+                   style="background:#C69C6D; color:#1E140B;">
+                    <i class="bi bi-file-earmark-pdf-fill me-1"></i>
+                    تحميل PDF
+                </a>
+                <button type="button" onclick="window.print()" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-printer me-1"></i>
+                    طباعة
+                </button>
+                <a href="/Student/Timetable?year=<%= selectedYear %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-calendar-week me-1"></i>
+                    جدول المحاضرات
+                </a>
+                <a href="/Student/Dashboard" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-arrow-right me-1"></i>
+                    لوحة الطالب
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <!-- Filter & KPI Bar -->
+    <div class="ex-card p-3 mb-4 no-print">
+        <form method="get" action="/Student/Exams" class="row g-2 align-items-end">
+            <div class="col-sm-4 col-md-3">
+                <label class="form-label small fw-bold mb-1" for="examYearFilter">السنة الدراسية</label>
+                <select id="examYearFilter" name="year" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <% availableYears.forEach(function(y) { %>
+                        <option value="<%= y %>" <%= y === selectedYear ? 'selected' : '' %>><%= y %> / <%= y + 1 %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-sm-4 col-md-3">
+                <label class="form-label small fw-bold mb-1" for="examRoundFilter">الدور الامتحاني</label>
+                <select id="examRoundFilter" name="examRound" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="all" <%= examRoundFilter === null ? 'selected' : '' %>>جميع الأدوار (الأول والثاني)</option>
+                    <option value="1" <%= examRoundFilter === 1 ? 'selected' : '' %>>الدور الأول فقط</option>
+                    <option value="2" <%= examRoundFilter === 2 ? 'selected' : '' %>>الدور الثاني فقط</option>
+                </select>
+            </div>
+            <div class="col-md-6 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
+                <span class="badge bg-light text-dark border tabular-nums px-3 py-2">
+                    إجمالي الامتحانات المستحقة: <strong><%= exams.length %></strong>
+                </span>
+                <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle tabular-nums px-3 py-2">
+                    مجدول: <strong><%= scheduledCount %></strong>
+                </span>
+                <% if (carriedCount > 0) { %>
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle tabular-nums px-3 py-2">
+                        تخلف / إعادة: <strong><%= carriedCount %></strong>
+                    </span>
+                <% } %>
+                <% if (postponedOrCancelledCount > 0) { %>
+                    <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle tabular-nums px-3 py-2">
+                        ملغى / مؤجل: <strong><%= postponedOrCancelledCount %></strong>
+                    </span>
+                <% } %>
+            </div>
+        </form>
+    </div>
+
+    <div class="d-none d-print-block mb-3">
+        <h4 class="fw-bold mb-1">الكلية الإكليريكية — جدول امتحانات الطالب (<%= selectedYearLabel %>)</h4>
+        <div class="small text-muted">
+            الطالب: <%= student.fullName %> (<%= student.code %>) — <%= formatLevelName(student.gradeId) %>
+            <% if (examRoundFilter) { %> · <%= formatExamRoundDisplay(examRoundFilter) %><% } %>
+        </div>
+    </div>
+
+    <% if (exams.length === 0) { %>
+        <div class="ex-card p-5 text-center">
+            <div class="fs-1 text-muted mb-2"><i class="bi bi-clipboard-check"></i></div>
+            <h5 class="fw-bold mb-2">لا توجد امتحانات منشورة مستحقة لك حالياً</h5>
+            <p class="text-muted small mb-0">
+                <% if (examRoundFilter === 2) { %>
+                    لا توجد مواد معلّقة تستلزم دخولك امتحانات الدور الثاني في العام الدراسي (<%= selectedYearLabel %>)، أو لم يتم نشر جدول الدور الثاني بعد.
+                <% } else { %>
+                    لم يتم نشر جدول امتحانات مستحق لك في العام الدراسي (<%= selectedYearLabel %>) بعد.
+                <% } %>
+            </p>
+        </div>
+    <% } else { %>
+        <div class="ex-card overflow-hidden">
+            <div class="table-responsive">
+                <table class="table table-hover ex-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>تاريخ الامتحان</th>
+                            <th>اليوم</th>
+                            <th>المادة</th>
+                            <th>الدور</th>
+                            <th>الوقت والمدة</th>
+                            <th>اللجنة / القاعة</th>
+                            <th>الحالة</th>
+                            <th>ملاحظات وتعليمات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% exams.forEach(function(exam) {
+                            const statusMeta = formatExamStatusLabel(exam.status);
+                        %>
+                            <tr class="<%= exam.status === 'Cancelled' ? 'table-danger' : exam.status === 'Postponed' ? 'table-warning' : '' %>">
+                                <td class="tabular-nums fw-bold">
+                                    <%= exam.examDate %>
+                                    <% if (exam.status === 'Postponed' && exam.postponedFromDate) { %>
+                                        <div class="small text-muted text-decoration-line-through">
+                                            سابقاً: <%= exam.postponedFromDate %>
+                                        </div>
+                                    <% } %>
+                                </td>
+                                <td><%= exam.dayName %></td>
+                                <td>
+                                    <div class="fw-bold" style="color:#4B3621;"><%= exam.subjectName %></div>
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        <span class="badge bg-light text-dark border" style="font-size:.7rem;">
+                                            <%= formatLevelName(exam.gradeId) %>
+                                        </span>
+                                        <% if (exam.isCarriedOverForStudent) { %>
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:.7rem;">
+                                                <i class="bi bi-arrow-repeat me-1"></i>مادة تخلف / إعادة
+                                            </span>
+                                        <% } %>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge <%= exam.examRound === 1 ? 'bg-primary-subtle text-primary-emphasis' : 'bg-info-subtle text-info-emphasis' %>">
+                                        <%= formatExamRoundDisplay(exam.examRound) %>
+                                    </span>
+                                </td>
+                                <td class="tabular-nums">
+                                    <div class="fw-semibold"><%= exam.startTime %> — <%= exam.endTime %></div>
+                                    <div class="small text-muted"><%= exam.durationMinutes %> دقيقة</div>
+                                </td>
+                                <td class="fw-semibold"><%= exam.examHall %></td>
+                                <td>
+                                    <span class="badge <%= statusMeta.css %>"><%= statusMeta.label %></span>
+                                    <% if (exam.statusReason) { %>
+                                        <div class="small text-muted mt-1"><%= exam.statusReason %></div>
+                                    <% } %>
+                                </td>
+                                <td class="small text-muted"><%= exam.notes || '—' %></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
+</div>
+
+<%- include('../partials/layoutBottom') %>

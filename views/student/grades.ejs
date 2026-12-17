@@ -111,12 +111,21 @@
                     <% } %>
                 </p>
             </div>
-            <% if (typeof historicalLevelLabel !== 'undefined' && selectedYear !== null) { %>
-                <span class="badge px-3 py-2" style="background:rgba(255,255,255,.16); color:#fff; border:1px solid rgba(255,255,255,.3); font-size:.82rem;">
-                    <i class="bi bi-mortarboard-fill me-1" style="color:var(--gold-light);"></i>
-                    المستوى الدراسي في <%= selectedYearLabel %>: <strong class="ms-1"><%= historicalLevelLabel %></strong>
-                </span>
-            <% } %>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <% if (typeof historicalLevelLabel !== 'undefined' && selectedYear !== null) { %>
+                    <span class="badge px-3 py-2" style="background:rgba(255,255,255,.16); color:#fff; border:1px solid rgba(255,255,255,.3); font-size:.82rem;">
+                        <i class="bi bi-mortarboard-fill me-1" style="color:var(--gold-light);"></i>
+                        المستوى الدراسي في <%= selectedYearLabel %>: <strong class="ms-1"><%= historicalLevelLabel %></strong>
+                    </span>
+                <% } %>
+                <a href="/Student/Report/Pdf<%= selectedYear !== null ? '?year=' + selectedYear : '' %>"
+                   id="studentGradesDownloadPdfBtn"
+                   class="btn btn-sm fw-bold px-3 py-2 d-inline-flex align-items-center gap-1"
+                   style="background:#FFFDF9; color:#4B3621; border:1px solid #C69C6D;">
+                    <i class="bi bi-file-earmark-pdf-fill text-danger"></i>
+                    Download My Academic Report (PDF)
+                </a>
+            </div>
         </div>
     </div>
 </div>

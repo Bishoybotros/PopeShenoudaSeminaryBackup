@@ -1,0 +1,760 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --sch-navy: #4B3621;
+        --sch-brown: #6F4E37;
+        --sch-gold: #C69C6D;
+        --sch-bg: #F7F1EA;
+        --sch-card: #FFFDF9;
+        --sch-border: #E6D8C9;
+    }
+    body { background: var(--sch-bg); }
+    .sch-hero {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 100%);
+        color: #FFFDF9;
+        padding: 1.65rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .sch-card {
+        background: var(--sch-card);
+        border: 1px solid var(--sch-border);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(75,54,33,.07);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .stat-tile {
+        background: var(--sch-card);
+        border: 1px solid var(--sch-border);
+        border-radius: 12px;
+        padding: .9rem 1.1rem;
+    }
+    .sch-table thead th {
+        background: rgba(111,78,55,.06);
+        color: var(--sch-navy);
+        font-size: .78rem;
+        font-weight: 700;
+        border-bottom: 2px solid var(--sch-border);
+        padding: .75rem .8rem;
+        white-space: nowrap;
+    }
+    .sch-table tbody td {
+        padding: .75rem .8rem;
+        border-bottom: 1px solid var(--sch-border);
+        font-size: .85rem;
+        vertical-align: middle;
+    }
+    .exam-row-cancelled { background: #fef2f2 !important; }
+    .exam-row-postponed { background: #fffbeb !important; }
+    @media print {
+        header, nav, .no-print { display: none !important; }
+        body { background: #fff !important; }
+        .sch-hero { background: #fff !important; color: #000 !important; border-bottom: 2px solid #4B3621; padding: .75rem 0; }
+        .sch-hero a, .sch-hero .text-white-50 { color: #333 !important; }
+        .sch-card { box-shadow: none !important; border-color: #ccc !important; }
+    }
+</style>
+
+<div class="sch-hero">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1 small no-print">
+                    <a href="/Admin/Dashboard" class="text-white-50 text-decoration-none">لوحة الإدارة</a>
+                    <span class="text-white-50">/</span>
+                    <a href="/Admin/Schedules?year=<%= selectedYear %>" class="text-white-50 text-decoration-none">إدارة الجداول والمواعيد</a>
+                    <span class="text-white-50">/</span>
+                    <span>إدارة جدول الامتحانات</span>
+                </div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-journal-check me-2" style="color:var(--sch-gold);"></i>
+                    إدارة جدول الامتحانات
+                </h1>
+                <p class="mb-0 small text-white-50">
+                    العام الدراسي <strong class="text-white tabular-nums"><%= selectedYearLabel %></strong>
+                    · <%= examRoundFilter ? formatExamRoundDisplay(examRoundFilter) : 'الدور الأول والدور الثاني' %>
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <a href="/Admin/Schedules/Weekly?year=<%= selectedYear %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-calendar-week me-1"></i> جدول المحاضرات الأسبوعي
+                </a>
+                <a href="/Admin/Schedules/Exams/ExportExcel?year=<%= selectedYear %>&examRound=<%= examRoundFilter ?? 'all' %>&gradeId=<%= gradeFilterId ?? '' %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                </a>
+                <a href="/Admin/Schedules/Exams/ExportPdf?year=<%= selectedYear %>&examRound=<%= examRoundFilter ?? 'all' %>&gradeId=<%= gradeFilterId ?? '' %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                </a>
+                <button type="button" class="btn btn-sm btn-light fw-bold" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i> طباعة
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : tempData.alertType === 'warning' ? 'alert-warning' : 'alert-danger' %> alert-dismissible fade show mb-3 no-print" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <!-- Summary Tiles -->
+    <div class="row g-3 mb-4 no-print">
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="fs-4 fw-bold tabular-nums" style="color:var(--sch-navy);"><%= summaryStats.round1Total %></div>
+                <div class="small text-muted">امتحانات الدور الأول (<%= summaryStats.round1Published %> منشور)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="fs-4 fw-bold tabular-nums" style="color:var(--sch-brown);"><%= summaryStats.round2Total %></div>
+                <div class="small text-muted">امتحانات الدور الثاني (<%= summaryStats.round2Published %> منشور)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="fs-4 fw-bold text-warning tabular-nums"><%= summaryStats.cancelledOrPostponed %></div>
+                <div class="small text-muted">امتحانات مؤجلة أو ملغاة</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="fs-4 fw-bold text-success tabular-nums"><%= pagedResult.totalCount %></div>
+                <div class="small text-muted">نتائج التصفية الحالية</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters + Actions -->
+    <div class="sch-card p-3 mb-4 no-print">
+        <form method="get" action="/Admin/Schedules/Exams" class="row g-2 align-items-end">
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">السنة الدراسية</label>
+                <select name="year" class="form-select form-select-sm">
+                    <% yearOptions.forEach(function(yr) { %>
+                        <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">الدور الامتحاني</label>
+                <select name="examRound" class="form-select form-select-sm">
+                    <option value="1" <%= examRoundFilter === 1 ? 'selected' : '' %>>الدور الأول</option>
+                    <option value="2" <%= examRoundFilter === 2 ? 'selected' : '' %>>الدور الثاني</option>
+                    <option value="all" <%= examRoundFilter === null ? 'selected' : '' %>>كلا الدورين</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">الفرقة</label>
+                <select name="gradeId" class="form-select form-select-sm">
+                    <option value="">كل الفرق</option>
+                    <% grades.forEach(function(g) { %>
+                        <option value="<%= g.id %>" <%= gradeFilterId === g.id ? 'selected' : '' %>><%= formatLevelName(g.id) %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">تاريخ محدد</label>
+                <input type="date" name="examDate" class="form-control form-control-sm tabular-nums" value="<%= examDateFilter ?? '' %>" />
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">بحث</label>
+                <input type="text" name="q" class="form-control form-control-sm" value="<%= search %>" placeholder="المادة / اللجنة..." />
+            </div>
+            <div class="col-6 col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-dark flex-grow-1" style="background:#4B3621;">
+                    <i class="bi bi-search me-1"></i> تصفية
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="modal" data-bs-target="#examEntryModal" onclick="openCreateExamModal()">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+            </div>
+        </form>
+
+        <hr class="my-3" />
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-dark fw-semibold" style="background:#4B3621;" data-bs-toggle="modal" data-bs-target="#examEntryModal" onclick="openCreateExamModal()">
+                    <i class="bi bi-plus-circle me-1"></i> إضافة امتحان جديد
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#copyExamModal">
+                    <i class="bi bi-copy me-1"></i> نسخ جدول امتحانات
+                </button>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <form method="post" action="/Admin/Schedules/Exams/BulkPublish" class="m-0">
+                    <input type="hidden" name="academicYear" value="<%= selectedYear %>" />
+                    <input type="hidden" name="examRound" value="<%= examRoundFilter ?? '' %>" />
+                    <input type="hidden" name="gradeId" value="<%= gradeFilterId ?? '' %>" />
+                    <input type="hidden" name="publishState" value="Published" />
+                    <button type="submit" class="btn btn-sm btn-success" onclick="return confirm('هل تريد نشر جدول الامتحانات المعروض ليصبح مرئياً للطلاب المستحقين؟');">
+                        <i class="bi bi-broadcast me-1"></i> نشر الجدول
+                    </button>
+                </form>
+                <form method="post" action="/Admin/Schedules/Exams/BulkPublish" class="m-0">
+                    <input type="hidden" name="academicYear" value="<%= selectedYear %>" />
+                    <input type="hidden" name="examRound" value="<%= examRoundFilter ?? '' %>" />
+                    <input type="hidden" name="gradeId" value="<%= gradeFilterId ?? '' %>" />
+                    <input type="hidden" name="publishState" value="Draft" />
+                    <button type="submit" class="btn btn-sm btn-outline-warning text-dark">
+                        <i class="bi bi-eye-slash me-1"></i> إلغاء النشر
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Exams Table -->
+    <div class="sch-card overflow-hidden">
+        <div class="table-responsive">
+            <table class="table sch-table mb-0">
+                <thead>
+                    <tr>
+                        <th>التاريخ واليوم</th>
+                        <th>الفرقة</th>
+                        <th>المادة</th>
+                        <th>الدور / النطاق</th>
+                        <th>التوقيت والمدة</th>
+                        <th>اللجنة / القاعة</th>
+                        <th>الإشراف والمراقبة</th>
+                        <th>الحالة والنشر</th>
+                        <th class="no-print">الإجراءات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (pagedResult.items.length === 0) { %>
+                        <tr>
+                            <td colspan="9" class="text-center text-muted py-5">
+                                لا توجد امتحانات مطابقة لمعايير التصفية الحالية.
+                            </td>
+                        </tr>
+                    <% } else { %>
+                        <% pagedResult.items.forEach(function(item) {
+                            const pubMeta = formatPublishStateLabel(item.publishState);
+                            const stMeta = formatExamStatusLabel(item.status);
+                            const rowClass = item.status === 'Cancelled' ? 'exam-row-cancelled' : item.status === 'Postponed' ? 'exam-row-postponed' : '';
+                        %>
+                            <tr class="<%= rowClass %>">
+                                <td class="tabular-nums">
+                                    <div class="fw-bold"><%= item.examDate %></div>
+                                    <div class="small text-muted"><%= item.dayName %></div>
+                                    <% if (item.postponedFromDate) { %>
+                                        <div class="small text-warning-emphasis">أُجّل من <%= item.postponedFromDate %></div>
+                                    <% } %>
+                                </td>
+                                <td class="fw-semibold"><%= item.gradeName %></td>
+                                <td>
+                                    <div class="fw-bold" style="color:var(--sch-navy);"><%= item.subjectName %></div>
+                                    <% if (item.notes) { %>
+                                        <div class="small text-muted"><%= item.notes %></div>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold small"><%= item.examRoundLabel %></div>
+                                    <div class="small text-muted"><%= item.examScopeLabel %></div>
+                                </td>
+                                <td class="tabular-nums">
+                                    <div class="small fw-semibold"><%= item.timeDisplay %></div>
+                                    <div class="small text-muted"><%= item.durationMinutes %> دقيقة</div>
+                                </td>
+                                <td><%= item.examHall %></td>
+                                <td>
+                                    <% if (item.supervisors.length === 0) { %>
+                                        <span class="small text-muted">غير معيّن</span>
+                                    <% } else { %>
+                                        <% item.supervisors.forEach(function(sup) { %>
+                                            <div class="small d-flex align-items-center justify-content-between gap-1 mb-1">
+                                                <span><%= sup.doctorName %></span>
+                                                <form method="post" action="/Admin/Schedules/Exams/Supervisors/Remove" class="m-0 no-print">
+                                                    <input type="hidden" name="assignmentId" value="<%= sup.id %>" />
+                                                    <input type="hidden" name="year" value="<%= selectedYear %>" />
+                                                    <input type="hidden" name="examRound" value="<%= examRoundFilter ?? 1 %>" />
+                                                    <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="إلغاء التكليف">&times;</button>
+                                                </form>
+                                            </div>
+                                        <% }); %>
+                                    <% } %>
+                                </td>
+                                <td>
+                                    <span class="badge <%= stMeta.cssClass %>"><%= stMeta.label %></span>
+                                    <span class="badge <%= pubMeta.cssClass %>"><%= pubMeta.label %></span>
+                                    <% if (item.statusReason) { %>
+                                        <div class="small text-danger mt-1"><%= item.statusReason %></div>
+                                    <% } %>
+                                </td>
+                                <td class="no-print">
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2"
+                                                onclick='openEditExamModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, examRound: item.examRound, examScope: item.examScope, examDate: item.examDate, startTime: item.startTime, endTime: item.endTime, examHall: item.examHall, notes: item.notes }) %>)'>
+                                            تعديل
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
+                                                onclick="openSupervisorModal(<%= item.id %>, '<%= item.subjectName.replace(/'/g, '') %>')">
+                                            مراقب
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-warning text-dark py-0 px-2"
+                                                onclick='openExamStatusModal(<%- JSON.stringify({ id: item.id, subjectName: item.subjectName, examDate: item.examDate, startTime: item.startTime, endTime: item.endTime, examHall: item.examHall }) %>)'>
+                                            تأجيل/إلغاء
+                                        </button>
+                                        <% if (item.publishState !== 'Published') { %>
+                                            <form method="post" action="/Admin/Schedules/Exams/PublishState" class="m-0">
+                                                <input type="hidden" name="id" value="<%= item.id %>" />
+                                                <input type="hidden" name="publishState" value="Published" />
+                                                <button type="submit" class="btn btn-sm btn-outline-success py-0 px-2">نشر</button>
+                                            </form>
+                                        <% } else { %>
+                                            <form method="post" action="/Admin/Schedules/Exams/PublishState" class="m-0">
+                                                <input type="hidden" name="id" value="<%= item.id %>" />
+                                                <input type="hidden" name="publishState" value="Draft" />
+                                                <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2">مسودة</button>
+                                            </form>
+                                        <% } %>
+                                        <form method="post" action="/Admin/Schedules/Exams/Delete" class="m-0" onsubmit="return confirm('هل تريد حذف هذا الامتحان؟ يفضل استخدام التأجيل أو الإلغاء لحفظ التاريخ.');">
+                                            <input type="hidden" name="id" value="<%= item.id %>" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">حذف</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+
+        <% if (pagedResult.totalPages > 1) { %>
+            <div class="p-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 no-print">
+                <div class="small text-muted tabular-nums">
+                    عرض <%= pagedResult.startItem %> - <%= pagedResult.endItem %> من <%= pagedResult.totalCount %>
+                </div>
+                <nav>
+                    <ul class="pagination pagination-sm mb-0">
+                        <% paginationWindow.forEach(function(p) { %>
+                            <% if (p === 'ellipsis') { %>
+                                <li class="page-item disabled"><span class="page-link">...</span></li>
+                            <% } else { %>
+                                <li class="page-item <%= p === pagedResult.page ? 'active' : '' %>">
+                                    <a class="page-link" href="<%= buildPageUrl(p) %>"><%= p %></a>
+                                </li>
+                            <% } %>
+                        <% }); %>
+                    </ul>
+                </nav>
+            </div>
+        <% } %>
+    </div>
+</div>
+
+<!-- Create / Edit Exam Modal -->
+<div class="modal fade" id="examEntryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Exams/Save">
+                <div class="modal-header" style="background:#4B3621; color:#FFFDF9;">
+                    <h5 class="modal-title fw-bold" id="examModalTitle">إضافة امتحان جديد</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="exId" value="" />
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">السنة الدراسية <span class="text-danger">*</span></label>
+                            <select name="academicYear" id="exAcademicYear" class="form-select" required>
+                                <option value="">-- اختر السنة --</option>
+                                <% yearOptions.forEach(function(yr) { %>
+                                    <option value="<%= yr %>"><%= formatAcademicYearLabel(yr) %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">الدور الامتحاني <span class="text-danger">*</span></label>
+                            <select name="examRound" id="exRound" class="form-select" required>
+                                <option value="1">الدور الأول</option>
+                                <option value="2">الدور الثاني</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">نطاق الامتحان</label>
+                            <select name="examScope" id="exScope" class="form-select">
+                                <option value="Regular">نظامي (الفرقة الأصلية + التخلف)</option>
+                                <option value="CarriedOver">امتحان مخصص لمواد التخلف / الإعادة</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">الفرقة الأصلية للمادة <span class="text-danger">*</span></label>
+                            <select name="gradeId" id="exGradeId" class="form-select" required onchange="refreshExamSubjectOptions()">
+                                <% grades.forEach(function(g) { %>
+                                    <option value="<%= g.id %>"><%= formatLevelName(g.id) %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small fw-bold">المادة الدراسية <span class="text-danger">*</span></label>
+                            <select name="subjectId" id="exSubjectId" class="form-select" required></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">تاريخ الامتحان <span class="text-danger">*</span></label>
+                            <input type="date" name="examDate" id="exDate" class="form-control tabular-nums" required />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">من الساعة <span class="text-danger">*</span></label>
+                            <input type="time" name="startTime" id="exStartTime" class="form-control tabular-nums" value="09:00" required />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">إلى الساعة <span class="text-danger">*</span></label>
+                            <input type="time" name="endTime" id="exEndTime" class="form-control tabular-nums" value="11:00" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">اللجنة / القاعة <span class="text-danger">*</span></label>
+                            <input type="text" name="examHall" id="exHall" class="form-control" placeholder="القاعة الكبرى / مدرج 1" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">حالة النشر</label>
+                            <select name="publishState" id="exPublishState" class="form-select">
+                                <option value="Draft">مسودة</option>
+                                <option value="Published">نشر مباشرة</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">تعليمات وملاحظات للطلاب</label>
+                            <input type="text" name="notes" id="exNotes" class="form-control" placeholder="مثال: الحضور قبل الموعد بربع ساعة..." />
+                        </div>
+                    </div>
+
+                    <div id="exConflictBox" class="mt-3 d-none"></div>
+
+                    <div id="exOverrideWrap" class="mt-3 p-3 border border-warning rounded bg-warning-subtle d-none">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="allowConflictOverride" id="exAllowOverride" value="true" />
+                            <label class="form-check-label fw-bold small" for="exAllowOverride">
+                                تأكيد التجاوز الإداري لتعارض اللجان أو الطلاب (يُسجل في سجل المراجعة)
+                            </label>
+                        </div>
+                        <input type="text" name="overrideReason" id="exOverrideReason" class="form-control form-control-sm" placeholder="سبب التجاوز الإداري..." />
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-dark btn-sm" onclick="checkExamConflictsLive()">
+                        <i class="bi bi-shield-check me-1"></i> فحص تعارض اللجان والطلاب والتخلف
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                        <button type="submit" class="btn btn-dark btn-sm fw-bold" style="background:#4B3621;">حفظ الامتحان</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Exam Status (Cancel / Postpone) Modal -->
+<div class="modal fade" id="examStatusModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Exams/Status">
+                <div class="modal-header bg-warning-subtle text-dark">
+                    <h5 class="modal-title fw-bold">تعديل حالة الامتحان (تأجيل أو إلغاء)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="stExId" value="" />
+                    <p class="small mb-3">المادة: <strong id="stExSubject"></strong></p>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">الإجراء</label>
+                        <select name="status" id="stExStatus" class="form-select" onchange="togglePostponeFields()">
+                            <option value="Postponed">تأجيل لموعد جديد (مع حفظ التاريخ الأصلي)</option>
+                            <option value="Cancelled">إلغاء الامتحان (مع حفظ السجل التاريخي)</option>
+                            <option value="Scheduled">استعادة إلى الحالة المجدولة</option>
+                        </select>
+                    </div>
+                    <div id="stPostponeFields" class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small">التاريخ الجديد</label>
+                            <input type="date" name="newExamDate" id="stExNewDate" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">القاعة الجديدة</label>
+                            <input type="text" name="newExamHall" id="stExNewHall" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">من</label>
+                            <input type="time" name="newStartTime" id="stExNewStart" class="form-control form-control-sm" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small">إلى</label>
+                            <input type="time" name="newEndTime" id="stExNewEnd" class="form-control form-control-sm" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-bold">السبب / الملاحظة</label>
+                        <input type="text" name="statusReason" class="form-control form-control-sm" placeholder="سبب التأجيل أو الإلغاء..." />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                    <button type="submit" class="btn btn-dark btn-sm" style="background:#4B3621;">حفظ التحديث</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Assign Exam Supervisor Modal -->
+<div class="modal fade" id="supervisorModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Exams/Supervisors">
+                <div class="modal-header" style="background:#4B3621; color:#FFFDF9;">
+                    <h5 class="modal-title fw-bold">تعيين مشرف / مراقب لجنة امتحان</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="examScheduleId" id="supExamId" value="" />
+                    <p class="small mb-3">تعيين اختياري للمراقبة على امتحان: <strong id="supExamSubject"></strong></p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">الدكتور / المعلم</label>
+                        <select name="doctorId" class="form-select" required>
+                            <option value="">-- اختر --</option>
+                            <% doctors.forEach(function(d) { %>
+                                <option value="<%= d.id %>"><%= d.fullName %> (<%= d.code %>)</option>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-bold">الدور الإشرافي</label>
+                        <input type="text" name="roleLabel" class="form-control" value="مراقب لجنة امتحان" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                    <button type="submit" class="btn btn-dark btn-sm" style="background:#4B3621;">حفظ التكليف</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Copy Exam Schedule Modal -->
+<div class="modal fade" id="copyExamModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Exams/CopyConfirm">
+                <div class="modal-header" style="background:#4B3621; color:#FFFDF9;">
+                    <h5 class="modal-title fw-bold">نسخ جدول الامتحانات</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">تُنسخ الامتحانات الصالحة إلى الجدول المستهدف كـ <strong>مسودة</strong> مع التحقق من عدم التكرار أو تعارض الطلاب واللجان.</p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="p-2 border rounded bg-light">
+                                <div class="fw-bold small mb-2">المصدر</div>
+                                <select name="sourceYear" id="cpExSrcYear" class="form-select form-select-sm mb-2">
+                                    <% yearOptions.forEach(function(yr) { %>
+                                        <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                                    <% }); %>
+                                </select>
+                                <select name="sourceRound" id="cpExSrcRound" class="form-select form-select-sm">
+                                    <option value="1">الدور الأول</option>
+                                    <option value="2">الدور الثاني</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="p-2 border rounded bg-light">
+                                <div class="fw-bold small mb-2">الهدف</div>
+                                <select name="targetYear" id="cpExDstYear" class="form-select form-select-sm mb-2">
+                                    <% yearOptions.forEach(function(yr) { %>
+                                        <option value="<%= yr %>" <%= selectedYear + 1 === yr ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                                    <% }); %>
+                                </select>
+                                <select name="targetRound" id="cpExDstRound" class="form-select form-select-sm">
+                                    <option value="1">الدور الأول</option>
+                                    <option value="2">الدور الثاني</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="copyExamPreviewBox" class="mt-3"></div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-dark btn-sm" onclick="loadCopyExamPreview()">
+                        <i class="bi bi-eye me-1"></i> معاينة التعارضات
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                        <button type="submit" class="btn btn-dark btn-sm fw-bold" style="background:#4B3621;">تأكيد النسخ كمسودة</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+const EXAM_SUBJECTS_BY_GRADE = <%- JSON.stringify(
+  grades.reduce((acc, g) => {
+    acc[g.id] = allSubjects.filter(s => s.gradeId === g.id).map(s => ({ id: s.id, name: s.name }));
+    return acc;
+  }, {})
+) %>;
+const EX_DEFAULT_YEAR = <%= selectedYear %>;
+const EX_DEFAULT_ROUND = <%= examRoundFilter ?? 1 %>;
+const EX_DEFAULT_GRADE = <%= gradeFilterId ?? 1 %>;
+
+function refreshExamSubjectOptions(selectedSubjectId) {
+    const gId = document.getElementById('exGradeId').value;
+    const sel = document.getElementById('exSubjectId');
+    const list = EXAM_SUBJECTS_BY_GRADE[gId] || [];
+    sel.innerHTML = '';
+    list.forEach(function(s) {
+        const opt = document.createElement('option');
+        opt.value = String(s.id);
+        opt.textContent = s.name;
+        if (selectedSubjectId && Number(selectedSubjectId) === Number(s.id)) opt.selected = true;
+        sel.appendChild(opt);
+    });
+}
+
+function resetExamConflictUI() {
+    document.getElementById('exConflictBox').classList.add('d-none');
+    document.getElementById('exConflictBox').innerHTML = '';
+    document.getElementById('exOverrideWrap').classList.add('d-none');
+    document.getElementById('exAllowOverride').checked = false;
+    document.getElementById('exOverrideReason').value = '';
+}
+
+function openCreateExamModal() {
+    document.getElementById('examModalTitle').textContent = 'إضافة امتحان جديد';
+    document.getElementById('exId').value = '';
+    document.getElementById('exAcademicYear').value = String(EX_DEFAULT_YEAR);
+    document.getElementById('exRound').value = String(EX_DEFAULT_ROUND);
+    document.getElementById('exScope').value = 'Regular';
+    document.getElementById('exGradeId').value = String(EX_DEFAULT_GRADE);
+    refreshExamSubjectOptions();
+    document.getElementById('exDate').value = '';
+    document.getElementById('exStartTime').value = '09:00';
+    document.getElementById('exEndTime').value = '11:00';
+    document.getElementById('exHall').value = '';
+    document.getElementById('exNotes').value = '';
+    document.getElementById('exPublishState').value = 'Draft';
+    document.getElementById('exPublishState').disabled = false;
+    resetExamConflictUI();
+}
+
+function openEditExamModal(item) {
+    document.getElementById('examModalTitle').textContent = 'تعديل موعد الامتحان';
+    document.getElementById('exId').value = String(item.id);
+    document.getElementById('exAcademicYear').value = String(item.academicYear);
+    document.getElementById('exRound').value = String(item.examRound);
+    document.getElementById('exScope').value = item.examScope || 'Regular';
+    document.getElementById('exGradeId').value = String(item.gradeId);
+    refreshExamSubjectOptions(item.subjectId);
+    document.getElementById('exDate').value = item.examDate;
+    document.getElementById('exStartTime').value = item.startTime;
+    document.getElementById('exEndTime').value = item.endTime;
+    document.getElementById('exHall').value = item.examHall;
+    document.getElementById('exNotes').value = item.notes || '';
+    document.getElementById('exPublishState').disabled = true;
+    resetExamConflictUI();
+    new bootstrap.Modal(document.getElementById('examEntryModal')).show();
+}
+
+function togglePostponeFields() {
+    const val = document.getElementById('stExStatus').value;
+    document.getElementById('stPostponeFields').style.display = val === 'Postponed' ? 'flex' : 'none';
+}
+
+function openExamStatusModal(item) {
+    document.getElementById('stExId').value = String(item.id);
+    document.getElementById('stExSubject').textContent = item.subjectName;
+    document.getElementById('stExStatus').value = 'Postponed';
+    document.getElementById('stExNewDate').value = item.examDate;
+    document.getElementById('stExNewStart').value = item.startTime;
+    document.getElementById('stExNewEnd').value = item.endTime;
+    document.getElementById('stExNewHall').value = item.examHall;
+    togglePostponeFields();
+    new bootstrap.Modal(document.getElementById('examStatusModal')).show();
+}
+
+function openSupervisorModal(examId, subjectName) {
+    document.getElementById('supExamId').value = String(examId);
+    document.getElementById('supExamSubject').textContent = subjectName;
+    new bootstrap.Modal(document.getElementById('supervisorModal')).show();
+}
+
+async function checkExamConflictsLive() {
+    const box = document.getElementById('exConflictBox');
+    const overrideWrap = document.getElementById('exOverrideWrap');
+    box.classList.remove('d-none');
+    box.innerHTML = '<div class="alert alert-secondary py-2 small">جاري فحص تعارض اللجان والفرق والطلاب (بما في ذلك مواد التخلف)...</div>';
+    const resp = await fetch('/Admin/Schedules/Exams/CheckConflicts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+            id: document.getElementById('exId').value,
+            academicYear: document.getElementById('exAcademicYear').value,
+            examRound: document.getElementById('exRound').value,
+            examScope: document.getElementById('exScope').value,
+            gradeId: document.getElementById('exGradeId').value,
+            subjectId: document.getElementById('exSubjectId').value,
+            examDate: document.getElementById('exDate').value,
+            startTime: document.getElementById('exStartTime').value,
+            endTime: document.getElementById('exEndTime').value,
+            examHall: document.getElementById('exHall').value,
+        }),
+    });
+    const data = await resp.json();
+    if (data.conflicts && data.conflicts.length > 0) {
+        const listHtml = data.conflicts.map(function(c) { return '<li>' + c.message + '</li>'; }).join('');
+        box.innerHTML = '<div class="alert ' + (data.hasHardErrors ? 'alert-danger' : 'alert-warning') + ' py-2 small mb-0"><ul class="mb-0 ps-3">' + listHtml + '</ul></div>';
+        if (!data.hasHardErrors && data.hasOverridableConflicts) {
+            overrideWrap.classList.remove('d-none');
+        } else {
+            overrideWrap.classList.add('d-none');
+        }
+    } else {
+        box.innerHTML = '<div class="alert alert-success py-2 small mb-0"><i class="bi bi-check-circle me-1"></i> لا توجد أي تعارضات على مستوى الفرقة أو اللجنة أو الطلاب.</div>';
+        overrideWrap.classList.add('d-none');
+    }
+}
+
+async function loadCopyExamPreview() {
+    const box = document.getElementById('copyExamPreviewBox');
+    box.innerHTML = '<div class="alert alert-secondary small py-2">جاري تجهيز المعاينة...</div>';
+    const resp = await fetch('/Admin/Schedules/Exams/CopyPreview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+            sourceYear: document.getElementById('cpExSrcYear').value,
+            sourceRound: document.getElementById('cpExSrcRound').value,
+            targetYear: document.getElementById('cpExDstYear').value,
+            targetRound: document.getElementById('cpExDstRound').value,
+        }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+        box.innerHTML = '<div class="alert alert-danger small py-2">' + (data.message || 'تعذر إجراء المعاينة') + '</div>';
+        return;
+    }
+    const p = data.preview;
+    let html = '<div class="alert alert-info small py-2">جاهز للنسخ: <strong>' + p.copyableCount + '</strong> | متعارض (سيُتخطى): <strong>' + p.conflictCount + '</strong> | مكرر: <strong>' + p.duplicateCount + '</strong></div>';
+    if (p.items.length > 0) {
+        html += '<div class="table-responsive" style="max-height:220px;"><table class="table table-sm table-bordered small mb-0"><thead><tr><th>المادة</th><th>التاريخ المستهدف</th><th>الحالة</th></tr></thead><tbody>';
+        p.items.forEach(function(it) {
+            const st = it.action === 'copy' ? '<span class="text-success fw-bold">سيُنسخ</span>' : '<span class="text-danger">' + (it.reasons[0] || it.action) + '</span>';
+            html += '<tr><td>' + it.sourceEntry.subjectName + '</td><td class="tabular-nums">' + it.targetExamDate + '</td><td>' + st + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+    }
+    box.innerHTML = html;
+}
+</script>
+
+<%- include('../partials/layoutBottom') %>

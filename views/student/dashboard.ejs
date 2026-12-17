@@ -287,6 +287,14 @@
                                 <%= model.selectedYearLabel || formatAcademicYearLabel(model.selectedYear) %>
                             </span>
                         <% } %>
+                        <a href="/Student/Report/Pdf<%= model.selectedYear !== null && model.selectedYear !== undefined ? '?year=' + model.selectedYear : '' %>"
+                           id="downloadAcademicReportBtn"
+                           class="btn btn-sm fw-bold py-1 px-3 d-inline-flex align-items-center gap-1"
+                           style="font-size:.78rem; background:#FFFDF9; color:#4B3621; border:1px solid #C69C6D;">
+                            <i class="bi bi-file-earmark-pdf-fill text-danger"></i>
+                            <span>Download My Academic Report (PDF)</span>
+                            <span class="opacity-75">· تحميل التقرير (PDF)</span>
+                        </a>
                         <a href="/Profile" class="btn btn-sm btn-outline-light py-0 px-2" style="font-size:.76rem;">
                             <i class="bi bi-person-circle me-1"></i> الملف الشخصي
                         </a>
@@ -393,7 +401,14 @@
                     <div class="dash-card-header">
                         <div class="icon icon-green"><i class="bi bi-bar-chart-fill"></i></div>
                         <h5>درجاتي</h5>
-                        <a href="/Student/Grades" class="view-all">عرض الكل ←</a>
+                        <div class="d-flex align-items-center gap-2 me-auto">
+                            <a href="/Student/Report/Pdf<%= model.selectedYear !== null && model.selectedYear !== undefined ? '?year=' + model.selectedYear : '' %>"
+                               class="btn btn-sm btn-outline-dark py-0 px-2"
+                               style="font-size:.75rem; border-color:#C69C6D; color:#4B3621;">
+                                <i class="bi bi-file-earmark-pdf text-danger"></i> PDF
+                            </a>
+                            <a href="/Student/Grades<%= model.selectedYear !== null && model.selectedYear !== undefined ? '?year=' + model.selectedYear : '' %>" class="view-all m-0">عرض الكل ←</a>
+                        </div>
                     </div>
                     <div class="dash-card-body">
                         <% if (model.grades.length > 0) { %>
@@ -457,13 +472,23 @@
             <!-- SCHEDULE -->
             <div class="col-lg-6">
                 <div class="dash-card schedule-card">
-                    <div class="dash-card-header schedule-header">
+                    <div class="dash-card-header schedule-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <div class="schedule-title-wrapper">
                             <div class="icon icon-blue"><i class="bi bi-calendar-week-fill"></i></div>
                             <div>
                                 <h5 class="mb-1">جدولي الأسبوعي</h5>
                                 <span class="schedule-subtitle">المحاضرات والمواعيد الدراسية</span>
                             </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a href="/Student/Timetable" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-calendar-week me-1"></i>
+                                الجدول الكامل
+                            </a>
+                            <a href="/Student/Exams" class="btn btn-sm btn-outline-warning text-dark">
+                                <i class="bi bi-journal-check me-1"></i>
+                                جدول امتحاناتي
+                            </a>
                         </div>
                     </div>
                     <div class="dash-card-body">

@@ -99,6 +99,31 @@ import {
   type StudentSubjectAttempt,
   type SubjectCatalogInfo,
 } from './promotionHelper.js';
+import {
+  ARABIC_WEEK_DAYS,
+  computeDurationMinutes,
+  formatExamRoundDisplay,
+  formatExamScopeDisplay,
+  formatTimeRangeArabic,
+  getArabicDayNameFromIsoDate,
+  type ArabicWeekDay,
+  type ExamRoundNumber,
+  type ExamScope,
+  type ExamStatus,
+  type ExamSupervisorAssignment,
+  type ExaminationScheduleEntry,
+  type HydratedExamSupervisorAssignment,
+  type HydratedExaminationScheduleEntry,
+  type HydratedLectureScheduleEntry,
+  type LectureScheduleEntry,
+  type LectureStatus,
+  type ScheduleAuditAction,
+  type ScheduleAuditLog,
+  type ScheduleDoctorOption,
+  type ScheduleDomainType,
+  type SchedulePublishState,
+  type ScheduleStudentRef,
+} from './scheduleHelper.js';
 
 export type HydratedUser = User & {
   role: Role | null;
@@ -1291,6 +1316,37 @@ export const repo = {
 
   async getSchedulesByGrade(gradeId: number | null): Promise<HydratedSchedule[]> {
     if (!gradeId) return [];
+    const lectureEntries = await this.getLectureScheduleEntries({
+      gradeId,
+      publishState: 'Published',
+      status: 'Scheduled',
+    });
+    if (lectureEntries.length > 0) {
+      const latestYear = Math.max(...lectureEntries.map((e) => e.academicYear));
+      const forLatestYear = lectureEntries.filter((e) => e.academicYear === latestYear);
+      const dayOrder = new Map<string, number>(ARABIC_WEEK_DAYS.map((d, i) => [d, i]));
+      forLatestYear.sort(
+        (a, b) =>
+          (dayOrder.get(a.dayOfWeek) ?? 99) - (dayOrder.get(b.dayOfWeek) ?? 99) ||
+          a.startTime.localeCompare(b.startTime)
+      );
+      return forLatestYear.map((e) => ({
+        id: e.id,
+        day: e.dayOfWeek,
+        time: e.timeDisplay,
+        subjectId: e.subjectId,
+        gradeId: e.gradeId,
+        grade: { id: e.gradeId, name: e.gradeName },
+        subject: {
+          id: e.subjectId,
+          name: e.subjectName,
+          maxScore: 100,
+          minScore: 50,
+          gradeId: e.gradeId,
+        },
+      }));
+    }
+
     if (!isSqlConfigured()) {
       return store.schedules
         .filter((s) => s.gradeId === gradeId)
@@ -6706,6 +6762,1900 @@ export const repo = {
       notices,
     };
   },
+
+  // =========================================================================
+  // Academic Timetables & Examination Schedules Management
+  // =========================================================================
+
+  async getScheduleDoctors(): Promise<ScheduleDoctorOption[]> {
+    if (!isSqlConfigured()) {
+      return store.users
+        .filter((u) => u.roleId === 2)
+        .map((u) => ({
+          id: u.id,
+          code: u.code,
+          fullName: u.fullName,
+          email: u.email,
+          roleId: u.roleId,
+        }))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
+    }
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const res = await pool.request().query(`
+      SELECT Id, Code, FullName, Email, RoleId
+      FROM dbo.Users
+      WHERE RoleId = 2
+      ORDER BY FullName ASC
+    `);
+    return res.recordset.map((r) => ({
+      id: Number(r.Id),
+      code: String(r.Code ?? ''),
+      fullName: String(r.FullName ?? ''),
+      email: String(r.Email ?? ''),
+      roleId: Number(r.RoleId ?? 2),
+    }));
+  },
+
+  async getScheduleStudents(): Promise<ScheduleStudentRef[]> {
+    if (!isSqlConfigured()) {
+      return store.users
+        .filter((u) => u.roleId === 3)
+        .map((u) => ({
+          id: u.id,
+          code: u.code,
+          fullName: u.fullName,
+          roleId: u.roleId,
+          gradeId: u.gradeId,
+          academicStatus: u.academicStatus ?? 'Active',
+        }));
+    }
+    await ensureUserProfileSchema();
+    const pool = await getSqlPool();
+    const res = await pool.request().query(`
+      SELECT Id, Code, FullName, RoleId, GradeId, ISNULL(AcademicStatus, N'Active') AS AcademicStatus
+      FROM dbo.Users
+      WHERE RoleId = 3
+    `);
+    return res.recordset.map((r) => ({
+      id: Number(r.Id),
+      code: String(r.Code ?? ''),
+      fullName: String(r.FullName ?? ''),
+      roleId: Number(r.RoleId ?? 3),
+      gradeId: r.GradeId !== null && r.GradeId !== undefined ? Number(r.GradeId) : null,
+      academicStatus:
+        r.AcademicStatus === 'Graduate' || r.AcademicStatus === 'Withdrawn'
+          ? r.AcademicStatus
+          : 'Active',
+    }));
+  },
+
+  async getAllStudentAttempts(): Promise<StudentSubjectAttempt[]> {
+    if (!isSqlConfigured()) {
+      syncInMemoryMissingAttempts();
+      return [...store.studentSubjectAttempts];
+    }
+    await ensurePromotionAndAttemptSchema();
+    const pool = await getSqlPool();
+    const res = await pool.request().query(`
+      SELECT *
+      FROM dbo.StudentSubjectAttempts
+      ORDER BY StudentId ASC, AcademicYear ASC, ExamRound ASC, AttemptNumber ASC, Id ASC
+    `);
+    return res.recordset.map(mapAttemptRow);
+  },
+
+  async getDistinctScheduleYears(): Promise<number[]> {
+    if (!isSqlConfigured()) {
+      const set = new Set<number>();
+      for (const e of store.lectureScheduleEntries) set.add(e.academicYear);
+      for (const e of store.examinationScheduleEntries) set.add(e.academicYear);
+      for (const g of store.studentSubjectGrades) set.add(normalizeStoredAcademicYear(g.year));
+      return Array.from(set).sort((a, b) => b - a);
+    }
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool.request().query(`
+      SELECT DISTINCT AcademicYear FROM dbo.LectureScheduleEntries
+      UNION
+      SELECT DISTINCT AcademicYear FROM dbo.ExaminationScheduleEntries
+      ORDER BY AcademicYear DESC
+    `);
+    return res.recordset
+      .map((r) => Number(r.AcademicYear))
+      .filter((n) => Number.isInteger(n) && n > 0);
+  },
+
+  async addScheduleAuditLog(
+    input: {
+      scheduleType: ScheduleDomainType;
+      entityId: number;
+      academicYear: number;
+      action: ScheduleAuditAction;
+      summary: string;
+      details?: Record<string, unknown>;
+    },
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<ScheduleAuditLog> {
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const detailsJson = JSON.stringify(input.details ?? {});
+    const nowIso = new Date().toISOString();
+
+    if (!isSqlConfigured()) {
+      const entry: ScheduleAuditLog = {
+        id: store.nextId('scheduleAuditLog'),
+        scheduleType: input.scheduleType,
+        entityId: input.entityId,
+        academicYear: input.academicYear,
+        action: input.action,
+        summary: input.summary,
+        detailsJson,
+        performedByUserId: actorId,
+        performedByName: actorName,
+        performedAt: nowIso,
+      };
+      store.scheduleAuditLogs.unshift(entry);
+      return entry;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('ScheduleType', sql.NVarChar(20), input.scheduleType)
+      .input('EntityId', sql.Int, input.entityId)
+      .input('AcademicYear', sql.Int, input.academicYear)
+      .input('Action', sql.NVarChar(40), input.action)
+      .input('Summary', sql.NVarChar(500), input.summary)
+      .input('DetailsJson', sql.NVarChar(sql.MAX), detailsJson)
+      .input('PerformedByUserId', sql.Int, actorId)
+      .input('PerformedByName', sql.NVarChar(200), actorName)
+      .query(`
+        INSERT INTO dbo.ScheduleAuditLogs (
+          ScheduleType, EntityId, AcademicYear, Action, Summary, DetailsJson,
+          PerformedByUserId, PerformedByName, PerformedAtUtc
+        )
+        OUTPUT INSERTED.*
+        VALUES (
+          @ScheduleType, @EntityId, @AcademicYear, @Action, @Summary, @DetailsJson,
+          @PerformedByUserId, @PerformedByName, SYSUTCDATETIME()
+        )
+      `);
+    return mapScheduleAuditLogRow(res.recordset[0]);
+  },
+
+  async getScheduleAuditLogs(filters?: {
+    scheduleType?: ScheduleDomainType | null;
+    academicYear?: number | null;
+    limit?: number;
+  }): Promise<ScheduleAuditLog[]> {
+    const limit = Math.min(Math.max(1, filters?.limit ?? 40), 200);
+    if (!isSqlConfigured()) {
+      return store.scheduleAuditLogs
+        .filter((l) => {
+          if (filters?.scheduleType && l.scheduleType !== filters.scheduleType) return false;
+          if (filters?.academicYear && l.academicYear !== filters.academicYear) return false;
+          return true;
+        })
+        .slice(0, limit);
+    }
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const req = pool.request().input('Limit', sql.Int, limit);
+    const conds: string[] = [];
+    if (filters?.scheduleType) {
+      req.input('ScheduleType', sql.NVarChar(20), filters.scheduleType);
+      conds.push('ScheduleType = @ScheduleType');
+    }
+    if (filters?.academicYear) {
+      req.input('AcademicYear', sql.Int, filters.academicYear);
+      conds.push('AcademicYear = @AcademicYear');
+    }
+    const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const res = await req.query(`
+      SELECT TOP (@Limit) *
+      FROM dbo.ScheduleAuditLogs
+      ${whereSql}
+      ORDER BY PerformedAtUtc DESC, Id DESC
+    `);
+    return res.recordset.map(mapScheduleAuditLogRow);
+  },
+
+  async getLectureScheduleEntries(filters?: {
+    academicYear?: number | null;
+    gradeId?: number | null;
+    doctorId?: number | null;
+    dayOfWeek?: string | null;
+    publishState?: SchedulePublishState | 'all' | null;
+    status?: LectureStatus | 'all' | null;
+    excludeArchived?: boolean;
+  }): Promise<HydratedLectureScheduleEntry[]> {
+    const dayOrder = new Map<string, number>(ARABIC_WEEK_DAYS.map((d, i) => [d, i]));
+    const sortEntries = (list: HydratedLectureScheduleEntry[]) =>
+      list.sort(
+        (a, b) =>
+          b.academicYear - a.academicYear ||
+          a.gradeId - b.gradeId ||
+          (dayOrder.get(a.dayOfWeek) ?? 99) - (dayOrder.get(b.dayOfWeek) ?? 99) ||
+          a.startTime.localeCompare(b.startTime)
+      );
+
+    if (!isSqlConfigured()) {
+      const filtered = store.lectureScheduleEntries
+        .filter((e) => {
+          if (filters?.academicYear && e.academicYear !== filters.academicYear) return false;
+          if (filters?.gradeId && e.gradeId !== filters.gradeId) return false;
+          if (filters?.doctorId && e.doctorId !== filters.doctorId) return false;
+          if (filters?.dayOfWeek && e.dayOfWeek !== filters.dayOfWeek) return false;
+          if (filters?.publishState && filters.publishState !== 'all' && e.publishState !== filters.publishState) {
+            return false;
+          }
+          if (filters?.excludeArchived && e.publishState === 'Archived') return false;
+          if (filters?.status && filters.status !== 'all' && e.status !== filters.status) return false;
+          return true;
+        })
+        .map((e) => store.hydrateLectureSchedule(e));
+      return sortEntries(filtered);
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const req = pool.request();
+    const conds: string[] = [];
+    if (filters?.academicYear) {
+      req.input('AcademicYear', sql.Int, filters.academicYear);
+      conds.push('l.AcademicYear = @AcademicYear');
+    }
+    if (filters?.gradeId) {
+      req.input('GradeId', sql.Int, filters.gradeId);
+      conds.push('l.GradeId = @GradeId');
+    }
+    if (filters?.doctorId) {
+      req.input('DoctorId', sql.Int, filters.doctorId);
+      conds.push('l.DoctorId = @DoctorId');
+    }
+    if (filters?.dayOfWeek) {
+      req.input('DayOfWeek', sql.NVarChar(30), filters.dayOfWeek);
+      conds.push('l.DayOfWeek = @DayOfWeek');
+    }
+    if (filters?.publishState && filters.publishState !== 'all') {
+      req.input('PublishState', sql.NVarChar(20), filters.publishState);
+      conds.push('l.PublishState = @PublishState');
+    }
+    if (filters?.excludeArchived) {
+      conds.push("l.PublishState <> N'Archived'");
+    }
+    if (filters?.status && filters.status !== 'all') {
+      req.input('Status', sql.NVarChar(20), filters.status);
+      conds.push('l.Status = @Status');
+    }
+    const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const res = await req.query(`
+      SELECT l.*, g.Name AS GradeName, s.Name AS SubjectName,
+             u.FullName AS DoctorName, u.Code AS DoctorCode
+      FROM dbo.LectureScheduleEntries l
+      LEFT JOIN dbo.Grades g ON l.GradeId = g.Id
+      LEFT JOIN dbo.Subjects s ON l.SubjectId = s.Id
+      LEFT JOIN dbo.Users u ON l.DoctorId = u.Id
+      ${whereSql}
+    `);
+    return sortEntries(res.recordset.map(mapLectureScheduleRow));
+  },
+
+  async getLectureScheduleEntryById(id: number): Promise<HydratedLectureScheduleEntry | null> {
+    if (!Number.isInteger(id) || id <= 0) return null;
+    if (!isSqlConfigured()) {
+      const found = store.lectureScheduleEntries.find((e) => e.id === id);
+      return found ? store.hydrateLectureSchedule(found) : null;
+    }
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .query(`
+        SELECT TOP 1 l.*, g.Name AS GradeName, s.Name AS SubjectName,
+               u.FullName AS DoctorName, u.Code AS DoctorCode
+        FROM dbo.LectureScheduleEntries l
+        LEFT JOIN dbo.Grades g ON l.GradeId = g.Id
+        LEFT JOIN dbo.Subjects s ON l.SubjectId = s.Id
+        LEFT JOIN dbo.Users u ON l.DoctorId = u.Id
+        WHERE l.Id = @Id
+      `);
+    return res.recordset[0] ? mapLectureScheduleRow(res.recordset[0]) : null;
+  },
+
+  async createLectureScheduleEntry(
+    input: {
+      gradeId: number;
+      academicYear: number;
+      subjectId: number;
+      doctorId: number;
+      dayOfWeek: ArabicWeekDay;
+      startTime: string;
+      endTime: string;
+      room: string;
+      notes?: string;
+      publishState?: SchedulePublishState;
+    },
+    actor?: { userId?: number | null; name?: string },
+    auditExtra?: { action?: ScheduleAuditAction; summaryPrefix?: string; overrideReason?: string }
+  ): Promise<HydratedLectureScheduleEntry> {
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const publishState: SchedulePublishState = input.publishState ?? 'Draft';
+    const isPublished = publishState === 'Published';
+
+    if (!isSqlConfigured()) {
+      const entry: LectureScheduleEntry = {
+        id: store.nextId('lectureSchedule'),
+        gradeId: input.gradeId,
+        academicYear: input.academicYear,
+        subjectId: input.subjectId,
+        doctorId: input.doctorId,
+        dayOfWeek: input.dayOfWeek,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        room: input.room.trim(),
+        notes: (input.notes ?? '').trim(),
+        status: 'Scheduled',
+        cancelReason: null,
+        publishState,
+        isPublished,
+        createdByUserId: actorId,
+        createdByName: actorName,
+        createdAt: nowIso,
+        updatedByUserId: null,
+        updatedByName: null,
+        updatedAt: null,
+        publishedByUserId: isPublished ? actorId : null,
+        publishedByName: isPublished ? actorName : null,
+        publishedAt: isPublished ? nowIso : null,
+      };
+      store.lectureScheduleEntries.push(entry);
+      const hydrated = store.hydrateLectureSchedule(entry);
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: hydrated.id,
+          academicYear: hydrated.academicYear,
+          action: auditExtra?.action ?? 'Create',
+          summary: `${auditExtra?.summaryPrefix ?? 'إضافة محاضرة'}: ${hydrated.subjectName} (${hydrated.gradeName}) - ${hydrated.dayOfWeek} ${hydrated.timeDisplay}`,
+          details: auditExtra?.overrideReason ? { overrideReason: auditExtra.overrideReason } : {},
+        },
+        actor
+      );
+      return hydrated;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('GradeId', sql.Int, input.gradeId)
+      .input('AcademicYear', sql.Int, input.academicYear)
+      .input('SubjectId', sql.Int, input.subjectId)
+      .input('DoctorId', sql.Int, input.doctorId)
+      .input('DayOfWeek', sql.NVarChar(30), input.dayOfWeek)
+      .input('StartTime', sql.NVarChar(10), input.startTime)
+      .input('EndTime', sql.NVarChar(10), input.endTime)
+      .input('Room', sql.NVarChar(150), input.room.trim())
+      .input('Notes', sql.NVarChar(500), (input.notes ?? '').trim())
+      .input('PublishState', sql.NVarChar(20), publishState)
+      .input('IsPublished', sql.Bit, isPublished)
+      .input('CreatedByUserId', sql.Int, actorId)
+      .input('CreatedByName', sql.NVarChar(200), actorName)
+      .input('PublishedByUserId', sql.Int, isPublished ? actorId : null)
+      .input('PublishedByName', sql.NVarChar(200), isPublished ? actorName : null)
+      .query(`
+        INSERT INTO dbo.LectureScheduleEntries (
+          GradeId, AcademicYear, SubjectId, DoctorId, DayOfWeek, StartTime, EndTime, Room, Notes,
+          Status, CancelReason, PublishState, IsPublished,
+          CreatedByUserId, CreatedByName, CreatedAtUtc,
+          PublishedByUserId, PublishedByName, PublishedAtUtc
+        )
+        OUTPUT INSERTED.Id AS NewId
+        VALUES (
+          @GradeId, @AcademicYear, @SubjectId, @DoctorId, @DayOfWeek, @StartTime, @EndTime, @Room, @Notes,
+          N'Scheduled', NULL, @PublishState, @IsPublished,
+          @CreatedByUserId, @CreatedByName, SYSUTCDATETIME(),
+          @PublishedByUserId, @PublishedByName, CASE WHEN @IsPublished = 1 THEN SYSUTCDATETIME() ELSE NULL END
+        )
+      `);
+    const newId = Number(res.recordset[0]?.NewId);
+    const created = (await this.getLectureScheduleEntryById(newId))!;
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Lecture',
+        entityId: created.id,
+        academicYear: created.academicYear,
+        action: auditExtra?.action ?? 'Create',
+        summary: `${auditExtra?.summaryPrefix ?? 'إضافة محاضرة'}: ${created.subjectName} (${created.gradeName}) - ${created.dayOfWeek} ${created.timeDisplay}`,
+        details: auditExtra?.overrideReason ? { overrideReason: auditExtra.overrideReason } : {},
+      },
+      actor
+    );
+    return created;
+  },
+
+  async updateLectureScheduleEntry(
+    id: number,
+    input: {
+      gradeId: number;
+      academicYear: number;
+      subjectId: number;
+      doctorId: number;
+      dayOfWeek: ArabicWeekDay;
+      startTime: string;
+      endTime: string;
+      room: string;
+      notes?: string;
+    },
+    actor?: { userId?: number | null; name?: string },
+    overrideReason?: string
+  ): Promise<HydratedLectureScheduleEntry | null> {
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+
+    if (!isSqlConfigured()) {
+      const entry = store.lectureScheduleEntries.find((e) => e.id === id);
+      if (!entry) return null;
+      entry.gradeId = input.gradeId;
+      entry.academicYear = input.academicYear;
+      entry.subjectId = input.subjectId;
+      entry.doctorId = input.doctorId;
+      entry.dayOfWeek = input.dayOfWeek;
+      entry.startTime = input.startTime;
+      entry.endTime = input.endTime;
+      entry.room = input.room.trim();
+      entry.notes = (input.notes ?? '').trim();
+      entry.updatedByUserId = actorId;
+      entry.updatedByName = actorName;
+      entry.updatedAt = nowIso;
+      const hydrated = store.hydrateLectureSchedule(entry);
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: hydrated.id,
+          academicYear: hydrated.academicYear,
+          action: overrideReason ? 'ConflictOverride' : 'Update',
+          summary: `تعديل محاضرة: ${hydrated.subjectName} (${hydrated.gradeName}) - ${hydrated.dayOfWeek} ${hydrated.timeDisplay}`,
+          details: overrideReason ? { overrideReason } : {},
+        },
+        actor
+      );
+      return hydrated;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .input('GradeId', sql.Int, input.gradeId)
+      .input('AcademicYear', sql.Int, input.academicYear)
+      .input('SubjectId', sql.Int, input.subjectId)
+      .input('DoctorId', sql.Int, input.doctorId)
+      .input('DayOfWeek', sql.NVarChar(30), input.dayOfWeek)
+      .input('StartTime', sql.NVarChar(10), input.startTime)
+      .input('EndTime', sql.NVarChar(10), input.endTime)
+      .input('Room', sql.NVarChar(150), input.room.trim())
+      .input('Notes', sql.NVarChar(500), (input.notes ?? '').trim())
+      .input('UpdatedByUserId', sql.Int, actorId)
+      .input('UpdatedByName', sql.NVarChar(200), actorName)
+      .query(`
+        UPDATE dbo.LectureScheduleEntries
+        SET GradeId = @GradeId,
+            AcademicYear = @AcademicYear,
+            SubjectId = @SubjectId,
+            DoctorId = @DoctorId,
+            DayOfWeek = @DayOfWeek,
+            StartTime = @StartTime,
+            EndTime = @EndTime,
+            Room = @Room,
+            Notes = @Notes,
+            UpdatedByUserId = @UpdatedByUserId,
+            UpdatedByName = @UpdatedByName,
+            UpdatedAtUtc = SYSUTCDATETIME()
+        WHERE Id = @Id
+      `);
+    if ((res.rowsAffected[0] ?? 0) === 0) return null;
+    const updated = await this.getLectureScheduleEntryById(id);
+    if (updated) {
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: updated.id,
+          academicYear: updated.academicYear,
+          action: overrideReason ? 'ConflictOverride' : 'Update',
+          summary: `تعديل محاضرة: ${updated.subjectName} (${updated.gradeName}) - ${updated.dayOfWeek} ${updated.timeDisplay}`,
+          details: overrideReason ? { overrideReason } : {},
+        },
+        actor
+      );
+    }
+    return updated;
+  },
+
+  async setLectureStatus(
+    id: number,
+    status: LectureStatus,
+    cancelReason: string | null,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<HydratedLectureScheduleEntry | null> {
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const cleanReason = status === 'Cancelled' ? (cancelReason ?? '').trim() || 'إلغاء إداري' : null;
+
+    if (!isSqlConfigured()) {
+      const entry = store.lectureScheduleEntries.find((e) => e.id === id);
+      if (!entry) return null;
+      entry.status = status;
+      entry.cancelReason = cleanReason;
+      entry.updatedByUserId = actorId;
+      entry.updatedByName = actorName;
+      entry.updatedAt = nowIso;
+      const hydrated = store.hydrateLectureSchedule(entry);
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: id,
+          academicYear: hydrated.academicYear,
+          action: status === 'Cancelled' ? 'Cancel' : 'Restore',
+          summary: `${status === 'Cancelled' ? 'إلغاء' : 'إعادة تفعيل'} محاضرة ${hydrated.subjectName} (${hydrated.dayOfWeek})${cleanReason ? ` - السبب: ${cleanReason}` : ''}`,
+          details: { status, cancelReason: cleanReason },
+        },
+        actor
+      );
+      return hydrated;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .input('Status', sql.NVarChar(20), status)
+      .input('CancelReason', sql.NVarChar(400), cleanReason)
+      .input('UpdatedByUserId', sql.Int, actorId)
+      .input('UpdatedByName', sql.NVarChar(200), actorName)
+      .query(`
+        UPDATE dbo.LectureScheduleEntries
+        SET Status = @Status,
+            CancelReason = @CancelReason,
+            UpdatedByUserId = @UpdatedByUserId,
+            UpdatedByName = @UpdatedByName,
+            UpdatedAtUtc = SYSUTCDATETIME()
+        WHERE Id = @Id
+      `);
+    if ((res.rowsAffected[0] ?? 0) === 0) return null;
+    const updated = await this.getLectureScheduleEntryById(id);
+    if (updated) {
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: id,
+          academicYear: updated.academicYear,
+          action: status === 'Cancelled' ? 'Cancel' : 'Restore',
+          summary: `${status === 'Cancelled' ? 'إلغاء' : 'إعادة تفعيل'} محاضرة ${updated.subjectName} (${updated.dayOfWeek})${cleanReason ? ` - السبب: ${cleanReason}` : ''}`,
+          details: { status, cancelReason: cleanReason },
+        },
+        actor
+      );
+    }
+    return updated;
+  },
+
+  async deleteLectureScheduleEntry(
+    id: number,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<boolean> {
+    const existing = await this.getLectureScheduleEntryById(id);
+    if (!existing) return false;
+    if (!isSqlConfigured()) {
+      const idx = store.lectureScheduleEntries.findIndex((e) => e.id === id);
+      if (idx === -1) return false;
+      store.lectureScheduleEntries.splice(idx, 1);
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const res = await pool
+        .request()
+        .input('Id', sql.Int, id)
+        .query('DELETE FROM dbo.LectureScheduleEntries WHERE Id = @Id');
+      if ((res.rowsAffected[0] ?? 0) === 0) return false;
+    }
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Lecture',
+        entityId: id,
+        academicYear: existing.academicYear,
+        action: 'Delete',
+        summary: `حذف محاضرة ${existing.subjectName} (${existing.gradeName}) - ${existing.dayOfWeek}`,
+      },
+      actor
+    );
+    return true;
+  },
+
+  async setLecturePublishState(
+    id: number,
+    publishState: SchedulePublishState,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<HydratedLectureScheduleEntry | null> {
+    const isPublished = publishState === 'Published';
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+
+    if (!isSqlConfigured()) {
+      const entry = store.lectureScheduleEntries.find((e) => e.id === id);
+      if (!entry) return null;
+      entry.publishState = publishState;
+      entry.isPublished = isPublished;
+      entry.updatedByUserId = actorId;
+      entry.updatedByName = actorName;
+      entry.updatedAt = nowIso;
+      if (isPublished) {
+        entry.publishedByUserId = actorId;
+        entry.publishedByName = actorName;
+        entry.publishedAt = nowIso;
+      }
+      const hydrated = store.hydrateLectureSchedule(entry);
+      const action: ScheduleAuditAction =
+        publishState === 'Published' ? 'Publish' : publishState === 'Archived' ? 'Archive' : 'Unpublish';
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: id,
+          academicYear: hydrated.academicYear,
+          action,
+          summary: `${action === 'Publish' ? 'نشر' : action === 'Archive' ? 'أرشفة' : 'إلغاء نشر'} محاضرة ${hydrated.subjectName}`,
+        },
+        actor
+      );
+      return hydrated;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .input('PublishState', sql.NVarChar(20), publishState)
+      .input('IsPublished', sql.Bit, isPublished)
+      .input('ActorId', sql.Int, actorId)
+      .input('ActorName', sql.NVarChar(200), actorName)
+      .query(`
+        UPDATE dbo.LectureScheduleEntries
+        SET PublishState = @PublishState,
+            IsPublished = @IsPublished,
+            UpdatedByUserId = @ActorId,
+            UpdatedByName = @ActorName,
+            UpdatedAtUtc = SYSUTCDATETIME(),
+            PublishedByUserId = CASE WHEN @IsPublished = 1 THEN @ActorId ELSE PublishedByUserId END,
+            PublishedByName = CASE WHEN @IsPublished = 1 THEN @ActorName ELSE PublishedByName END,
+            PublishedAtUtc = CASE WHEN @IsPublished = 1 THEN SYSUTCDATETIME() ELSE PublishedAtUtc END
+        WHERE Id = @Id
+      `);
+    if ((res.rowsAffected[0] ?? 0) === 0) return null;
+    const updated = await this.getLectureScheduleEntryById(id);
+    if (updated) {
+      const action: ScheduleAuditAction =
+        publishState === 'Published' ? 'Publish' : publishState === 'Archived' ? 'Archive' : 'Unpublish';
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Lecture',
+          entityId: id,
+          academicYear: updated.academicYear,
+          action,
+          summary: `${action === 'Publish' ? 'نشر' : action === 'Archive' ? 'أرشفة' : 'إلغاء نشر'} محاضرة ${updated.subjectName}`,
+        },
+        actor
+      );
+    }
+    return updated;
+  },
+
+  async bulkPublishWeeklySchedule(
+    academicYear: number,
+    gradeId: number | null,
+    publishState: SchedulePublishState,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<number> {
+    const isPublished = publishState === 'Published';
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    let affected = 0;
+
+    if (!isSqlConfigured()) {
+      for (const e of store.lectureScheduleEntries) {
+        if (e.academicYear !== academicYear) continue;
+        if (gradeId && e.gradeId !== gradeId) continue;
+        if (publishState !== 'Archived' && e.publishState === 'Archived') continue;
+        if (e.publishState === publishState) continue;
+        e.publishState = publishState;
+        e.isPublished = isPublished;
+        e.updatedByUserId = actorId;
+        e.updatedByName = actorName;
+        e.updatedAt = nowIso;
+        if (isPublished) {
+          e.publishedByUserId = actorId;
+          e.publishedByName = actorName;
+          e.publishedAt = nowIso;
+        }
+        affected++;
+      }
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const req = pool
+        .request()
+        .input('AcademicYear', sql.Int, academicYear)
+        .input('PublishState', sql.NVarChar(20), publishState)
+        .input('IsPublished', sql.Bit, isPublished)
+        .input('ActorId', sql.Int, actorId)
+        .input('ActorName', sql.NVarChar(200), actorName);
+      let gradeClause = '';
+      if (gradeId) {
+        req.input('GradeId', sql.Int, gradeId);
+        gradeClause = 'AND GradeId = @GradeId';
+      }
+      const archiveGuard = publishState === 'Archived' ? '' : "AND PublishState <> N'Archived'";
+      const res = await req.query(`
+        UPDATE dbo.LectureScheduleEntries
+        SET PublishState = @PublishState,
+            IsPublished = @IsPublished,
+            UpdatedByUserId = @ActorId,
+            UpdatedByName = @ActorName,
+            UpdatedAtUtc = SYSUTCDATETIME(),
+            PublishedByUserId = CASE WHEN @IsPublished = 1 THEN @ActorId ELSE PublishedByUserId END,
+            PublishedByName = CASE WHEN @IsPublished = 1 THEN @ActorName ELSE PublishedByName END,
+            PublishedAtUtc = CASE WHEN @IsPublished = 1 THEN SYSUTCDATETIME() ELSE PublishedAtUtc END
+        WHERE AcademicYear = @AcademicYear ${gradeClause} ${archiveGuard} AND PublishState <> @PublishState
+      `);
+      affected = res.rowsAffected[0] ?? 0;
+    }
+
+    const action: ScheduleAuditAction =
+      publishState === 'Published' ? 'Publish' : publishState === 'Archived' ? 'Archive' : 'Unpublish';
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Lecture',
+        entityId: gradeId ?? 0,
+        academicYear,
+        action,
+        summary: `تحديث حالة النشر (${publishState}) للجدول الأسبوعي (${gradeId ? formatLevelName(gradeId) : 'كل الفرق'}) - ${affected} محاضرة`,
+      },
+      actor
+    );
+    return affected;
+  },
+
+  async copyWeeklyScheduleBatch(
+    items: Array<{
+      gradeId: number;
+      academicYear: number;
+      subjectId: number;
+      doctorId: number;
+      dayOfWeek: ArabicWeekDay;
+      startTime: string;
+      endTime: string;
+      room: string;
+      notes: string;
+    }>,
+    meta: { sourceYear: number; sourceGradeId: number; targetYear: number; targetGradeId: number },
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<number> {
+    if (items.length === 0) return 0;
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+
+    if (!isSqlConfigured()) {
+      for (const item of items) {
+        store.lectureScheduleEntries.push({
+          id: store.nextId('lectureSchedule'),
+          gradeId: item.gradeId,
+          academicYear: item.academicYear,
+          subjectId: item.subjectId,
+          doctorId: item.doctorId,
+          dayOfWeek: item.dayOfWeek,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          room: item.room,
+          notes: item.notes,
+          status: 'Scheduled',
+          cancelReason: null,
+          publishState: 'Draft',
+          isPublished: false,
+          createdByUserId: actorId,
+          createdByName: actorName,
+          createdAt: nowIso,
+          updatedByUserId: null,
+          updatedByName: null,
+          updatedAt: null,
+          publishedByUserId: null,
+          publishedByName: null,
+          publishedAt: null,
+        });
+      }
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const tx = new sql.Transaction(pool);
+      await tx.begin();
+      try {
+        for (const item of items) {
+          await new sql.Request(tx)
+            .input('GradeId', sql.Int, item.gradeId)
+            .input('AcademicYear', sql.Int, item.academicYear)
+            .input('SubjectId', sql.Int, item.subjectId)
+            .input('DoctorId', sql.Int, item.doctorId)
+            .input('DayOfWeek', sql.NVarChar(30), item.dayOfWeek)
+            .input('StartTime', sql.NVarChar(10), item.startTime)
+            .input('EndTime', sql.NVarChar(10), item.endTime)
+            .input('Room', sql.NVarChar(150), item.room)
+            .input('Notes', sql.NVarChar(500), item.notes)
+            .input('CreatedByUserId', sql.Int, actorId)
+            .input('CreatedByName', sql.NVarChar(200), actorName)
+            .query(`
+              INSERT INTO dbo.LectureScheduleEntries (
+                GradeId, AcademicYear, SubjectId, DoctorId, DayOfWeek, StartTime, EndTime, Room, Notes,
+                Status, PublishState, IsPublished, CreatedByUserId, CreatedByName, CreatedAtUtc
+              )
+              VALUES (
+                @GradeId, @AcademicYear, @SubjectId, @DoctorId, @DayOfWeek, @StartTime, @EndTime, @Room, @Notes,
+                N'Scheduled', N'Draft', 0, @CreatedByUserId, @CreatedByName, SYSUTCDATETIME()
+              )
+            `);
+        }
+        await tx.commit();
+      } catch (err) {
+        await tx.rollback();
+        throw err;
+      }
+    }
+
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Lecture',
+        entityId: meta.targetGradeId,
+        academicYear: meta.targetYear,
+        action: 'Copy',
+        summary: `نسخ ${items.length} محاضرة من ${formatLevelName(meta.sourceGradeId)} (${formatAcademicYearLabel(meta.sourceYear)}) إلى ${formatLevelName(meta.targetGradeId)} (${formatAcademicYearLabel(meta.targetYear)}) كمسودة`,
+        details: meta,
+      },
+      actor
+    );
+    return items.length;
+  },
+
+  // ------------------ Examination Schedules ------------------
+
+  async getExaminationScheduleEntries(filters?: {
+    academicYear?: number | null;
+    gradeId?: number | null;
+    examRound?: number | null;
+    subjectId?: number | null;
+    examDate?: string | null;
+    publishState?: SchedulePublishState | 'all' | null;
+    status?: ExamStatus | 'all' | null;
+    excludeArchived?: boolean;
+    search?: string | null;
+  }): Promise<HydratedExaminationScheduleEntry[]> {
+    const qNorm = normalizeSearchText(filters?.search);
+    const sortEntries = (list: HydratedExaminationScheduleEntry[]) =>
+      list.sort(
+        (a, b) =>
+          a.examDate.localeCompare(b.examDate) ||
+          a.startTime.localeCompare(b.startTime) ||
+          a.gradeId - b.gradeId ||
+          a.subjectName.localeCompare(b.subjectName, 'ar')
+      );
+
+    if (!isSqlConfigured()) {
+      const list = store.examinationScheduleEntries
+        .filter((e) => {
+          if (filters?.academicYear && e.academicYear !== filters.academicYear) return false;
+          if (filters?.gradeId && e.gradeId !== filters.gradeId) return false;
+          if (filters?.examRound && e.examRound !== filters.examRound) return false;
+          if (filters?.subjectId && e.subjectId !== filters.subjectId) return false;
+          if (filters?.examDate && e.examDate !== filters.examDate) return false;
+          if (filters?.publishState && filters.publishState !== 'all' && e.publishState !== filters.publishState) {
+            return false;
+          }
+          if (filters?.excludeArchived && e.publishState === 'Archived') return false;
+          if (filters?.status && filters.status !== 'all' && e.status !== filters.status) return false;
+          return true;
+        })
+        .map((e) => store.hydrateExamSchedule(e))
+        .filter((h) => {
+          if (!qNorm) return true;
+          const hay = normalizeSearchText(`${h.subjectName} ${h.examHall} ${h.notes} ${h.gradeName}`);
+          return hay.includes(qNorm);
+        });
+      return sortEntries(list);
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const req = pool.request();
+    const conds: string[] = [];
+    if (filters?.academicYear) {
+      req.input('AcademicYear', sql.Int, filters.academicYear);
+      conds.push('e.AcademicYear = @AcademicYear');
+    }
+    if (filters?.gradeId) {
+      req.input('GradeId', sql.Int, filters.gradeId);
+      conds.push('e.GradeId = @GradeId');
+    }
+    if (filters?.examRound) {
+      req.input('ExamRound', sql.Int, filters.examRound);
+      conds.push('e.ExamRound = @ExamRound');
+    }
+    if (filters?.subjectId) {
+      req.input('SubjectId', sql.Int, filters.subjectId);
+      conds.push('e.SubjectId = @SubjectId');
+    }
+    if (filters?.examDate) {
+      req.input('ExamDate', sql.NVarChar(20), filters.examDate);
+      conds.push('e.ExamDate = @ExamDate');
+    }
+    if (filters?.publishState && filters.publishState !== 'all') {
+      req.input('PublishState', sql.NVarChar(20), filters.publishState);
+      conds.push('e.PublishState = @PublishState');
+    }
+    if (filters?.excludeArchived) {
+      conds.push("e.PublishState <> N'Archived'");
+    }
+    if (filters?.status && filters.status !== 'all') {
+      req.input('Status', sql.NVarChar(20), filters.status);
+      conds.push('e.Status = @Status');
+    }
+    if (qNorm) {
+      req.input('Q', sql.NVarChar(250), `%${qNorm}%`);
+      conds.push(
+        `(${sqlNormalizeExpr("ISNULL(s.Name, N'')")} LIKE @Q OR ${sqlNormalizeExpr("ISNULL(e.ExamHall, N'')")} LIKE @Q OR ${sqlNormalizeExpr("ISNULL(e.Notes, N'')")} LIKE @Q)`
+      );
+    }
+
+    const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+    const res = await req.query(`
+      SELECT e.*, g.Name AS GradeName, s.Name AS SubjectName
+      FROM dbo.ExaminationScheduleEntries e
+      LEFT JOIN dbo.Grades g ON e.GradeId = g.Id
+      LEFT JOIN dbo.Subjects s ON e.SubjectId = s.Id
+      ${whereSql}
+      ORDER BY e.ExamDate ASC, e.StartTime ASC, e.GradeId ASC
+    `);
+
+    const rows = res.recordset;
+    const examIds = rows.map((r) => Number(r.Id)).filter((id) => id > 0);
+    const supMap = await getExamSupervisorsBatch(examIds);
+    return sortEntries(rows.map((r) => mapExamScheduleRow(r, supMap.get(Number(r.Id)) ?? [])));
+  },
+
+  async getExaminationScheduleEntriesPaged(params: {
+    academicYear?: number | null;
+    gradeId?: number | null;
+    examRound?: number | null;
+    subjectId?: number | null;
+    examDate?: string | null;
+    publishState?: SchedulePublishState | 'all' | null;
+    status?: ExamStatus | 'all' | null;
+    excludeArchived?: boolean;
+    search?: string | null;
+    page: number;
+    pageSize: AllowedPageSize;
+  }): Promise<PagedResult<HydratedExaminationScheduleEntry>> {
+    if (!isSqlConfigured()) {
+      const all = await this.getExaminationScheduleEntries(params);
+      return sliceInMemoryPage(all, params.page, params.pageSize);
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const qNorm = normalizeSearchText(params.search);
+
+    const bindInputs = (req: sql.Request) => {
+      if (params.academicYear) req.input('AcademicYear', sql.Int, params.academicYear);
+      if (params.gradeId) req.input('GradeId', sql.Int, params.gradeId);
+      if (params.examRound) req.input('ExamRound', sql.Int, params.examRound);
+      if (params.subjectId) req.input('SubjectId', sql.Int, params.subjectId);
+      if (params.examDate) req.input('ExamDate', sql.NVarChar(20), params.examDate);
+      if (params.publishState && params.publishState !== 'all') {
+        req.input('PublishState', sql.NVarChar(20), params.publishState);
+      }
+      if (params.status && params.status !== 'all') req.input('Status', sql.NVarChar(20), params.status);
+      if (qNorm) req.input('Q', sql.NVarChar(250), `%${qNorm}%`);
+      return req;
+    };
+
+    const conds: string[] = [];
+    if (params.academicYear) conds.push('e.AcademicYear = @AcademicYear');
+    if (params.gradeId) conds.push('e.GradeId = @GradeId');
+    if (params.examRound) conds.push('e.ExamRound = @ExamRound');
+    if (params.subjectId) conds.push('e.SubjectId = @SubjectId');
+    if (params.examDate) conds.push('e.ExamDate = @ExamDate');
+    if (params.publishState && params.publishState !== 'all') conds.push('e.PublishState = @PublishState');
+    if (params.excludeArchived) conds.push("e.PublishState <> N'Archived'");
+    if (params.status && params.status !== 'all') conds.push('e.Status = @Status');
+    if (qNorm) {
+      conds.push(
+        `(${sqlNormalizeExpr("ISNULL(s.Name, N'')")} LIKE @Q OR ${sqlNormalizeExpr("ISNULL(e.ExamHall, N'')")} LIKE @Q OR ${sqlNormalizeExpr("ISNULL(e.Notes, N'')")} LIKE @Q)`
+      );
+    }
+    const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+
+    const countRes = await bindInputs(pool.request()).query(`
+      SELECT COUNT(*) AS TotalCount
+      FROM dbo.ExaminationScheduleEntries e
+      LEFT JOIN dbo.Subjects s ON e.SubjectId = s.Id
+      ${whereSql}
+    `);
+    const totalCount = Number(countRes.recordset[0]?.TotalCount ?? 0);
+    const totalPages = Math.max(1, Math.ceil(totalCount / params.pageSize));
+    const safePage = Math.min(Math.max(1, params.page), totalPages);
+    const offset = (safePage - 1) * params.pageSize;
+
+    const dataRes = await bindInputs(pool.request())
+      .input('Offset', sql.Int, offset)
+      .input('PageSize', sql.Int, params.pageSize)
+      .query(`
+        SELECT e.*, g.Name AS GradeName, s.Name AS SubjectName
+        FROM dbo.ExaminationScheduleEntries e
+        LEFT JOIN dbo.Grades g ON e.GradeId = g.Id
+        LEFT JOIN dbo.Subjects s ON e.SubjectId = s.Id
+        ${whereSql}
+        ORDER BY e.ExamDate ASC, e.StartTime ASC, e.GradeId ASC, s.Name ASC
+        OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+      `);
+
+    const rows = dataRes.recordset;
+    const examIds = rows.map((r) => Number(r.Id)).filter((id) => id > 0);
+    const supMap = await getExamSupervisorsBatch(examIds);
+    const items = rows.map((r) => mapExamScheduleRow(r, supMap.get(Number(r.Id)) ?? []));
+    return buildPagedResult(items, totalCount, safePage, params.pageSize);
+  },
+
+  async getExaminationScheduleEntryById(id: number): Promise<HydratedExaminationScheduleEntry | null> {
+    if (!Number.isInteger(id) || id <= 0) return null;
+    if (!isSqlConfigured()) {
+      const found = store.examinationScheduleEntries.find((e) => e.id === id);
+      return found ? store.hydrateExamSchedule(found) : null;
+    }
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .query(`
+        SELECT TOP 1 e.*, g.Name AS GradeName, s.Name AS SubjectName
+        FROM dbo.ExaminationScheduleEntries e
+        LEFT JOIN dbo.Grades g ON e.GradeId = g.Id
+        LEFT JOIN dbo.Subjects s ON e.SubjectId = s.Id
+        WHERE e.Id = @Id
+      `);
+    if (!res.recordset[0]) return null;
+    const supMap = await getExamSupervisorsBatch([id]);
+    return mapExamScheduleRow(res.recordset[0], supMap.get(id) ?? []);
+  },
+
+  async createExaminationScheduleEntry(
+    input: {
+      academicYear: number;
+      gradeId: number;
+      subjectId: number;
+      examRound: ExamRoundNumber;
+      examScope: ExamScope;
+      examDate: string;
+      startTime: string;
+      endTime: string;
+      durationMinutes?: number;
+      examHall: string;
+      notes?: string;
+      publishState?: SchedulePublishState;
+    },
+    actor?: { userId?: number | null; name?: string },
+    auditExtra?: { action?: ScheduleAuditAction; overrideReason?: string }
+  ): Promise<HydratedExaminationScheduleEntry> {
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const publishState: SchedulePublishState = input.publishState ?? 'Draft';
+    const isPublished = publishState === 'Published';
+    const duration =
+      input.durationMinutes && input.durationMinutes > 0
+        ? input.durationMinutes
+        : computeDurationMinutes(input.startTime, input.endTime);
+
+    if (!isSqlConfigured()) {
+      const entry: ExaminationScheduleEntry = {
+        id: store.nextId('examSchedule'),
+        academicYear: input.academicYear,
+        gradeId: input.gradeId,
+        subjectId: input.subjectId,
+        examRound: input.examRound,
+        examScope: input.examScope,
+        examDate: input.examDate,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        durationMinutes: duration,
+        examHall: input.examHall.trim(),
+        notes: (input.notes ?? '').trim(),
+        status: 'Scheduled',
+        statusReason: null,
+        postponedFromDate: null,
+        publishState,
+        isPublished,
+        createdByUserId: actorId,
+        createdByName: actorName,
+        createdAt: nowIso,
+        updatedByUserId: null,
+        updatedByName: null,
+        updatedAt: null,
+        publishedByUserId: isPublished ? actorId : null,
+        publishedByName: isPublished ? actorName : null,
+        publishedAt: isPublished ? nowIso : null,
+      };
+      store.examinationScheduleEntries.push(entry);
+      const hydrated = store.hydrateExamSchedule(entry);
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Exam',
+          entityId: hydrated.id,
+          academicYear: hydrated.academicYear,
+          action: auditExtra?.action ?? 'Create',
+          summary: `إضافة امتحان: ${hydrated.subjectName} (${hydrated.gradeName} - ${hydrated.examRoundLabel}) يوم ${hydrated.examDate} في ${hydrated.examHall}`,
+          details: auditExtra?.overrideReason ? { overrideReason: auditExtra.overrideReason } : {},
+        },
+        actor
+      );
+      return hydrated;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('AcademicYear', sql.Int, input.academicYear)
+      .input('GradeId', sql.Int, input.gradeId)
+      .input('SubjectId', sql.Int, input.subjectId)
+      .input('ExamRound', sql.Int, input.examRound)
+      .input('ExamScope', sql.NVarChar(20), input.examScope)
+      .input('ExamDate', sql.NVarChar(20), input.examDate)
+      .input('StartTime', sql.NVarChar(10), input.startTime)
+      .input('EndTime', sql.NVarChar(10), input.endTime)
+      .input('DurationMinutes', sql.Int, duration)
+      .input('ExamHall', sql.NVarChar(150), input.examHall.trim())
+      .input('Notes', sql.NVarChar(500), (input.notes ?? '').trim())
+      .input('PublishState', sql.NVarChar(20), publishState)
+      .input('IsPublished', sql.Bit, isPublished)
+      .input('CreatedByUserId', sql.Int, actorId)
+      .input('CreatedByName', sql.NVarChar(200), actorName)
+      .input('PublishedByUserId', sql.Int, isPublished ? actorId : null)
+      .input('PublishedByName', sql.NVarChar(200), isPublished ? actorName : null)
+      .query(`
+        INSERT INTO dbo.ExaminationScheduleEntries (
+          AcademicYear, GradeId, SubjectId, ExamRound, ExamScope, ExamDate, StartTime, EndTime,
+          DurationMinutes, ExamHall, Notes, Status, PublishState, IsPublished,
+          CreatedByUserId, CreatedByName, CreatedAtUtc,
+          PublishedByUserId, PublishedByName, PublishedAtUtc
+        )
+        OUTPUT INSERTED.Id AS NewId
+        VALUES (
+          @AcademicYear, @GradeId, @SubjectId, @ExamRound, @ExamScope, @ExamDate, @StartTime, @EndTime,
+          @DurationMinutes, @ExamHall, @Notes, N'Scheduled', @PublishState, @IsPublished,
+          @CreatedByUserId, @CreatedByName, SYSUTCDATETIME(),
+          @PublishedByUserId, @PublishedByName, CASE WHEN @IsPublished = 1 THEN SYSUTCDATETIME() ELSE NULL END
+        )
+      `);
+    const newId = Number(res.recordset[0]?.NewId);
+    const created = (await this.getExaminationScheduleEntryById(newId))!;
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: created.id,
+        academicYear: created.academicYear,
+        action: auditExtra?.action ?? 'Create',
+        summary: `إضافة امتحان: ${created.subjectName} (${created.gradeName} - ${created.examRoundLabel}) يوم ${created.examDate} في ${created.examHall}`,
+        details: auditExtra?.overrideReason ? { overrideReason: auditExtra.overrideReason } : {},
+      },
+      actor
+    );
+    return created;
+  },
+
+  async updateExaminationScheduleEntry(
+    id: number,
+    input: {
+      academicYear: number;
+      gradeId: number;
+      subjectId: number;
+      examRound: ExamRoundNumber;
+      examScope: ExamScope;
+      examDate: string;
+      startTime: string;
+      endTime: string;
+      durationMinutes?: number;
+      examHall: string;
+      notes?: string;
+    },
+    actor?: { userId?: number | null; name?: string },
+    overrideReason?: string
+  ): Promise<HydratedExaminationScheduleEntry | null> {
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const duration =
+      input.durationMinutes && input.durationMinutes > 0
+        ? input.durationMinutes
+        : computeDurationMinutes(input.startTime, input.endTime);
+
+    if (!isSqlConfigured()) {
+      const entry = store.examinationScheduleEntries.find((e) => e.id === id);
+      if (!entry) return null;
+      entry.academicYear = input.academicYear;
+      entry.gradeId = input.gradeId;
+      entry.subjectId = input.subjectId;
+      entry.examRound = input.examRound;
+      entry.examScope = input.examScope;
+      entry.examDate = input.examDate;
+      entry.startTime = input.startTime;
+      entry.endTime = input.endTime;
+      entry.durationMinutes = duration;
+      entry.examHall = input.examHall.trim();
+      entry.notes = (input.notes ?? '').trim();
+      entry.updatedByUserId = actorId;
+      entry.updatedByName = actorName;
+      entry.updatedAt = nowIso;
+      const hydrated = store.hydrateExamSchedule(entry);
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Exam',
+          entityId: hydrated.id,
+          academicYear: hydrated.academicYear,
+          action: overrideReason ? 'ConflictOverride' : 'Update',
+          summary: `تعديل امتحان: ${hydrated.subjectName} (${hydrated.examDate})`,
+          details: overrideReason ? { overrideReason } : {},
+        },
+        actor
+      );
+      return hydrated;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .input('AcademicYear', sql.Int, input.academicYear)
+      .input('GradeId', sql.Int, input.gradeId)
+      .input('SubjectId', sql.Int, input.subjectId)
+      .input('ExamRound', sql.Int, input.examRound)
+      .input('ExamScope', sql.NVarChar(20), input.examScope)
+      .input('ExamDate', sql.NVarChar(20), input.examDate)
+      .input('StartTime', sql.NVarChar(10), input.startTime)
+      .input('EndTime', sql.NVarChar(10), input.endTime)
+      .input('DurationMinutes', sql.Int, duration)
+      .input('ExamHall', sql.NVarChar(150), input.examHall.trim())
+      .input('Notes', sql.NVarChar(500), (input.notes ?? '').trim())
+      .input('UpdatedByUserId', sql.Int, actorId)
+      .input('UpdatedByName', sql.NVarChar(200), actorName)
+      .query(`
+        UPDATE dbo.ExaminationScheduleEntries
+        SET AcademicYear = @AcademicYear,
+            GradeId = @GradeId,
+            SubjectId = @SubjectId,
+            ExamRound = @ExamRound,
+            ExamScope = @ExamScope,
+            ExamDate = @ExamDate,
+            StartTime = @StartTime,
+            EndTime = @EndTime,
+            DurationMinutes = @DurationMinutes,
+            ExamHall = @ExamHall,
+            Notes = @Notes,
+            UpdatedByUserId = @UpdatedByUserId,
+            UpdatedByName = @UpdatedByName,
+            UpdatedAtUtc = SYSUTCDATETIME()
+        WHERE Id = @Id
+      `);
+    if ((res.rowsAffected[0] ?? 0) === 0) return null;
+    const updated = await this.getExaminationScheduleEntryById(id);
+    if (updated) {
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Exam',
+          entityId: updated.id,
+          academicYear: updated.academicYear,
+          action: overrideReason ? 'ConflictOverride' : 'Update',
+          summary: `تعديل امتحان: ${updated.subjectName} (${updated.examDate})`,
+          details: overrideReason ? { overrideReason } : {},
+        },
+        actor
+      );
+    }
+    return updated;
+  },
+
+  async updateExamStatus(
+    id: number,
+    input: {
+      status: ExamStatus;
+      statusReason: string | null;
+      newExamDate?: string | null;
+      newStartTime?: string | null;
+      newEndTime?: string | null;
+      newExamHall?: string | null;
+    },
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<HydratedExaminationScheduleEntry | null> {
+    const existing = await this.getExaminationScheduleEntryById(id);
+    if (!existing) return null;
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const cleanReason =
+      input.status === 'Scheduled'
+        ? null
+        : (input.statusReason ?? '').trim() || (input.status === 'Cancelled' ? 'إلغاء إداري' : 'تأجيل إداري');
+
+    const nextDate = input.newExamDate?.trim() || existing.examDate;
+    const nextStart = input.newStartTime?.trim() || existing.startTime;
+    const nextEnd = input.newEndTime?.trim() || existing.endTime;
+    const nextHall = input.newExamHall?.trim() || existing.examHall;
+    const nextDuration = computeDurationMinutes(nextStart, nextEnd) || existing.durationMinutes;
+    const postponedFromDate =
+      input.status === 'Postponed'
+        ? existing.postponedFromDate || existing.examDate
+        : input.status === 'Scheduled'
+          ? null
+          : existing.postponedFromDate;
+
+    if (!isSqlConfigured()) {
+      const entry = store.examinationScheduleEntries.find((e) => e.id === id);
+      if (!entry) return null;
+      entry.status = input.status;
+      entry.statusReason = cleanReason;
+      entry.postponedFromDate = postponedFromDate;
+      entry.examDate = nextDate;
+      entry.startTime = nextStart;
+      entry.endTime = nextEnd;
+      entry.durationMinutes = nextDuration;
+      entry.examHall = nextHall;
+      entry.updatedByUserId = actorId;
+      entry.updatedByName = actorName;
+      entry.updatedAt = nowIso;
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      await pool
+        .request()
+        .input('Id', sql.Int, id)
+        .input('Status', sql.NVarChar(20), input.status)
+        .input('StatusReason', sql.NVarChar(400), cleanReason)
+        .input('PostponedFromDate', sql.NVarChar(20), postponedFromDate)
+        .input('ExamDate', sql.NVarChar(20), nextDate)
+        .input('StartTime', sql.NVarChar(10), nextStart)
+        .input('EndTime', sql.NVarChar(10), nextEnd)
+        .input('DurationMinutes', sql.Int, nextDuration)
+        .input('ExamHall', sql.NVarChar(150), nextHall)
+        .input('UpdatedByUserId', sql.Int, actorId)
+        .input('UpdatedByName', sql.NVarChar(200), actorName)
+        .query(`
+          UPDATE dbo.ExaminationScheduleEntries
+          SET Status = @Status,
+              StatusReason = @StatusReason,
+              PostponedFromDate = @PostponedFromDate,
+              ExamDate = @ExamDate,
+              StartTime = @StartTime,
+              EndTime = @EndTime,
+              DurationMinutes = @DurationMinutes,
+              ExamHall = @ExamHall,
+              UpdatedByUserId = @UpdatedByUserId,
+              UpdatedByName = @UpdatedByName,
+              UpdatedAtUtc = SYSUTCDATETIME()
+          WHERE Id = @Id
+        `);
+    }
+
+    const updated = await this.getExaminationScheduleEntryById(id);
+    const action: ScheduleAuditAction =
+      input.status === 'Cancelled' ? 'Cancel' : input.status === 'Postponed' ? 'Postpone' : 'Restore';
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: id,
+        academicYear: existing.academicYear,
+        action,
+        summary: `${action === 'Cancel' ? 'إلغاء' : action === 'Postpone' ? 'تأجيل' : 'استعادة'} امتحان ${existing.subjectName} (${existing.examRoundLabel})${cleanReason ? ` - ${cleanReason}` : ''}`,
+        details: { previousDate: existing.examDate, nextDate, status: input.status, reason: cleanReason },
+      },
+      actor
+    );
+    return updated;
+  },
+
+  async deleteExaminationScheduleEntry(
+    id: number,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<boolean> {
+    const existing = await this.getExaminationScheduleEntryById(id);
+    if (!existing) return false;
+    if (!isSqlConfigured()) {
+      const idx = store.examinationScheduleEntries.findIndex((e) => e.id === id);
+      if (idx === -1) return false;
+      store.examinationScheduleEntries.splice(idx, 1);
+      for (let i = store.examSupervisorAssignments.length - 1; i >= 0; i--) {
+        if (store.examSupervisorAssignments[i].examScheduleId === id) {
+          store.examSupervisorAssignments.splice(i, 1);
+        }
+      }
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const res = await pool
+        .request()
+        .input('Id', sql.Int, id)
+        .query('DELETE FROM dbo.ExaminationScheduleEntries WHERE Id = @Id');
+      if ((res.rowsAffected[0] ?? 0) === 0) return false;
+    }
+
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: id,
+        academicYear: existing.academicYear,
+        action: 'Delete',
+        summary: `حذف امتحان ${existing.subjectName} (${existing.gradeName} - ${existing.examRoundLabel})`,
+      },
+      actor
+    );
+    return true;
+  },
+
+  async setExamPublishState(
+    id: number,
+    publishState: SchedulePublishState,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<HydratedExaminationScheduleEntry | null> {
+    const isPublished = publishState === 'Published';
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+
+    if (!isSqlConfigured()) {
+      const entry = store.examinationScheduleEntries.find((e) => e.id === id);
+      if (!entry) return null;
+      entry.publishState = publishState;
+      entry.isPublished = isPublished;
+      entry.updatedByUserId = actorId;
+      entry.updatedByName = actorName;
+      entry.updatedAt = nowIso;
+      if (isPublished) {
+        entry.publishedByUserId = actorId;
+        entry.publishedByName = actorName;
+        entry.publishedAt = nowIso;
+      }
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const res = await pool
+        .request()
+        .input('Id', sql.Int, id)
+        .input('PublishState', sql.NVarChar(20), publishState)
+        .input('IsPublished', sql.Bit, isPublished)
+        .input('ActorId', sql.Int, actorId)
+        .input('ActorName', sql.NVarChar(200), actorName)
+        .query(`
+          UPDATE dbo.ExaminationScheduleEntries
+          SET PublishState = @PublishState,
+              IsPublished = @IsPublished,
+              UpdatedByUserId = @ActorId,
+              UpdatedByName = @ActorName,
+              UpdatedAtUtc = SYSUTCDATETIME(),
+              PublishedByUserId = CASE WHEN @IsPublished = 1 THEN @ActorId ELSE PublishedByUserId END,
+              PublishedByName = CASE WHEN @IsPublished = 1 THEN @ActorName ELSE PublishedByName END,
+              PublishedAtUtc = CASE WHEN @IsPublished = 1 THEN SYSUTCDATETIME() ELSE PublishedAtUtc END
+          WHERE Id = @Id
+        `);
+      if ((res.rowsAffected[0] ?? 0) === 0) return null;
+    }
+
+    const updated = await this.getExaminationScheduleEntryById(id);
+    if (updated) {
+      const action: ScheduleAuditAction =
+        publishState === 'Published' ? 'Publish' : publishState === 'Archived' ? 'Archive' : 'Unpublish';
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Exam',
+          entityId: id,
+          academicYear: updated.academicYear,
+          action,
+          summary: `${action === 'Publish' ? 'نشر' : action === 'Archive' ? 'أرشفة' : 'إلغاء نشر'} امتحان ${updated.subjectName}`,
+        },
+        actor
+      );
+    }
+    return updated;
+  },
+
+  async bulkPublishExamSchedule(
+    params: { academicYear: number; examRound?: number | null; gradeId?: number | null },
+    publishState: SchedulePublishState,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<number> {
+    const isPublished = publishState === 'Published';
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    let affected = 0;
+
+    if (!isSqlConfigured()) {
+      for (const e of store.examinationScheduleEntries) {
+        if (e.academicYear !== params.academicYear) continue;
+        if (params.examRound && e.examRound !== params.examRound) continue;
+        if (params.gradeId && e.gradeId !== params.gradeId) continue;
+        if (publishState !== 'Archived' && e.publishState === 'Archived') continue;
+        if (e.publishState === publishState) continue;
+        e.publishState = publishState;
+        e.isPublished = isPublished;
+        e.updatedByUserId = actorId;
+        e.updatedByName = actorName;
+        e.updatedAt = nowIso;
+        if (isPublished) {
+          e.publishedByUserId = actorId;
+          e.publishedByName = actorName;
+          e.publishedAt = nowIso;
+        }
+        affected++;
+      }
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const req = pool
+        .request()
+        .input('AcademicYear', sql.Int, params.academicYear)
+        .input('PublishState', sql.NVarChar(20), publishState)
+        .input('IsPublished', sql.Bit, isPublished)
+        .input('ActorId', sql.Int, actorId)
+        .input('ActorName', sql.NVarChar(200), actorName);
+      const clauses: string[] = ['AcademicYear = @AcademicYear', 'PublishState <> @PublishState'];
+      if (params.examRound) {
+        req.input('ExamRound', sql.Int, params.examRound);
+        clauses.push('ExamRound = @ExamRound');
+      }
+      if (params.gradeId) {
+        req.input('GradeId', sql.Int, params.gradeId);
+        clauses.push('GradeId = @GradeId');
+      }
+      if (publishState !== 'Archived') {
+        clauses.push("PublishState <> N'Archived'");
+      }
+      const res = await req.query(`
+        UPDATE dbo.ExaminationScheduleEntries
+        SET PublishState = @PublishState,
+            IsPublished = @IsPublished,
+            UpdatedByUserId = @ActorId,
+            UpdatedByName = @ActorName,
+            UpdatedAtUtc = SYSUTCDATETIME(),
+            PublishedByUserId = CASE WHEN @IsPublished = 1 THEN @ActorId ELSE PublishedByUserId END,
+            PublishedByName = CASE WHEN @IsPublished = 1 THEN @ActorName ELSE PublishedByName END,
+            PublishedAtUtc = CASE WHEN @IsPublished = 1 THEN SYSUTCDATETIME() ELSE PublishedAtUtc END
+        WHERE ${clauses.join(' AND ')}
+      `);
+      affected = res.rowsAffected[0] ?? 0;
+    }
+
+    const action: ScheduleAuditAction =
+      publishState === 'Published' ? 'Publish' : publishState === 'Archived' ? 'Archive' : 'Unpublish';
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: params.gradeId ?? 0,
+        academicYear: params.academicYear,
+        action,
+        summary: `تحديث حالة النشر (${publishState}) لجدول الامتحانات - ${affected} مادة`,
+      },
+      actor
+    );
+    return affected;
+  },
+
+  async copyExamScheduleBatch(
+    items: Array<{
+      academicYear: number;
+      gradeId: number;
+      subjectId: number;
+      examRound: ExamRoundNumber;
+      examScope: ExamScope;
+      examDate: string;
+      startTime: string;
+      endTime: string;
+      durationMinutes: number;
+      examHall: string;
+      notes: string;
+    }>,
+    meta: { sourceYear: number; sourceRound: ExamRoundNumber; targetYear: number; targetRound: ExamRoundNumber },
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<number> {
+    if (items.length === 0) return 0;
+    const nowIso = new Date().toISOString();
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+
+    if (!isSqlConfigured()) {
+      for (const item of items) {
+        store.examinationScheduleEntries.push({
+          id: store.nextId('examSchedule'),
+          academicYear: item.academicYear,
+          gradeId: item.gradeId,
+          subjectId: item.subjectId,
+          examRound: item.examRound,
+          examScope: item.examScope,
+          examDate: item.examDate,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          durationMinutes: item.durationMinutes,
+          examHall: item.examHall,
+          notes: item.notes,
+          status: 'Scheduled',
+          statusReason: null,
+          postponedFromDate: null,
+          publishState: 'Draft',
+          isPublished: false,
+          createdByUserId: actorId,
+          createdByName: actorName,
+          createdAt: nowIso,
+          updatedByUserId: null,
+          updatedByName: null,
+          updatedAt: null,
+          publishedByUserId: null,
+          publishedByName: null,
+          publishedAt: null,
+        });
+      }
+    } else {
+      await ensureSchedulesSchema();
+      const pool = await getSqlPool();
+      const tx = new sql.Transaction(pool);
+      await tx.begin();
+      try {
+        for (const item of items) {
+          await new sql.Request(tx)
+            .input('AcademicYear', sql.Int, item.academicYear)
+            .input('GradeId', sql.Int, item.gradeId)
+            .input('SubjectId', sql.Int, item.subjectId)
+            .input('ExamRound', sql.Int, item.examRound)
+            .input('ExamScope', sql.NVarChar(20), item.examScope)
+            .input('ExamDate', sql.NVarChar(20), item.examDate)
+            .input('StartTime', sql.NVarChar(10), item.startTime)
+            .input('EndTime', sql.NVarChar(10), item.endTime)
+            .input('DurationMinutes', sql.Int, item.durationMinutes)
+            .input('ExamHall', sql.NVarChar(150), item.examHall)
+            .input('Notes', sql.NVarChar(500), item.notes)
+            .input('CreatedByUserId', sql.Int, actorId)
+            .input('CreatedByName', sql.NVarChar(200), actorName)
+            .query(`
+              INSERT INTO dbo.ExaminationScheduleEntries (
+                AcademicYear, GradeId, SubjectId, ExamRound, ExamScope, ExamDate, StartTime, EndTime,
+                DurationMinutes, ExamHall, Notes, Status, PublishState, IsPublished,
+                CreatedByUserId, CreatedByName, CreatedAtUtc
+              )
+              VALUES (
+                @AcademicYear, @GradeId, @SubjectId, @ExamRound, @ExamScope, @ExamDate, @StartTime, @EndTime,
+                @DurationMinutes, @ExamHall, @Notes, N'Scheduled', N'Draft', 0,
+                @CreatedByUserId, @CreatedByName, SYSUTCDATETIME()
+              )
+            `);
+        }
+        await tx.commit();
+      } catch (err) {
+        await tx.rollback();
+        throw err;
+      }
+    }
+
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: meta.targetRound,
+        academicYear: meta.targetYear,
+        action: 'Copy',
+        summary: `نسخ ${items.length} امتحان من ${formatExamRoundDisplay(meta.sourceRound)} (${formatAcademicYearLabel(meta.sourceYear)}) إلى ${formatExamRoundDisplay(meta.targetRound)} (${formatAcademicYearLabel(meta.targetYear)}) كمسودة`,
+        details: meta,
+      },
+      actor
+    );
+    return items.length;
+  },
+
+  async assignExamSupervisor(
+    examScheduleId: number,
+    doctorId: number,
+    roleLabel: string,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<{ assignment: HydratedExamSupervisorAssignment | null; alreadyAssigned: boolean }> {
+    const exam = await this.getExaminationScheduleEntryById(examScheduleId);
+    if (!exam) return { assignment: null, alreadyAssigned: false };
+    const cleanRole = roleLabel.trim() || 'مراقب لجنة امتحان';
+    const actorId = actor?.userId ?? null;
+    const actorName = actor?.name?.trim() || 'الإدارة';
+    const nowIso = new Date().toISOString();
+
+    if (!isSqlConfigured()) {
+      const exists = store.examSupervisorAssignments.find(
+        (a) => a.examScheduleId === examScheduleId && a.doctorId === doctorId
+      );
+      if (exists) {
+        const doc = store.getUser(doctorId);
+        return {
+          assignment: {
+            ...exists,
+            doctorName: doc?.fullName ?? '',
+            doctorCode: doc?.code ?? '',
+            doctorEmail: doc?.email ?? '',
+          },
+          alreadyAssigned: true,
+        };
+      }
+      const created: ExamSupervisorAssignment = {
+        id: store.nextId('examSupervisor'),
+        examScheduleId,
+        doctorId,
+        roleLabel: cleanRole,
+        assignedByUserId: actorId,
+        assignedByName: actorName,
+        assignedAt: nowIso,
+      };
+      store.examSupervisorAssignments.push(created);
+      const doc = store.getUser(doctorId);
+      const hydrated: HydratedExamSupervisorAssignment = {
+        ...created,
+        doctorName: doc?.fullName ?? `دكتور #${doctorId}`,
+        doctorCode: doc?.code ?? '',
+        doctorEmail: doc?.email ?? '',
+      };
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Exam',
+          entityId: examScheduleId,
+          academicYear: exam.academicYear,
+          action: 'AssignSupervisor',
+          summary: `تعيين ${hydrated.doctorName} (${cleanRole}) لإشراف امتحان ${exam.subjectName}`,
+        },
+        actor
+      );
+      return { assignment: hydrated, alreadyAssigned: false };
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const check = await pool
+      .request()
+      .input('ExamScheduleId', sql.Int, examScheduleId)
+      .input('DoctorId', sql.Int, doctorId)
+      .query(`
+        SELECT TOP 1 s.*, u.FullName AS DoctorName, u.Code AS DoctorCode, u.Email AS DoctorEmail
+        FROM dbo.ExamSupervisorAssignments s
+        LEFT JOIN dbo.Users u ON s.DoctorId = u.Id
+        WHERE s.ExamScheduleId = @ExamScheduleId AND s.DoctorId = @DoctorId
+      `);
+    if (check.recordset[0]) {
+      return { assignment: mapExamSupervisorRow(check.recordset[0]), alreadyAssigned: true };
+    }
+    const ins = await pool
+      .request()
+      .input('ExamScheduleId', sql.Int, examScheduleId)
+      .input('DoctorId', sql.Int, doctorId)
+      .input('RoleLabel', sql.NVarChar(120), cleanRole)
+      .input('AssignedByUserId', sql.Int, actorId)
+      .input('AssignedByName', sql.NVarChar(200), actorName)
+      .query(`
+        INSERT INTO dbo.ExamSupervisorAssignments (
+          ExamScheduleId, DoctorId, RoleLabel, AssignedByUserId, AssignedByName, AssignedAtUtc
+        )
+        OUTPUT INSERTED.Id AS NewId
+        VALUES (@ExamScheduleId, @DoctorId, @RoleLabel, @AssignedByUserId, @AssignedByName, SYSUTCDATETIME())
+      `);
+    const newId = Number(ins.recordset[0]?.NewId);
+    const loaded = await pool
+      .request()
+      .input('Id', sql.Int, newId)
+      .query(`
+        SELECT TOP 1 s.*, u.FullName AS DoctorName, u.Code AS DoctorCode, u.Email AS DoctorEmail
+        FROM dbo.ExamSupervisorAssignments s
+        LEFT JOIN dbo.Users u ON s.DoctorId = u.Id
+        WHERE s.Id = @Id
+      `);
+    const hydrated = mapExamSupervisorRow(loaded.recordset[0]);
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: examScheduleId,
+        academicYear: exam.academicYear,
+        action: 'AssignSupervisor',
+        summary: `تعيين ${hydrated.doctorName} (${cleanRole}) لإشراف امتحان ${exam.subjectName}`,
+      },
+      actor
+    );
+    return { assignment: hydrated, alreadyAssigned: false };
+  },
+
+  async removeExamSupervisor(
+    assignmentId: number,
+    actor?: { userId?: number | null; name?: string }
+  ): Promise<boolean> {
+    if (!isSqlConfigured()) {
+      const idx = store.examSupervisorAssignments.findIndex((a) => a.id === assignmentId);
+      if (idx === -1) return false;
+      const target = store.examSupervisorAssignments[idx];
+      const exam = store.examinationScheduleEntries.find((e) => e.id === target.examScheduleId);
+      store.examSupervisorAssignments.splice(idx, 1);
+      await this.addScheduleAuditLog(
+        {
+          scheduleType: 'Exam',
+          entityId: target.examScheduleId,
+          academicYear: exam?.academicYear ?? 2025,
+          action: 'RemoveSupervisor',
+          summary: `إلغاء تكليف إشراف امتحان رقم #${target.examScheduleId}`,
+        },
+        actor
+      );
+      return true;
+    }
+
+    await ensureSchedulesSchema();
+    const pool = await getSqlPool();
+    const existingRes = await pool
+      .request()
+      .input('Id', sql.Int, assignmentId)
+      .query(`
+        SELECT TOP 1 s.ExamScheduleId, e.AcademicYear
+        FROM dbo.ExamSupervisorAssignments s
+        LEFT JOIN dbo.ExaminationScheduleEntries e ON s.ExamScheduleId = e.Id
+        WHERE s.Id = @Id
+      `);
+    const existing = existingRes.recordset[0];
+    if (!existing) return false;
+    await pool.request().input('Id', sql.Int, assignmentId).query('DELETE FROM dbo.ExamSupervisorAssignments WHERE Id = @Id');
+    await this.addScheduleAuditLog(
+      {
+        scheduleType: 'Exam',
+        entityId: Number(existing.ExamScheduleId),
+        academicYear: Number(existing.AcademicYear ?? 2025),
+        action: 'RemoveSupervisor',
+        summary: `إلغاء تكليف إشراف امتحان رقم #${existing.ExamScheduleId}`,
+      },
+      actor
+    );
+    return true;
+  },
+
+  async getExamSupervisionsForDoctor(
+    doctorId: number,
+    academicYear?: number | null
+  ): Promise<Array<{ exam: HydratedExaminationScheduleEntry; assignment: HydratedExamSupervisorAssignment }>> {
+    const allExams = await this.getExaminationScheduleEntries({
+      academicYear: academicYear ?? null,
+      publishState: 'Published',
+    });
+    const out: Array<{ exam: HydratedExaminationScheduleEntry; assignment: HydratedExamSupervisorAssignment }> = [];
+    for (const exam of allExams) {
+      for (const sup of exam.supervisors) {
+        if (sup.doctorId === doctorId) {
+          out.push({ exam, assignment: sup });
+        }
+      }
+    }
+    return out;
+  },
 };
 
 let userProfileSchemaEnsured = false;
@@ -7645,6 +9595,309 @@ async function ensurePromotionAndAttemptSchema(): Promise<void> {
     });
   }
   await promotionSchemaPromise;
+}
+
+function mapLectureScheduleRow(r: Record<string, any>): HydratedLectureScheduleEntry {
+  const gradeId = Number(r.GradeId ?? 1);
+  const subjectId = Number(r.SubjectId ?? 0);
+  const doctorId = Number(r.DoctorId ?? 0);
+  const academicYear = normalizeStoredAcademicYear(r.AcademicYear);
+  const startTime = String(r.StartTime ?? '17:00');
+  const endTime = String(r.EndTime ?? '18:30');
+  const rawPub = String(r.PublishState ?? 'Draft');
+  const publishState: SchedulePublishState =
+    rawPub === 'Published' || rawPub === 'Archived' ? rawPub : 'Draft';
+  const status: LectureStatus = String(r.Status) === 'Cancelled' ? 'Cancelled' : 'Scheduled';
+  const dayOfWeek = (String(r.DayOfWeek ?? 'السبت') as ArabicWeekDay);
+
+  return {
+    id: Number(r.Id),
+    gradeId,
+    academicYear,
+    subjectId,
+    doctorId,
+    dayOfWeek,
+    startTime,
+    endTime,
+    room: String(r.Room ?? ''),
+    notes: String(r.Notes ?? ''),
+    status,
+    cancelReason: r.CancelReason ? String(r.CancelReason) : null,
+    publishState,
+    isPublished: publishState === 'Published' || Boolean(r.IsPublished),
+    createdByUserId: r.CreatedByUserId != null ? Number(r.CreatedByUserId) : null,
+    createdByName: String(r.CreatedByName ?? 'الإدارة'),
+    createdAt: r.CreatedAtUtc ? new Date(r.CreatedAtUtc).toISOString() : new Date().toISOString(),
+    updatedByUserId: r.UpdatedByUserId != null ? Number(r.UpdatedByUserId) : null,
+    updatedByName: r.UpdatedByName ? String(r.UpdatedByName) : null,
+    updatedAt: r.UpdatedAtUtc ? new Date(r.UpdatedAtUtc).toISOString() : null,
+    publishedByUserId: r.PublishedByUserId != null ? Number(r.PublishedByUserId) : null,
+    publishedByName: r.PublishedByName ? String(r.PublishedByName) : null,
+    publishedAt: r.PublishedAtUtc ? new Date(r.PublishedAtUtc).toISOString() : null,
+    gradeName: r.GradeName ? String(r.GradeName) : formatLevelName(gradeId),
+    academicYearLabel: formatAcademicYearLabel(academicYear),
+    subjectName: r.SubjectName ? String(r.SubjectName) : `مادة #${subjectId}`,
+    doctorName: r.DoctorName ? String(r.DoctorName) : `محاضر #${doctorId}`,
+    doctorCode: r.DoctorCode ? String(r.DoctorCode) : '',
+    timeDisplay: formatTimeRangeArabic(startTime, endTime),
+  };
+}
+
+function mapExamSupervisorRow(r: Record<string, any>): HydratedExamSupervisorAssignment {
+  return {
+    id: Number(r.Id),
+    examScheduleId: Number(r.ExamScheduleId),
+    doctorId: Number(r.DoctorId),
+    roleLabel: String(r.RoleLabel ?? 'مراقب لجنة امتحان'),
+    assignedByUserId: r.AssignedByUserId != null ? Number(r.AssignedByUserId) : null,
+    assignedByName: String(r.AssignedByName ?? 'الإدارة'),
+    assignedAt: r.AssignedAtUtc ? new Date(r.AssignedAtUtc).toISOString() : new Date().toISOString(),
+    doctorName: r.DoctorName ? String(r.DoctorName) : `دكتور #${r.DoctorId}`,
+    doctorCode: r.DoctorCode ? String(r.DoctorCode) : '',
+    doctorEmail: r.DoctorEmail ? String(r.DoctorEmail) : '',
+  };
+}
+
+function mapExamScheduleRow(
+  r: Record<string, any>,
+  supervisors: HydratedExamSupervisorAssignment[]
+): HydratedExaminationScheduleEntry {
+  const gradeId = Number(r.GradeId ?? 1);
+  const subjectId = Number(r.SubjectId ?? 0);
+  const academicYear = normalizeStoredAcademicYear(r.AcademicYear);
+  const examRound: ExamRoundNumber = Number(r.ExamRound) === 2 ? 2 : 1;
+  const examScope: ExamScope = String(r.ExamScope) === 'CarriedOver' ? 'CarriedOver' : 'Regular';
+  const examDate = String(r.ExamDate ?? '');
+  const startTime = String(r.StartTime ?? '09:00');
+  const endTime = String(r.EndTime ?? '11:00');
+  const rawPub = String(r.PublishState ?? 'Draft');
+  const publishState: SchedulePublishState =
+    rawPub === 'Published' || rawPub === 'Archived' ? rawPub : 'Draft';
+  const rawStatus = String(r.Status ?? 'Scheduled');
+  const status: ExamStatus =
+    rawStatus === 'Cancelled' || rawStatus === 'Postponed' ? rawStatus : 'Scheduled';
+
+  return {
+    id: Number(r.Id),
+    academicYear,
+    gradeId,
+    subjectId,
+    examRound,
+    examScope,
+    examDate,
+    startTime,
+    endTime,
+    durationMinutes: Number(r.DurationMinutes ?? computeDurationMinutes(startTime, endTime)),
+    examHall: String(r.ExamHall ?? ''),
+    notes: String(r.Notes ?? ''),
+    status,
+    statusReason: r.StatusReason ? String(r.StatusReason) : null,
+    postponedFromDate: r.PostponedFromDate ? String(r.PostponedFromDate) : null,
+    publishState,
+    isPublished: publishState === 'Published' || Boolean(r.IsPublished),
+    createdByUserId: r.CreatedByUserId != null ? Number(r.CreatedByUserId) : null,
+    createdByName: String(r.CreatedByName ?? 'الإدارة'),
+    createdAt: r.CreatedAtUtc ? new Date(r.CreatedAtUtc).toISOString() : new Date().toISOString(),
+    updatedByUserId: r.UpdatedByUserId != null ? Number(r.UpdatedByUserId) : null,
+    updatedByName: r.UpdatedByName ? String(r.UpdatedByName) : null,
+    updatedAt: r.UpdatedAtUtc ? new Date(r.UpdatedAtUtc).toISOString() : null,
+    publishedByUserId: r.PublishedByUserId != null ? Number(r.PublishedByUserId) : null,
+    publishedByName: r.PublishedByName ? String(r.PublishedByName) : null,
+    publishedAt: r.PublishedAtUtc ? new Date(r.PublishedAtUtc).toISOString() : null,
+    gradeName: r.GradeName ? String(r.GradeName) : formatLevelName(gradeId),
+    academicYearLabel: formatAcademicYearLabel(academicYear),
+    examRoundLabel: formatExamRoundDisplay(examRound),
+    examScopeLabel: formatExamScopeDisplay(examScope),
+    dayName: getArabicDayNameFromIsoDate(examDate),
+    subjectName: r.SubjectName ? String(r.SubjectName) : `مادة #${subjectId}`,
+    timeDisplay: formatTimeRangeArabic(startTime, endTime),
+    supervisors,
+  };
+}
+
+function mapScheduleAuditLogRow(r: Record<string, any>): ScheduleAuditLog {
+  return {
+    id: Number(r.Id),
+    scheduleType: (String(r.ScheduleType ?? 'Lecture') as ScheduleDomainType),
+    entityId: Number(r.EntityId ?? 0),
+    academicYear: normalizeStoredAcademicYear(r.AcademicYear),
+    action: String(r.Action ?? 'Update') as ScheduleAuditAction,
+    summary: String(r.Summary ?? ''),
+    detailsJson: String(r.DetailsJson ?? '{}'),
+    performedByUserId: r.PerformedByUserId != null ? Number(r.PerformedByUserId) : null,
+    performedByName: String(r.PerformedByName ?? 'الإدارة'),
+    performedAt: r.PerformedAtUtc
+      ? new Date(r.PerformedAtUtc).toISOString()
+      : new Date().toISOString(),
+  };
+}
+
+async function getExamSupervisorsBatch(
+  examIds: number[]
+): Promise<Map<number, HydratedExamSupervisorAssignment[]>> {
+  const map = new Map<number, HydratedExamSupervisorAssignment[]>();
+  const cleanIds = Array.from(new Set(examIds.filter((x) => Number.isInteger(x) && x > 0)));
+  if (cleanIds.length === 0) return map;
+
+  const pool = await getSqlPool();
+  const req = pool.request();
+  const placeholders = cleanIds.map((id, idx) => {
+    const p = `eid${idx}`;
+    req.input(p, sql.Int, id);
+    return `@${p}`;
+  });
+
+  const res = await req.query(`
+    SELECT s.*, u.FullName AS DoctorName, u.Code AS DoctorCode, u.Email AS DoctorEmail
+    FROM dbo.ExamSupervisorAssignments s
+    LEFT JOIN dbo.Users u ON s.DoctorId = u.Id
+    WHERE s.ExamScheduleId IN (${placeholders.join(', ')})
+    ORDER BY s.Id ASC
+  `);
+
+  for (const r of res.recordset) {
+    const hydrated = mapExamSupervisorRow(r);
+    const arr = map.get(hydrated.examScheduleId);
+    if (arr) arr.push(hydrated);
+    else map.set(hydrated.examScheduleId, [hydrated]);
+  }
+  return map;
+}
+
+let schedulesSchemaEnsured = false;
+let schedulesSchemaPromise: Promise<void> | null = null;
+
+async function ensureSchedulesSchema(): Promise<void> {
+  if (schedulesSchemaEnsured) return;
+  if (!schedulesSchemaPromise) {
+    schedulesSchemaPromise = (async () => {
+      await ensureUserProfileSchema();
+      const pool = await getSqlPool();
+      await pool.request().query(`
+        IF OBJECT_ID('dbo.LectureScheduleEntries', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.LectureScheduleEntries (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LectureScheduleEntries PRIMARY KEY,
+                GradeId INT NOT NULL,
+                AcademicYear INT NOT NULL,
+                SubjectId INT NOT NULL,
+                DoctorId INT NOT NULL,
+                DayOfWeek NVARCHAR(30) NOT NULL,
+                StartTime NVARCHAR(10) NOT NULL,
+                EndTime NVARCHAR(10) NOT NULL,
+                Room NVARCHAR(150) NOT NULL,
+                Notes NVARCHAR(500) NOT NULL CONSTRAINT DF_LectureScheduleEntries_Notes DEFAULT (N''),
+                Status NVARCHAR(20) NOT NULL CONSTRAINT DF_LectureScheduleEntries_Status DEFAULT (N'Scheduled'),
+                CancelReason NVARCHAR(400) NULL,
+                PublishState NVARCHAR(20) NOT NULL CONSTRAINT DF_LectureScheduleEntries_PubState DEFAULT (N'Draft'),
+                IsPublished BIT NOT NULL CONSTRAINT DF_LectureScheduleEntries_IsPub DEFAULT (0),
+                CreatedByUserId INT NULL,
+                CreatedByName NVARCHAR(200) NOT NULL CONSTRAINT DF_LectureScheduleEntries_CreatedBy DEFAULT (N'الإدارة'),
+                CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LectureScheduleEntries_CreatedAt DEFAULT (SYSUTCDATETIME()),
+                UpdatedByUserId INT NULL,
+                UpdatedByName NVARCHAR(200) NULL,
+                UpdatedAtUtc DATETIME2 NULL,
+                PublishedByUserId INT NULL,
+                PublishedByName NVARCHAR(200) NULL,
+                PublishedAtUtc DATETIME2 NULL,
+                CONSTRAINT CK_LectureScheduleEntries_Status CHECK (Status IN (N'Scheduled', N'Cancelled')),
+                CONSTRAINT CK_LectureScheduleEntries_PubState CHECK (PublishState IN (N'Draft', N'Published', N'Archived')),
+                CONSTRAINT FK_LectureScheduleEntries_Grades FOREIGN KEY (GradeId) REFERENCES dbo.Grades(Id),
+                CONSTRAINT FK_LectureScheduleEntries_Subjects FOREIGN KEY (SubjectId) REFERENCES dbo.Subjects(Id),
+                CONSTRAINT FK_LectureScheduleEntries_Doctors FOREIGN KEY (DoctorId) REFERENCES dbo.Users(Id)
+            );
+            CREATE NONCLUSTERED INDEX IX_LectureScheduleEntries_YearGradeDay
+                ON dbo.LectureScheduleEntries (AcademicYear, GradeId, DayOfWeek, PublishState);
+            CREATE NONCLUSTERED INDEX IX_LectureScheduleEntries_DoctorYear
+                ON dbo.LectureScheduleEntries (DoctorId, AcademicYear, PublishState);
+        END;
+
+        IF OBJECT_ID('dbo.ExaminationScheduleEntries', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.ExaminationScheduleEntries (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ExaminationScheduleEntries PRIMARY KEY,
+                AcademicYear INT NOT NULL,
+                GradeId INT NOT NULL,
+                SubjectId INT NOT NULL,
+                ExamRound INT NOT NULL,
+                ExamScope NVARCHAR(20) NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_Scope DEFAULT (N'Regular'),
+                ExamDate NVARCHAR(20) NOT NULL,
+                StartTime NVARCHAR(10) NOT NULL,
+                EndTime NVARCHAR(10) NOT NULL,
+                DurationMinutes INT NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_Dur DEFAULT (120),
+                ExamHall NVARCHAR(150) NOT NULL,
+                Notes NVARCHAR(500) NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_Notes DEFAULT (N''),
+                Status NVARCHAR(20) NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_Status DEFAULT (N'Scheduled'),
+                StatusReason NVARCHAR(400) NULL,
+                PostponedFromDate NVARCHAR(20) NULL,
+                PublishState NVARCHAR(20) NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_PubState DEFAULT (N'Draft'),
+                IsPublished BIT NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_IsPub DEFAULT (0),
+                CreatedByUserId INT NULL,
+                CreatedByName NVARCHAR(200) NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_CreatedBy DEFAULT (N'الإدارة'),
+                CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_ExaminationScheduleEntries_CreatedAt DEFAULT (SYSUTCDATETIME()),
+                UpdatedByUserId INT NULL,
+                UpdatedByName NVARCHAR(200) NULL,
+                UpdatedAtUtc DATETIME2 NULL,
+                PublishedByUserId INT NULL,
+                PublishedByName NVARCHAR(200) NULL,
+                PublishedAtUtc DATETIME2 NULL,
+                CONSTRAINT CK_ExaminationScheduleEntries_Round CHECK (ExamRound IN (1, 2)),
+                CONSTRAINT CK_ExaminationScheduleEntries_Scope CHECK (ExamScope IN (N'Regular', N'CarriedOver')),
+                CONSTRAINT CK_ExaminationScheduleEntries_Status CHECK (Status IN (N'Scheduled', N'Cancelled', N'Postponed')),
+                CONSTRAINT CK_ExaminationScheduleEntries_PubState CHECK (PublishState IN (N'Draft', N'Published', N'Archived')),
+                CONSTRAINT FK_ExaminationScheduleEntries_Grades FOREIGN KEY (GradeId) REFERENCES dbo.Grades(Id),
+                CONSTRAINT FK_ExaminationScheduleEntries_Subjects FOREIGN KEY (SubjectId) REFERENCES dbo.Subjects(Id)
+            );
+            CREATE NONCLUSTERED INDEX IX_ExaminationScheduleEntries_YearRoundGradeDate
+                ON dbo.ExaminationScheduleEntries (AcademicYear, ExamRound, GradeId, ExamDate, PublishState);
+            CREATE NONCLUSTERED INDEX IX_ExaminationScheduleEntries_YearSubRound
+                ON dbo.ExaminationScheduleEntries (AcademicYear, ExamRound, SubjectId, Status, PublishState);
+        END;
+
+        IF OBJECT_ID('dbo.ExamSupervisorAssignments', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.ExamSupervisorAssignments (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ExamSupervisorAssignments PRIMARY KEY,
+                ExamScheduleId INT NOT NULL,
+                DoctorId INT NOT NULL,
+                RoleLabel NVARCHAR(120) NOT NULL CONSTRAINT DF_ExamSupervisorAssignments_Role DEFAULT (N'مراقب لجنة امتحان'),
+                AssignedByUserId INT NULL,
+                AssignedByName NVARCHAR(200) NOT NULL CONSTRAINT DF_ExamSupervisorAssignments_By DEFAULT (N'الإدارة'),
+                AssignedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_ExamSupervisorAssignments_At DEFAULT (SYSUTCDATETIME()),
+                CONSTRAINT UQ_ExamSupervisorAssignments_ExamDoctor UNIQUE (ExamScheduleId, DoctorId),
+                CONSTRAINT FK_ExamSupervisorAssignments_Exam FOREIGN KEY (ExamScheduleId) REFERENCES dbo.ExaminationScheduleEntries(Id) ON DELETE CASCADE,
+                CONSTRAINT FK_ExamSupervisorAssignments_Doctor FOREIGN KEY (DoctorId) REFERENCES dbo.Users(Id)
+            );
+            CREATE NONCLUSTERED INDEX IX_ExamSupervisorAssignments_Doctor
+                ON dbo.ExamSupervisorAssignments (DoctorId);
+        END;
+
+        IF OBJECT_ID('dbo.ScheduleAuditLogs', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.ScheduleAuditLogs (
+                Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ScheduleAuditLogs PRIMARY KEY,
+                ScheduleType NVARCHAR(20) NOT NULL,
+                EntityId INT NOT NULL,
+                AcademicYear INT NOT NULL,
+                Action NVARCHAR(40) NOT NULL,
+                Summary NVARCHAR(500) NOT NULL,
+                DetailsJson NVARCHAR(MAX) NOT NULL CONSTRAINT DF_ScheduleAuditLogs_Details DEFAULT (N'{}'),
+                PerformedByUserId INT NULL,
+                PerformedByName NVARCHAR(200) NOT NULL CONSTRAINT DF_ScheduleAuditLogs_By DEFAULT (N'الإدارة'),
+                PerformedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_ScheduleAuditLogs_At DEFAULT (SYSUTCDATETIME())
+            );
+            CREATE NONCLUSTERED INDEX IX_ScheduleAuditLogs_TypeYear
+                ON dbo.ScheduleAuditLogs (ScheduleType, AcademicYear, PerformedAtUtc DESC);
+        END;
+      `);
+
+      schedulesSchemaEnsured = true;
+    })().catch((err) => {
+      schedulesSchemaPromise = null;
+      throw err;
+    });
+  }
+  await schedulesSchemaPromise;
 }
 
 

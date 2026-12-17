@@ -118,6 +118,11 @@
                         <i class="bi bi-mortarboard me-1"></i>
                         لوحة الطالب
                     </a>
+                <% } else if (user.role?.name === 'Doctor') { %>
+                    <a href="/Doctor/Schedule" class="btn btn-sm text-white fw-semibold" style="background:#6F4E37;">
+                        <i class="bi bi-calendar2-week me-1"></i>
+                        جدولي ومواعيد الإشراف
+                    </a>
                 <% } %>
             </div>
         </div>

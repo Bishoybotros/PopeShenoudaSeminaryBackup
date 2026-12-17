@@ -1,0 +1,728 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --sch-navy: #4B3621;
+        --sch-brown: #6F4E37;
+        --sch-gold: #C69C6D;
+        --sch-bg: #F7F1EA;
+        --sch-card: #FFFDF9;
+        --sch-border: #E6D8C9;
+    }
+    body { background: var(--sch-bg); }
+    .sch-hero {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 100%);
+        color: #FFFDF9;
+        padding: 1.65rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .sch-card {
+        background: var(--sch-card);
+        border: 1px solid var(--sch-border);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(75,54,33,.07);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .day-col-card {
+        background: #FFFDF9;
+        border: 1px solid var(--sch-border);
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 1rem;
+    }
+    .day-col-head {
+        background: rgba(111,78,55,.08);
+        border-bottom: 1px solid var(--sch-border);
+        padding: .7rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .lecture-slot {
+        border: 1px solid #EAE0D5;
+        border-right: 4px solid #6F4E37;
+        border-radius: 8px;
+        padding: .75rem .9rem;
+        background: #fff;
+        transition: border-color .15s;
+    }
+    .lecture-slot.is-cancelled {
+        border-right-color: #dc2626;
+        background: #fef2f2;
+        opacity: .88;
+    }
+    .sch-table thead th {
+        background: rgba(111,78,55,.06);
+        color: var(--sch-navy);
+        font-size: .78rem;
+        font-weight: 700;
+        border-bottom: 2px solid var(--sch-border);
+        padding: .75rem .85rem;
+        white-space: nowrap;
+    }
+    .sch-table tbody td {
+        padding: .75rem .85rem;
+        border-bottom: 1px solid var(--sch-border);
+        font-size: .86rem;
+        vertical-align: middle;
+    }
+    @media print {
+        header, nav, .no-print, .adm-btn-bar { display: none !important; }
+        body { background: #fff !important; }
+        .sch-hero { background: #fff !important; color: #000 !important; border-bottom: 2px solid #4B3621; padding: .75rem 0; }
+        .sch-hero a, .sch-hero .text-white-50 { color: #333 !important; }
+        .sch-card, .day-col-card { box-shadow: none !important; border-color: #ccc !important; }
+    }
+</style>
+
+<div class="sch-hero">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1 small no-print">
+                    <a href="/Admin/Dashboard" class="text-white-50 text-decoration-none">لوحة الإدارة</a>
+                    <span class="text-white-50">/</span>
+                    <a href="/Admin/Schedules?year=<%= selectedYear %>" class="text-white-50 text-decoration-none">إدارة الجداول والمواعيد</a>
+                    <span class="text-white-50">/</span>
+                    <span>الجدول الأسبوعي للمحاضرات</span>
+                </div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-calendar-week-fill me-2" style="color:var(--sch-gold);"></i>
+                    الجدول الأسبوعي للمحاضرات — <%= selectedGradeName %>
+                </h1>
+                <p class="mb-0 small text-white-50">
+                    العام الدراسي <strong class="text-white tabular-nums"><%= selectedYearLabel %></strong>
+                    · عدد الحصص المعروضة: <strong class="text-white tabular-nums"><%= entries.length %></strong>
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <a href="/Admin/Schedules/Exams?year=<%= selectedYear %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-journal-check me-1"></i> جدول الامتحانات
+                </a>
+                <a href="/Admin/Schedules/Weekly/ExportExcel?year=<%= selectedYear %>&gradeId=<%= selectedGradeId ?? 'all' %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                </a>
+                <a href="/Admin/Schedules/Weekly/ExportPdf?year=<%= selectedYear %>&gradeId=<%= selectedGradeId ?? 'all' %>" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                </a>
+                <button type="button" class="btn btn-sm btn-light fw-bold" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i> طباعة
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show mb-3 no-print" role="alert">
+            <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %> me-2"></i>
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <!-- Filters & Bulk Actions Bar -->
+    <div class="sch-card p-3 mb-4 no-print">
+        <form method="get" action="/Admin/Schedules/Weekly" class="row g-2 align-items-end">
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">السنة الدراسية</label>
+                <select name="year" class="form-select form-select-sm">
+                    <% yearOptions.forEach(function(yr) { %>
+                        <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">الفرقة الدراسية</label>
+                <select name="gradeId" class="form-select form-select-sm">
+                    <% grades.forEach(function(g) { %>
+                        <option value="<%= g.id %>" <%= selectedGradeId === g.id ? 'selected' : '' %>><%= formatLevelName(g.id) %></option>
+                    <% }); %>
+                    <option value="all" <%= selectedGradeId === null ? 'selected' : '' %>>جميع الفرق</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label small fw-bold mb-1">المحاضر / الدكتور</label>
+                <select name="doctorId" class="form-select form-select-sm">
+                    <option value="">الكل</option>
+                    <% doctors.forEach(function(d) { %>
+                        <option value="<%= d.id %>" <%= doctorFilterId === d.id ? 'selected' : '' %>><%= d.fullName %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold mb-1">حالة النشر</label>
+                <select name="publishState" class="form-select form-select-sm">
+                    <option value="all" <%= publishStateFilter === 'all' ? 'selected' : '' %>>النشط (مسودة ومنشور)</option>
+                    <option value="Draft" <%= publishStateFilter === 'Draft' ? 'selected' : '' %>>مسودة فقط</option>
+                    <option value="Published" <%= publishStateFilter === 'Published' ? 'selected' : '' %>>منشور فقط</option>
+                    <option value="Archived" <%= publishStateFilter === 'Archived' ? 'selected' : '' %>>مؤرشف</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-dark flex-grow-1" style="background:#4B3621;">
+                    <i class="bi bi-funnel me-1"></i> عرض الجدول
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-bs-toggle="modal" data-bs-target="#lectureEntryModal" onclick="openCreateLectureModal()">
+                    <i class="bi bi-plus-lg me-1"></i> إضافة محاضرة
+                </button>
+            </div>
+        </form>
+
+        <hr class="my-3" />
+
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#copyWeeklyModal">
+                    <i class="bi bi-copy me-1"></i> نسخ جدول من سنة أو فرقة أخرى
+                </button>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <form method="post" action="/Admin/Schedules/Weekly/BulkPublish" class="m-0">
+                    <input type="hidden" name="academicYear" value="<%= selectedYear %>" />
+                    <input type="hidden" name="gradeId" value="<%= selectedGradeId ?? '' %>" />
+                    <input type="hidden" name="publishState" value="Published" />
+                    <button type="submit" class="btn btn-sm btn-success" onclick="return confirm('هل تريد نشر جميع المحاضرات غير المؤرشفة في هذا العرض للطلاب والأساتذة؟');">
+                        <i class="bi bi-broadcast me-1"></i> نشر الجدول الحالي
+                    </button>
+                </form>
+                <form method="post" action="/Admin/Schedules/Weekly/BulkPublish" class="m-0">
+                    <input type="hidden" name="academicYear" value="<%= selectedYear %>" />
+                    <input type="hidden" name="gradeId" value="<%= selectedGradeId ?? '' %>" />
+                    <input type="hidden" name="publishState" value="Draft" />
+                    <button type="submit" class="btn btn-sm btn-outline-warning text-dark">
+                        <i class="bi bi-eye-slash me-1"></i> إلغاء النشر (مسودة)
+                    </button>
+                </form>
+                <form method="post" action="/Admin/Schedules/Weekly/BulkPublish" class="m-0">
+                    <input type="hidden" name="academicYear" value="<%= selectedYear %>" />
+                    <input type="hidden" name="gradeId" value="<%= selectedGradeId ?? '' %>" />
+                    <input type="hidden" name="publishState" value="Archived" />
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" onclick="return confirm('أرشفة هذا الجدول ستخفيه من العروض الحالية مع الاحتفاظ بسجله. هل تريد المتابعة؟');">
+                        <i class="bi bi-archive me-1"></i> أرشفة
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Mode Switcher -->
+    <ul class="nav nav-tabs mb-3 no-print" id="weeklyViewTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active fw-semibold" id="tab-grid-btn" data-bs-toggle="tab" data-bs-target="#tab-grid" type="button" role="tab">
+                <i class="bi bi-calendar3-week me-1"></i> العرض الأسبوعي (حسب الأيام)
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link fw-semibold" id="tab-table-btn" data-bs-toggle="tab" data-bs-target="#tab-table" type="button" role="tab">
+                <i class="bi bi-table me-1"></i> العرض التفصيلي والإجراءات
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- GRID VIEW -->
+        <div class="tab-pane fade show active" id="tab-grid" role="tabpanel">
+            <% if (entries.length === 0) { %>
+                <div class="sch-card p-5 text-center text-muted">
+                    <i class="bi bi-calendar-x fs-1 d-block mb-2" style="color:var(--sch-gold);"></i>
+                    <p class="mb-2 fw-semibold">لا توجد محاضرات مسجلة للفرقة والسنة المحددة.</p>
+                    <button type="button" class="btn btn-sm btn-dark no-print" style="background:#4B3621;" data-bs-toggle="modal" data-bs-target="#lectureEntryModal" onclick="openCreateLectureModal()">
+                        <i class="bi bi-plus-lg me-1"></i> إضافة أول محاضرة
+                    </button>
+                </div>
+            <% } else { %>
+                <div class="row g-3">
+                    <% groupedByDay.forEach(function(dayGroup) { %>
+                        <% if (dayGroup.entries.length > 0) { %>
+                            <div class="col-12 col-lg-6">
+                                <div class="day-col-card">
+                                    <div class="day-col-head">
+                                        <span class="fw-bold" style="color:var(--sch-navy);">
+                                            <i class="bi bi-calendar-day me-1" style="color:var(--sch-gold);"></i>
+                                            <%= dayGroup.day %>
+                                        </span>
+                                        <span class="small text-muted tabular-nums"><%= dayGroup.entries.length %> محاضرة</span>
+                                    </div>
+                                    <div class="p-3 d-flex flex-column gap-2">
+                                        <% dayGroup.entries.forEach(function(item) {
+                                            const pubMeta = formatPublishStateLabel(item.publishState);
+                                            const stMeta = formatLectureStatusLabel(item.status);
+                                        %>
+                                            <div class="lecture-slot <%= item.status === 'Cancelled' ? 'is-cancelled' : '' %>">
+                                                <div class="d-flex align-items-start justify-content-between gap-2">
+                                                    <div>
+                                                        <div class="fw-bold" style="color:var(--sch-navy);">
+                                                            <%= item.subjectName %>
+                                                            <span class="small text-muted fw-normal">(<%= item.gradeName %>)</span>
+                                                        </div>
+                                                        <div class="small text-muted mt-1">
+                                                            <i class="bi bi-person-badge me-1"></i> <%= item.doctorName %>
+                                                            &nbsp;·&nbsp;
+                                                            <i class="bi bi-geo-alt me-1"></i> <%= item.room %>
+                                                        </div>
+                                                    </div>
+                                                    <div class="text-start">
+                                                        <div class="fw-bold small tabular-nums" style="color:var(--sch-brown);"><%= item.timeDisplay %></div>
+                                                        <div class="d-flex gap-1 justify-content-end mt-1">
+                                                            <span class="badge <%= stMeta.cssClass %>"><%= stMeta.label %></span>
+                                                            <span class="badge <%= pubMeta.cssClass %>"><%= pubMeta.label %></span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <% if (item.status === 'Cancelled' && item.cancelReason) { %>
+                                                    <div class="small text-danger mt-1">
+                                                        <i class="bi bi-info-circle me-1"></i> سبب الإلغاء: <%= item.cancelReason %>
+                                                    </div>
+                                                <% } %>
+                                                <% if (item.notes) { %>
+                                                    <div class="small text-muted mt-1"><%= item.notes %></div>
+                                                <% } %>
+                                            </div>
+                                        <% }); %>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+                    <% }); %>
+                </div>
+            <% } %>
+        </div>
+
+        <!-- DETAILED TABLE VIEW -->
+        <div class="tab-pane fade" id="tab-table" role="tabpanel">
+            <div class="sch-card overflow-hidden">
+                <div class="table-responsive">
+                    <table class="table sch-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>اليوم</th>
+                                <th>الفرقة</th>
+                                <th>المادة</th>
+                                <th>المحاضر</th>
+                                <th>التوقيت</th>
+                                <th>القاعة</th>
+                                <th>الحالة</th>
+                                <th>النشر</th>
+                                <th class="no-print">الإجراءات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (entries.length === 0) { %>
+                                <tr><td colspan="9" class="text-center text-muted py-4">لا توجد محاضرات في هذا العرض.</td></tr>
+                            <% } else { %>
+                                <% entries.forEach(function(item) {
+                                    const pubMeta = formatPublishStateLabel(item.publishState);
+                                    const stMeta = formatLectureStatusLabel(item.status);
+                                %>
+                                    <tr>
+                                        <td class="fw-semibold"><%= item.dayOfWeek %></td>
+                                        <td><%= item.gradeName %></td>
+                                        <td class="fw-bold" style="color:var(--sch-navy);"><%= item.subjectName %></td>
+                                        <td><%= item.doctorName %></td>
+                                        <td class="tabular-nums small"><%= item.timeDisplay %></td>
+                                        <td><%= item.room %></td>
+                                        <td>
+                                            <span class="badge <%= stMeta.cssClass %>"><%= stMeta.label %></span>
+                                            <% if (item.status === 'Cancelled' && item.cancelReason) { %>
+                                                <div class="small text-danger mt-1"><%= item.cancelReason %></div>
+                                            <% } %>
+                                        </td>
+                                        <td><span class="badge <%= pubMeta.cssClass %>"><%= pubMeta.label %></span></td>
+                                        <td class="no-print">
+                                            <div class="d-flex flex-wrap gap-1">
+                                                <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2"
+                                                        onclick='openEditLectureModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, doctorId: item.doctorId, dayOfWeek: item.dayOfWeek, startTime: item.startTime, endTime: item.endTime, room: item.room, notes: item.notes }) %>)'>
+                                                    تعديل
+                                                </button>
+                                                <% if (item.publishState !== 'Published') { %>
+                                                    <form method="post" action="/Admin/Schedules/Weekly/PublishState" class="m-0">
+                                                        <input type="hidden" name="id" value="<%= item.id %>" />
+                                                        <input type="hidden" name="publishState" value="Published" />
+                                                        <button type="submit" class="btn btn-sm btn-outline-success py-0 px-2">نشر</button>
+                                                    </form>
+                                                <% } else { %>
+                                                    <form method="post" action="/Admin/Schedules/Weekly/PublishState" class="m-0">
+                                                        <input type="hidden" name="id" value="<%= item.id %>" />
+                                                        <input type="hidden" name="publishState" value="Draft" />
+                                                        <button type="submit" class="btn btn-sm btn-outline-warning text-dark py-0 px-2">إلغاء النشر</button>
+                                                    </form>
+                                                <% } %>
+                                                <% if (item.status === 'Scheduled') { %>
+                                                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
+                                                            onclick="openCancelLectureModal(<%= item.id %>, '<%= item.subjectName.replace(/'/g, '') %>')">
+                                                        إلغاء
+                                                    </button>
+                                                <% } else { %>
+                                                    <form method="post" action="/Admin/Schedules/Weekly/Cancel" class="m-0">
+                                                        <input type="hidden" name="id" value="<%= item.id %>" />
+                                                        <input type="hidden" name="status" value="Scheduled" />
+                                                        <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2">إعادة تفعيل</button>
+                                                    </form>
+                                                <% } %>
+                                                <form method="post" action="/Admin/Schedules/Weekly/Delete" class="m-0" onsubmit="return confirm('هل تريد حذف هذه المحاضرة نهائياً؟ (يفضل استخدام الإلغاء للاحتفاظ بالسجل التاريخي)');">
+                                                    <input type="hidden" name="id" value="<%= item.id %>" />
+                                                    <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2">حذف</button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create / Edit Lecture Modal -->
+<div class="modal fade" id="lectureEntryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Weekly/Save" id="lectureEntryForm">
+                <div class="modal-header" style="background:#4B3621; color:#FFFDF9;">
+                    <h5 class="modal-title fw-bold" id="lectureModalTitle">إضافة محاضرة للجدول الأسبوعي</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="lecId" value="" />
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">السنة الدراسية <span class="text-danger">*</span></label>
+                            <select name="academicYear" id="lecAcademicYear" class="form-select" required>
+                                <option value="">-- اختر السنة --</option>
+                                <% yearOptions.forEach(function(yr) { %>
+                                    <option value="<%= yr %>"><%= formatAcademicYearLabel(yr) %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">الفرقة الدراسية <span class="text-danger">*</span></label>
+                            <select name="gradeId" id="lecGradeId" class="form-select" required onchange="refreshLectureSubjectOptions()">
+                                <% grades.forEach(function(g) { %>
+                                    <option value="<%= g.id %>"><%= formatLevelName(g.id) %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">حالة النشر</label>
+                            <select name="publishState" id="lecPublishState" class="form-select">
+                                <option value="Draft">مسودة</option>
+                                <option value="Published">نشر مباشرة</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">المادة الدراسية <span class="text-danger">*</span></label>
+                            <select name="subjectId" id="lecSubjectId" class="form-select" required></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">المحاضر / الدكتور <span class="text-danger">*</span></label>
+                            <select name="doctorId" id="lecDoctorId" class="form-select" required>
+                                <option value="">-- اختر المحاضر --</option>
+                                <% doctors.forEach(function(d) { %>
+                                    <option value="<%= d.id %>"><%= d.fullName %> (<%= d.code %>)</option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">اليوم <span class="text-danger">*</span></label>
+                            <select name="dayOfWeek" id="lecDayOfWeek" class="form-select" required>
+                                <% weekDays.forEach(function(d) { %>
+                                    <option value="<%= d %>"><%= d %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">من الساعة <span class="text-danger">*</span></label>
+                            <input type="time" name="startTime" id="lecStartTime" class="form-control tabular-nums" value="17:00" required />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">إلى الساعة <span class="text-danger">*</span></label>
+                            <input type="time" name="endTime" id="lecEndTime" class="form-control tabular-nums" value="18:30" required />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">القاعة / المكان <span class="text-danger">*</span></label>
+                            <input type="text" name="room" id="lecRoom" class="form-control" placeholder="قاعة البابا شنودة" required />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">ملاحظات إضافية</label>
+                            <input type="text" name="notes" id="lecNotes" class="form-control" placeholder="اختياري..." />
+                        </div>
+                    </div>
+
+                    <div id="lecConflictBox" class="mt-3 d-none"></div>
+
+                    <div id="lecOverrideWrap" class="mt-3 p-3 border border-warning rounded bg-warning-subtle d-none">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="allowConflictOverride" id="lecAllowOverride" value="true" />
+                            <label class="form-check-label fw-bold small" for="lecAllowOverride">
+                                تأكيد التجاوز الإداري للتعارض المذكور أعلاه (سيتم تسجيله في سجل المراجعة)
+                            </label>
+                        </div>
+                        <input type="text" name="overrideReason" id="lecOverrideReason" class="form-control form-control-sm" placeholder="سبب التجاوز الإداري (مطلوب عند التجاوز)..." />
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-dark btn-sm" onclick="checkLectureConflictsLive()">
+                        <i class="bi bi-shield-check me-1"></i> فحص التعارضات قبل الحفظ
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                        <button type="submit" class="btn btn-dark btn-sm fw-bold" style="background:#4B3621;">حفظ المحاضرة</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Soft Cancel Modal -->
+<div class="modal fade" id="cancelLectureModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Weekly/Cancel">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold">إلغاء محاضرة (مع حفظ السجل التاريخي)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="cancelLecId" value="" />
+                    <input type="hidden" name="status" value="Cancelled" />
+                    <p class="small mb-2">سيتم تعليم المحاضرة <strong id="cancelLecName"></strong> كملغاة دون حذفها من السجل التاريخي.</p>
+                    <label class="form-label small fw-bold">سبب الإلغاء</label>
+                    <input type="text" name="cancelReason" class="form-control" placeholder="مثال: اعتذار المحاضر / مناسبة كنسية" required />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">تراجع</button>
+                    <button type="submit" class="btn btn-danger btn-sm">تأكيد الإلغاء</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Copy Weekly Timetable Modal -->
+<div class="modal fade" id="copyWeeklyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form method="post" action="/Admin/Schedules/Weekly/CopyConfirm">
+                <div class="modal-header" style="background:#4B3621; color:#FFFDF9;">
+                    <h5 class="modal-title fw-bold">نسخ جدول المحاضرات الأسبوعي</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">تُنسخ المحاضرات المتوافقة إلى الجدول المستهدف كـ <strong>مسودة</strong> دون استبدال أو مسح أي بيانات موجودة.</p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="p-2 border rounded bg-light">
+                                <div class="fw-bold small mb-2">المصدر (النسخ من)</div>
+                                <div class="mb-2">
+                                    <label class="form-label small mb-1">السنة الدراسية للمصدر</label>
+                                    <select name="sourceYear" id="copySrcYear" class="form-select form-select-sm">
+                                        <% yearOptions.forEach(function(yr) { %>
+                                            <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                                        <% }); %>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label small mb-1">الفرقة المصدر</label>
+                                    <select name="sourceGradeId" id="copySrcGrade" class="form-select form-select-sm">
+                                        <% grades.forEach(function(g) { %>
+                                            <option value="<%= g.id %>" <%= selectedGradeId === g.id ? 'selected' : '' %>><%= formatLevelName(g.id) %></option>
+                                        <% }); %>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="p-2 border rounded bg-light">
+                                <div class="fw-bold small mb-2">الهدف (النسخ إلى)</div>
+                                <div class="mb-2">
+                                    <label class="form-label small mb-1">السنة الدراسية المستهدفة</label>
+                                    <select name="targetYear" id="copyDstYear" class="form-select form-select-sm">
+                                        <% yearOptions.forEach(function(yr) { %>
+                                            <option value="<%= yr %>" <%= selectedYear + 1 === yr ? 'selected' : '' %>><%= formatAcademicYearLabel(yr) %></option>
+                                        <% }); %>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="form-label small mb-1">الفرقة المستهدفة</label>
+                                    <select name="targetGradeId" id="copyDstGrade" class="form-select form-select-sm">
+                                        <% grades.forEach(function(g) { %>
+                                            <option value="<%= g.id %>" <%= selectedGradeId === g.id ? 'selected' : '' %>><%= formatLevelName(g.id) %></option>
+                                        <% }); %>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="copyWeeklyPreviewBox" class="mt-3"></div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-dark btn-sm" onclick="loadCopyWeeklyPreview()">
+                        <i class="bi bi-eye me-1"></i> معاينة وفحص التعارضات
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إغلاق</button>
+                        <button type="submit" class="btn btn-dark btn-sm fw-bold" style="background:#4B3621;">تأكيد النسخ كمسودة</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+const ALL_SUBJECTS_BY_GRADE = <%- JSON.stringify(
+  grades.reduce((acc, g) => {
+    acc[g.id] = allSubjects.filter(s => s.gradeId === g.id).map(s => ({ id: s.id, name: s.name }));
+    return acc;
+  }, {})
+) %>;
+const DEFAULT_YEAR = <%= selectedYear %>;
+const DEFAULT_GRADE = <%= selectedGradeId ?? 1 %>;
+
+function refreshLectureSubjectOptions(selectedSubjectId) {
+    const gId = document.getElementById('lecGradeId').value;
+    const sel = document.getElementById('lecSubjectId');
+    const list = ALL_SUBJECTS_BY_GRADE[gId] || [];
+    sel.innerHTML = '';
+    if (list.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'لا توجد مواد مسجلة لهذه الفرقة';
+        sel.appendChild(opt);
+        return;
+    }
+    list.forEach(function(s) {
+        const opt = document.createElement('option');
+        opt.value = String(s.id);
+        opt.textContent = s.name;
+        if (selectedSubjectId && Number(selectedSubjectId) === Number(s.id)) opt.selected = true;
+        sel.appendChild(opt);
+    });
+}
+
+function resetConflictUI() {
+    document.getElementById('lecConflictBox').classList.add('d-none');
+    document.getElementById('lecConflictBox').innerHTML = '';
+    document.getElementById('lecOverrideWrap').classList.add('d-none');
+    document.getElementById('lecAllowOverride').checked = false;
+    document.getElementById('lecOverrideReason').value = '';
+}
+
+function openCreateLectureModal() {
+    document.getElementById('lectureModalTitle').textContent = 'إضافة محاضرة للجدول الأسبوعي';
+    document.getElementById('lecId').value = '';
+    document.getElementById('lecAcademicYear').value = String(DEFAULT_YEAR);
+    document.getElementById('lecGradeId').value = String(DEFAULT_GRADE);
+    refreshLectureSubjectOptions();
+    document.getElementById('lecDoctorId').value = '';
+    document.getElementById('lecDayOfWeek').value = 'السبت';
+    document.getElementById('lecStartTime').value = '17:00';
+    document.getElementById('lecEndTime').value = '18:30';
+    document.getElementById('lecRoom').value = '';
+    document.getElementById('lecNotes').value = '';
+    document.getElementById('lecPublishState').value = 'Draft';
+    document.getElementById('lecPublishState').disabled = false;
+    resetConflictUI();
+}
+
+function openEditLectureModal(item) {
+    document.getElementById('lectureModalTitle').textContent = 'تعديل بيانات المحاضرة';
+    document.getElementById('lecId').value = String(item.id);
+    document.getElementById('lecAcademicYear').value = String(item.academicYear);
+    document.getElementById('lecGradeId').value = String(item.gradeId);
+    refreshLectureSubjectOptions(item.subjectId);
+    document.getElementById('lecDoctorId').value = String(item.doctorId);
+    document.getElementById('lecDayOfWeek').value = item.dayOfWeek;
+    document.getElementById('lecStartTime').value = item.startTime;
+    document.getElementById('lecEndTime').value = item.endTime;
+    document.getElementById('lecRoom').value = item.room;
+    document.getElementById('lecNotes').value = item.notes || '';
+    document.getElementById('lecPublishState').disabled = true;
+    resetConflictUI();
+    new bootstrap.Modal(document.getElementById('lectureEntryModal')).show();
+}
+
+function openCancelLectureModal(id, subjectName) {
+    document.getElementById('cancelLecId').value = String(id);
+    document.getElementById('cancelLecName').textContent = subjectName;
+    new bootstrap.Modal(document.getElementById('cancelLectureModal')).show();
+}
+
+async function checkLectureConflictsLive() {
+    const box = document.getElementById('lecConflictBox');
+    const overrideWrap = document.getElementById('lecOverrideWrap');
+    box.classList.remove('d-none');
+    box.innerHTML = '<div class="alert alert-secondary py-2 small">جاري فحص التعارضات...</div>';
+    const payload = {
+        id: document.getElementById('lecId').value,
+        academicYear: document.getElementById('lecAcademicYear').value,
+        gradeId: document.getElementById('lecGradeId').value,
+        subjectId: document.getElementById('lecSubjectId').value,
+        doctorId: document.getElementById('lecDoctorId').value,
+        dayOfWeek: document.getElementById('lecDayOfWeek').value,
+        startTime: document.getElementById('lecStartTime').value,
+        endTime: document.getElementById('lecEndTime').value,
+        room: document.getElementById('lecRoom').value,
+    };
+    const resp = await fetch('/Admin/Schedules/Weekly/CheckConflicts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (data.conflicts && data.conflicts.length > 0) {
+        const listHtml = data.conflicts.map(function(c) {
+            return '<li>' + c.message + '</li>';
+        }).join('');
+        box.innerHTML = '<div class="alert ' + (data.hasHardErrors ? 'alert-danger' : 'alert-warning') + ' py-2 small mb-0"><ul class="mb-0 ps-3">' + listHtml + '</ul></div>';
+        if (!data.hasHardErrors && data.hasOverridableConflicts) {
+            overrideWrap.classList.remove('d-none');
+        } else {
+            overrideWrap.classList.add('d-none');
+        }
+    } else {
+        box.innerHTML = '<div class="alert alert-success py-2 small mb-0"><i class="bi bi-check-circle me-1"></i> لا توجد أي تعارضات — الموعد متاح تماماً.</div>';
+        overrideWrap.classList.add('d-none');
+    }
+}
+
+async function loadCopyWeeklyPreview() {
+    const box = document.getElementById('copyWeeklyPreviewBox');
+    box.innerHTML = '<div class="alert alert-secondary small py-2">جاري تجهيز المعاينة...</div>';
+    const resp = await fetch('/Admin/Schedules/Weekly/CopyPreview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+            sourceYear: document.getElementById('copySrcYear').value,
+            sourceGradeId: document.getElementById('copySrcGrade').value,
+            targetYear: document.getElementById('copyDstYear').value,
+            targetGradeId: document.getElementById('copyDstGrade').value,
+        }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+        box.innerHTML = '<div class="alert alert-danger small py-2">' + (data.message || 'تعذر إجراء المعاينة') + '</div>';
+        return;
+    }
+    const p = data.preview;
+    let html = '<div class="alert alert-info small py-2">جاهز للنسخ: <strong>' + p.copyableCount + '</strong> | متعارض (سيتم تخطيه): <strong>' + p.conflictCount + '</strong> | مكرر: <strong>' + p.duplicateCount + '</strong> | مواد غير مطابقة: <strong>' + p.unmappedCount + '</strong></div>';
+    if (p.items.length > 0) {
+        html += '<div class="table-responsive" style="max-height:220px;"><table class="table table-sm table-bordered small mb-0"><thead><tr><th>اليوم</th><th>المادة</th><th>الوقت</th><th>الحالة</th></tr></thead><tbody>';
+        p.items.forEach(function(it) {
+            const st = it.action === 'copy' ? '<span class="text-success fw-bold">سيُنسخ</span>' : '<span class="text-danger">' + (it.reasons[0] || it.action) + '</span>';
+            html += '<tr><td>' + it.sourceEntry.dayOfWeek + '</td><td>' + it.targetSubjectName + '</td><td class="tabular-nums">' + it.sourceEntry.timeDisplay + '</td><td>' + st + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+    }
+    box.innerHTML = html;
+}
+</script>
+
+<%- include('../partials/layoutBottom') %>

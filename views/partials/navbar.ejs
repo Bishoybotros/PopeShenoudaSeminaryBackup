@@ -49,10 +49,31 @@
                                 لوحة الإدارة
                             </a>
                         </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/Admin/Schedules">
+                                الجداول والمواعيد
+                            </a>
+                        </li>
+                    <% } else if (sessionUser.role === 'Doctor') { %>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/Doctor/Schedule">
+                                جداولي ومواعيدي
+                            </a>
+                        </li>
                     <% } else if (sessionUser.role === 'Student') { %>
                         <li class="nav-item">
                             <a class="nav-link" href="/Student/Dashboard">
                                 لوحة الطالب
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/Student/Timetable">
+                                جدول المحاضرات
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/Student/Exams">
+                                جدول الامتحانات
                             </a>
                         </li>
                     <% } %>

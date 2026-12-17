@@ -25,6 +25,23 @@ import type {
   ExamRoundType,
   StudentSubjectAttempt,
 } from './promotionHelper.js';
+import {
+  formatAcademicYearLabel,
+} from './gradesHelper.js';
+import {
+  formatExamRoundDisplay,
+  formatExamScopeDisplay,
+  formatTimeRangeArabic,
+  getArabicDayNameFromIsoDate,
+  type ExamSupervisorAssignment,
+  type ExaminationScheduleEntry,
+  type HydratedExamSupervisorAssignment,
+  type HydratedExaminationScheduleEntry,
+  type HydratedLectureScheduleEntry,
+  type LectureScheduleEntry,
+  type ScheduleAuditLog,
+} from './scheduleHelper.js';
+import { formatLevelName } from './promotionHelper.js';
 
 export interface Role {
   id: number;
@@ -416,6 +433,138 @@ function buildSeededAttempts(): StudentSubjectAttempt[] {
 const studentSubjectAttempts: StudentSubjectAttempt[] = buildSeededAttempts();
 const academicPromotionHistories: AcademicPromotionHistory[] = [];
 
+const lectureScheduleEntries: LectureScheduleEntry[] = [
+  {
+    id: 1,
+    gradeId: 1,
+    academicYear: 2025,
+    subjectId: subjects[0]?.id ?? 1,
+    doctorId: 5,
+    dayOfWeek: 'السبت',
+    startTime: '17:00',
+    endTime: '18:30',
+    room: 'قاعة البابا شنودة الكبرى',
+    notes: '',
+    status: 'Scheduled',
+    cancelReason: null,
+    publishState: 'Published',
+    isPublished: true,
+    createdByUserId: 1,
+    createdByName: 'النظام',
+    createdAt: '2025-10-01T09:00:00.000Z',
+    updatedByUserId: null,
+    updatedByName: null,
+    updatedAt: null,
+    publishedByUserId: 1,
+    publishedByName: 'النظام',
+    publishedAt: '2025-10-01T09:00:00.000Z',
+  },
+  {
+    id: 2,
+    gradeId: 1,
+    academicYear: 2025,
+    subjectId: subjects[4]?.id ?? 1,
+    doctorId: 5,
+    dayOfWeek: 'السبت',
+    startTime: '19:00',
+    endTime: '20:30',
+    room: 'قاعة مارمرقس',
+    notes: '',
+    status: 'Scheduled',
+    cancelReason: null,
+    publishState: 'Published',
+    isPublished: true,
+    createdByUserId: 1,
+    createdByName: 'النظام',
+    createdAt: '2025-10-01T09:00:00.000Z',
+    updatedByUserId: null,
+    updatedByName: null,
+    updatedAt: null,
+    publishedByUserId: 1,
+    publishedByName: 'النظام',
+    publishedAt: '2025-10-01T09:00:00.000Z',
+  },
+  {
+    id: 3,
+    gradeId: 1,
+    academicYear: 2025,
+    subjectId: subjects[7]?.id ?? 1,
+    doctorId: 5,
+    dayOfWeek: 'الاثنين',
+    startTime: '17:00',
+    endTime: '18:30',
+    room: 'قاعة البابا شنودة الكبرى',
+    notes: '',
+    status: 'Scheduled',
+    cancelReason: null,
+    publishState: 'Published',
+    isPublished: true,
+    createdByUserId: 1,
+    createdByName: 'النظام',
+    createdAt: '2025-10-01T09:00:00.000Z',
+    updatedByUserId: null,
+    updatedByName: null,
+    updatedAt: null,
+    publishedByUserId: 1,
+    publishedByName: 'النظام',
+    publishedAt: '2025-10-01T09:00:00.000Z',
+  },
+  {
+    id: 4,
+    gradeId: 1,
+    academicYear: 2025,
+    subjectId: subjects[9]?.id ?? 1,
+    doctorId: 5,
+    dayOfWeek: 'الثلاثاء',
+    startTime: '17:00',
+    endTime: '18:30',
+    room: 'قاعة الأنبا بولا',
+    notes: '',
+    status: 'Scheduled',
+    cancelReason: null,
+    publishState: 'Published',
+    isPublished: true,
+    createdByUserId: 1,
+    createdByName: 'النظام',
+    createdAt: '2025-10-01T09:00:00.000Z',
+    updatedByUserId: null,
+    updatedByName: null,
+    updatedAt: null,
+    publishedByUserId: 1,
+    publishedByName: 'النظام',
+    publishedAt: '2025-10-01T09:00:00.000Z',
+  },
+  {
+    id: 5,
+    gradeId: 1,
+    academicYear: 2025,
+    subjectId: subjects[10]?.id ?? 1,
+    doctorId: 5,
+    dayOfWeek: 'الخميس',
+    startTime: '17:00',
+    endTime: '18:30',
+    room: 'قاعة البابا شنودة الكبرى',
+    notes: '',
+    status: 'Scheduled',
+    cancelReason: null,
+    publishState: 'Published',
+    isPublished: true,
+    createdByUserId: 1,
+    createdByName: 'النظام',
+    createdAt: '2025-10-01T09:00:00.000Z',
+    updatedByUserId: null,
+    updatedByName: null,
+    updatedAt: null,
+    publishedByUserId: 1,
+    publishedByName: 'النظام',
+    publishedAt: '2025-10-01T09:00:00.000Z',
+  },
+];
+
+const examinationScheduleEntries: ExaminationScheduleEntry[] = [];
+const examSupervisorAssignments: ExamSupervisorAssignment[] = [];
+const scheduleAuditLogs: ScheduleAuditLog[] = [];
+
 let nextIds = {
   user: users.length + 1,
   subject: subjects.length + 1,
@@ -428,6 +577,10 @@ let nextIds = {
   studentStatusAuditLog: 1,
   subjectAttempt: studentSubjectAttempts.length + 1,
   promotionHistory: 1,
+  lectureSchedule: lectureScheduleEntries.length + 1,
+  examSchedule: 1,
+  examSupervisor: 1,
+  scheduleAuditLog: 1,
 };
 
 export const store = {
@@ -450,6 +603,10 @@ export const store = {
   studentAdmissionProfiles,
   studentStatusAuditLogs,
   studentAdmissionFieldConfig,
+  lectureScheduleEntries,
+  examinationScheduleEntries,
+  examSupervisorAssignments,
+  scheduleAuditLogs,
   nextId(key: keyof typeof nextIds): number {
     return nextIds[key]++;
   },
@@ -494,6 +651,46 @@ export const store = {
       ...s,
       subject: this.getSubject(s.subjectId) ?? null,
       grade: this.getGrade(s.gradeId) ?? null,
+    };
+  },
+  hydrateLectureSchedule(e: LectureScheduleEntry): HydratedLectureScheduleEntry {
+    const sub = this.getSubject(e.subjectId);
+    const gr = this.getGrade(e.gradeId);
+    const doc = this.getUser(e.doctorId);
+    return {
+      ...e,
+      gradeName: gr?.name ?? formatLevelName(e.gradeId),
+      academicYearLabel: formatAcademicYearLabel(e.academicYear),
+      subjectName: sub?.name ?? `مادة #${e.subjectId}`,
+      doctorName: doc?.fullName ?? `محاضر #${e.doctorId}`,
+      doctorCode: doc?.code ?? '',
+      timeDisplay: formatTimeRangeArabic(e.startTime, e.endTime),
+    };
+  },
+  hydrateExamSchedule(e: ExaminationScheduleEntry): HydratedExaminationScheduleEntry {
+    const sub = this.getSubject(e.subjectId);
+    const gr = this.getGrade(e.gradeId);
+    const sups: HydratedExamSupervisorAssignment[] = examSupervisorAssignments
+      .filter((a) => a.examScheduleId === e.id)
+      .map((a) => {
+        const doc = this.getUser(a.doctorId);
+        return {
+          ...a,
+          doctorName: doc?.fullName ?? `دكتور #${a.doctorId}`,
+          doctorCode: doc?.code ?? '',
+          doctorEmail: doc?.email ?? '',
+        };
+      });
+    return {
+      ...e,
+      gradeName: gr?.name ?? formatLevelName(e.gradeId),
+      academicYearLabel: formatAcademicYearLabel(e.academicYear),
+      examRoundLabel: formatExamRoundDisplay(e.examRound),
+      examScopeLabel: formatExamScopeDisplay(e.examScope),
+      dayName: getArabicDayNameFromIsoDate(e.examDate),
+      subjectName: sub?.name ?? `مادة #${e.subjectId}`,
+      timeDisplay: formatTimeRangeArabic(e.startTime, e.endTime),
+      supervisors: sups,
     };
   },
 };

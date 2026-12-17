@@ -1,0 +1,280 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --st-navy: #1A3A5C;
+        --st-brown: #4B3621;
+        --st-gold: #C69C6D;
+        --st-bg: #F5EFE6;
+        --st-card: #FFFDF9;
+        --st-border: #E6D8C9;
+    }
+    body { background: var(--st-bg); }
+    .st-hero {
+        background: linear-gradient(135deg, #1A3A5C 0%, #2C5282 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .st-card {
+        background: var(--st-card);
+        border: 1px solid var(--st-border);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(26,58,92,.07);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .day-card {
+        background: #FFFDF9;
+        border: 1px solid var(--st-border);
+        border-radius: 12px;
+        overflow: hidden;
+        height: 100%;
+    }
+    .day-card-head {
+        background: rgba(26,58,92,.07);
+        border-bottom: 1px solid var(--st-border);
+        padding: .7rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+    .lecture-item {
+        border: 1px solid #EAE0D5;
+        border-right: 4px solid #1A3A5C;
+        border-radius: 8px;
+        padding: .75rem .9rem;
+        background: #fff;
+    }
+    .lecture-item.is-cancelled {
+        border-right-color: #dc2626;
+        background: #fef2f2;
+    }
+    @media print {
+        header, nav, .no-print { display: none !important; }
+        body { background: #fff !important; }
+        .st-hero { background: #1A3A5C !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .st-card, .day-card { box-shadow: none !important; break-inside: avoid; }
+    }
+</style>
+
+<div class="st-hero">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="small text-white-50 mb-1">بوابة الطالب · الجدول الدراسي المعتمد</div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-calendar-week-fill me-2" style="color:#F3D2A2;"></i>
+                    الجدول الأسبوعي للمحاضرات
+                </h1>
+                <div class="small text-white-50">
+                    الطالب: <strong class="text-white"><%= student.fullName %></strong>
+                    <span class="mx-2">·</span>
+                    الكود: <strong class="text-white tabular-nums"><%= student.code %></strong>
+                    <span class="mx-2">·</span>
+                    الفرقة: <strong class="text-white"><%= formatLevelName(student.gradeId) %></strong>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <a href="/Student/Exams?year=<%= selectedYear %>" class="btn btn-sm fw-semibold" style="background:#C69C6D; color:#1E140B;">
+                    <i class="bi bi-journal-check me-1"></i>
+                    جدول امتحاناتي
+                </a>
+                <button type="button" onclick="window.print()" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-printer me-1"></i>
+                    طباعة الجدول
+                </button>
+                <a href="/Student/Dashboard" class="btn btn-sm btn-outline-light">
+                    <i class="bi bi-arrow-right me-1"></i>
+                    لوحة الطالب
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <!-- Filter Bar -->
+    <div class="st-card p-3 mb-4 no-print">
+        <form method="get" action="/Student/Timetable" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-bold mb-1" for="yearSelect">السنة الدراسية</label>
+                <select id="yearSelect" name="year" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <% availableYears.forEach(function(y) { %>
+                        <option value="<%= y %>" <%= y === selectedYear ? 'selected' : '' %>><%= y %> / <%= y + 1 %></option>
+                    <% }); %>
+                </select>
+            </div>
+            <div class="col-md-8 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
+                <span class="badge bg-light text-dark border tabular-nums px-3 py-2">
+                    <i class="bi bi-check2-circle text-success me-1"></i>
+                    المحاضرات المنشورة للفرقة: <strong><%= regularLectures.length %></strong>
+                </span>
+                <% if (carriedOverLectures.length > 0) { %>
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle tabular-nums px-3 py-2">
+                        <i class="bi bi-arrow-repeat me-1"></i>
+                        محاضرات مواد تخلف: <strong><%= carriedOverLectures.length %></strong>
+                    </span>
+                <% } %>
+            </div>
+        </form>
+    </div>
+
+    <div class="d-none d-print-block mb-3">
+        <h4 class="fw-bold mb-1">الكلية الإكليريكية — الجدول الأسبوعي للمحاضرات (<%= selectedYearLabel %>)</h4>
+        <div class="small text-muted">الطالب: <%= student.fullName %> (<%= student.code %>) — <%= formatLevelName(student.gradeId) %></div>
+    </div>
+
+    <% if (regularLectures.length === 0) { %>
+        <div class="st-card p-5 text-center mb-4">
+            <div class="fs-1 text-muted mb-2"><i class="bi bi-calendar-x"></i></div>
+            <h5 class="fw-bold mb-2">لا يوجد جدول محاضرات منشور حالياً</h5>
+            <p class="text-muted small mb-0">
+                لم يتم نشر الجدول الأسبوعي لفرقتك (<%= formatLevelName(student.gradeId) %>) في العام الدراسي (<%= selectedYearLabel %>) بعد.
+            </p>
+        </div>
+    <% } else { %>
+        <!-- Weekly Grid by Day -->
+        <div class="row g-3 mb-4">
+            <% groupedByDay.forEach(function(dayGroup) { %>
+                <% if (dayGroup.entries.length > 0) { %>
+                    <div class="col-md-6 col-lg-4">
+                        <div class="day-card">
+                            <div class="day-card-head">
+                                <span class="fw-bold" style="color:#1A3A5C;">
+                                    <i class="bi bi-calendar3 me-1"></i>
+                                    <%= dayGroup.day %>
+                                </span>
+                                <span class="badge bg-secondary-subtle text-dark tabular-nums"><%= dayGroup.entries.length %> محاضرة</span>
+                            </div>
+                            <div class="p-3 d-flex flex-column gap-2">
+                                <% dayGroup.entries.forEach(function(entry) {
+                                    const stBadge = formatLectureStatusLabel(entry.status);
+                                %>
+                                    <div class="lecture-item <%= entry.status === 'Cancelled' ? 'is-cancelled' : '' %>">
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                            <strong class="small" style="color:#1A3A5C;"><%= entry.subjectName %></strong>
+                                            <% if (entry.status === 'Cancelled') { %>
+                                                <span class="badge bg-danger">ملغاة</span>
+                                            <% } %>
+                                        </div>
+                                        <div class="small text-muted tabular-nums mb-1">
+                                            <i class="bi bi-clock me-1"></i>
+                                            <%= entry.startTime %> — <%= entry.endTime %>
+                                        </div>
+                                        <div class="small text-muted">
+                                            <i class="bi bi-person-badge me-1"></i>
+                                            <%= entry.doctorName %>
+                                        </div>
+                                        <div class="small text-muted">
+                                            <i class="bi bi-geo-alt me-1"></i>
+                                            <%= entry.room %>
+                                        </div>
+                                        <% if (entry.status === 'Cancelled' && entry.cancelReason) { %>
+                                            <div class="mt-2 small text-danger fw-semibold">
+                                                <i class="bi bi-info-circle me-1"></i>
+                                                سبب الإلغاء: <%= entry.cancelReason %>
+                                            </div>
+                                        <% } %>
+                                        <% if (entry.notes) { %>
+                                            <div class="mt-1 small text-secondary">
+                                                <i class="bi bi-chat-left-text me-1"></i>
+                                                <%= entry.notes %>
+                                            </div>
+                                        <% } %>
+                                    </div>
+                                <% }); %>
+                            </div>
+                        </div>
+                    </div>
+                <% } %>
+            <% }); %>
+        </div>
+
+        <!-- Compact Detailed Table -->
+        <div class="st-card overflow-hidden mb-4">
+            <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background:rgba(26,58,92,.04);">
+                <h6 class="fw-bold mb-0" style="color:#1A3A5C;">
+                    <i class="bi bi-table me-1"></i>
+                    عرض تفصيلي للجدول الأسبوعي (<%= selectedYearLabel %>)
+                </h6>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>اليوم</th>
+                            <th>المادة</th>
+                            <th>الوقت</th>
+                            <th>المحاضر</th>
+                            <th>القاعة / المكان</th>
+                            <th>الحالة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% regularLectures.forEach(function(entry) {
+                            const stBadge = formatLectureStatusLabel(entry.status);
+                        %>
+                            <tr class="<%= entry.status === 'Cancelled' ? 'table-danger' : '' %>">
+                                <td class="fw-bold"><%= entry.dayOfWeek %></td>
+                                <td class="fw-semibold"><%= entry.subjectName %></td>
+                                <td class="tabular-nums"><%= entry.startTime %> — <%= entry.endTime %></td>
+                                <td><%= entry.doctorName %></td>
+                                <td><%= entry.room %></td>
+                                <td>
+                                    <span class="badge <%= stBadge.css %>"><%= stBadge.label %></span>
+                                    <% if (entry.status === 'Cancelled' && entry.cancelReason) { %>
+                                        <div class="small text-danger mt-1"><%= entry.cancelReason %></div>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
+
+    <% if (carriedOverLectures.length > 0) { %>
+        <div class="st-card overflow-hidden border-warning">
+            <div class="p-3 border-bottom d-flex align-items-center gap-2" style="background:rgba(245,158,11,.1);">
+                <i class="bi bi-arrow-repeat text-warning-emphasis fs-5"></i>
+                <div>
+                    <h6 class="fw-bold mb-0 text-warning-emphasis">محاضرات مواد التخلف المعلّقة</h6>
+                    <div class="small text-muted">محاضرات المواد المحمّلة من فرق سابقة والتي لم تُجتز بعد</div>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>اليوم</th>
+                            <th>الفرقة الأصلية</th>
+                            <th>المادة</th>
+                            <th>الوقت</th>
+                            <th>المحاضر</th>
+                            <th>القاعة</th>
+                            <th>الحالة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% carriedOverLectures.forEach(function(entry) {
+                            const stBadge = formatLectureStatusLabel(entry.status);
+                        %>
+                            <tr class="<%= entry.status === 'Cancelled' ? 'table-danger' : '' %>">
+                                <td class="fw-bold"><%= entry.dayOfWeek %></td>
+                                <td><span class="badge bg-warning-subtle text-warning-emphasis"><%= formatLevelName(entry.gradeId) %></span></td>
+                                <td class="fw-semibold"><%= entry.subjectName %></td>
+                                <td class="tabular-nums"><%= entry.startTime %> — <%= entry.endTime %></td>
+                                <td><%= entry.doctorName %></td>
+                                <td><%= entry.room %></td>
+                                <td><span class="badge <%= stBadge.css %>"><%= stBadge.label %></span></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <% } %>
+</div>
+
+<%- include('../partials/layoutBottom') %>

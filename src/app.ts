@@ -11,6 +11,7 @@ import adminRoutes from './routes/admin.js';
 import admissionRoutes from './routes/admission.js';
 import cmsRoutes from './routes/cms.js';
 import searchRoutes from './routes/search.js';
+import schedulesRoutes from './routes/schedules.js';
 import { repo } from './repo.js';
 import { formatAcademicYearLabel } from './gradesHelper.js';
 import { resolveStaticThumbWebpUrl, resolveStaticWebpUrl } from './imageService.js';
@@ -87,6 +88,7 @@ export function createApp() {
   app.use(admissionRoutes);
   app.use(cmsRoutes);
   app.use(searchRoutes);
+  app.use(schedulesRoutes);
   app.use(adminRoutes);
 
   app.use(async (_req, res, next) => {

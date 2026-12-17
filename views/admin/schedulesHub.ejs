@@ -1,0 +1,269 @@
+<%- include('../partials/layoutTop') %>
+
+<style>
+    :root {
+        --sch-navy: #4B3621;
+        --sch-brown: #6F4E37;
+        --sch-gold: #C69C6D;
+        --sch-bg: #F7F1EA;
+        --sch-card: #FFFDF9;
+        --sch-border: #E6D8C9;
+    }
+    body { background: var(--sch-bg); }
+    .sch-hero {
+        background: linear-gradient(135deg, #4B3621 0%, #6F4E37 100%);
+        color: #FFFDF9;
+        padding: 1.75rem 0;
+        margin-bottom: 1.5rem;
+    }
+    .sch-card {
+        background: var(--sch-card);
+        border: 1px solid var(--sch-border);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(75,54,33,.07);
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .module-card {
+        transition: transform .18s ease, border-color .18s ease;
+    }
+    .module-card:hover {
+        transform: translateY(-2px);
+        border-color: var(--sch-gold);
+    }
+    .sch-table thead th {
+        background: rgba(111,78,55,.06);
+        color: var(--sch-navy);
+        font-size: .78rem;
+        font-weight: 700;
+        border-bottom: 2px solid var(--sch-border);
+        padding: .75rem .9rem;
+        white-space: nowrap;
+    }
+    .sch-table tbody td {
+        padding: .75rem .9rem;
+        border-bottom: 1px solid var(--sch-border);
+        font-size: .875rem;
+        vertical-align: middle;
+    }
+</style>
+
+<div class="sch-hero">
+    <div class="container">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1 small">
+                    <a href="/Admin/Dashboard" class="text-white-50 text-decoration-none">
+                        <i class="bi bi-speedometer2 me-1"></i> لوحة الإدارة
+                    </a>
+                    <span class="text-white-50">/</span>
+                    <span>إدارة الجداول والمواعيد</span>
+                </div>
+                <h1 class="h3 fw-bold mb-1">
+                    <i class="bi bi-calendar2-week-fill me-2" style="color:var(--sch-gold);"></i>
+                    إدارة الجداول والمواعيد
+                </h1>
+                <p class="mb-0 small text-white-50">
+                    إدارة مستقلة ومتكاملة للجدول الأسبوعي للمحاضرات وجدول الامتحانات للعام الدراسي
+                    <strong class="text-white tabular-nums"><%= selectedYearLabel %></strong>
+                </p>
+            </div>
+            <form method="get" action="/Admin/Schedules" class="d-flex align-items-center gap-2">
+                <label class="small text-white-50 fw-semibold mb-0">السنة الدراسية:</label>
+                <select name="year" class="form-select form-select-sm bg-light" style="min-width:140px;" onchange="this.form.submit()">
+                    <% yearOptions.forEach(function(yr) { %>
+                        <option value="<%= yr %>" <%= selectedYear === yr ? 'selected' : '' %>>
+                            <%= formatAcademicYearLabel(yr) %>
+                        </option>
+                    <% }); %>
+                </select>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="container pb-5">
+    <% if (tempData && tempData.alertMessage) { %>
+        <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %> alert-dismissible fade show mb-4" role="alert">
+            <%= tempData.alertMessage %>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button>
+        </div>
+    <% } %>
+
+    <!-- Two Independent Domain Modules -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+            <div class="sch-card module-card p-4 h-100 d-flex flex-column">
+                <div class="d-flex align-items-start gap-3 mb-3">
+                    <div class="p-3 rounded-3" style="background:rgba(111,78,55,.12); color:#4B3621;">
+                        <i class="bi bi-calendar-week-fill fs-3"></i>
+                    </div>
+                    <div class="flex-grow-1">
+                        <h2 class="h5 fw-bold mb-1" style="color:var(--sch-navy);">الجدول الأسبوعي للمحاضرات</h2>
+                        <p class="small text-muted mb-0">
+                            تنظيم المحاضرات الأسبوعية لكل فرقة دراسية، تعيين المحاضرين والقاعات، فحص تعارضات القاعات والأساتذة والفرق، والنشر للطلاب والأساتذة.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3 text-center">
+                    <div class="col-6">
+                        <div class="p-2 rounded-3 border bg-white">
+                            <div class="fs-4 fw-bold tabular-nums" style="color:var(--sch-navy);"><%= totals.lecturesTotal %></div>
+                            <div class="small text-muted">إجمالي المحاضرات المجدولة</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="p-2 rounded-3 border bg-white">
+                            <div class="fs-4 fw-bold text-success tabular-nums"><%= totals.lecturesPublished %></div>
+                            <div class="small text-muted">محاضرات منشورة حالياً</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-auto d-flex flex-wrap gap-2">
+                    <a href="/Admin/Schedules/Weekly?year=<%= selectedYear %>&gradeId=1" class="btn btn-dark fw-semibold" style="background:#4B3621; border-color:#4B3621;">
+                        <i class="bi bi-grid-3x3-gap-fill me-1"></i>
+                        فتح إدارة الجدول الأسبوعي للمحاضرات
+                    </a>
+                    <a href="/Admin/Schedules/Weekly/ExportExcel?year=<%= selectedYear %>&gradeId=all" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                        <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="sch-card module-card p-4 h-100 d-flex flex-column">
+                <div class="d-flex align-items-start gap-3 mb-3">
+                    <div class="p-3 rounded-3" style="background:rgba(198,156,109,.22); color:#4B3621;">
+                        <i class="bi bi-journal-check fs-3"></i>
+                    </div>
+                    <div class="flex-grow-1">
+                        <h2 class="h5 fw-bold mb-1" style="color:var(--sch-navy);">إدارة جدول الامتحانات</h2>
+                        <p class="small text-muted mb-0">
+                            جدولة امتحانات الدور الأول والدور الثاني، إدراج مواد التخلف بدون تكرار المواد، فحص تعارض الطلاب واللجان، التعيين الاختياري للمراقبين، والتأجيل/الإلغاء الآمن.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3 text-center">
+                    <div class="col-6">
+                        <div class="p-2 rounded-3 border bg-white">
+                            <div class="fs-4 fw-bold tabular-nums" style="color:var(--sch-navy);"><%= totals.examsTotal %></div>
+                            <div class="small text-muted">إجمالي الامتحانات المسجلة</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="p-2 rounded-3 border bg-white">
+                            <div class="fs-4 fw-bold text-success tabular-nums"><%= totals.examsPublished %></div>
+                            <div class="small text-muted">امتحانات منشورة للطلاب</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-auto d-flex flex-wrap gap-2">
+                    <a href="/Admin/Schedules/Exams?year=<%= selectedYear %>&examRound=1" class="btn btn-dark fw-semibold" style="background:#6F4E37; border-color:#6F4E37;">
+                        <i class="bi bi-calendar-event-fill me-1"></i>
+                        فتح إدارة جدول الامتحانات
+                    </a>
+                    <a href="/Admin/Schedules/Exams?year=<%= selectedYear %>&examRound=2" class="btn btn-outline-dark btn-sm d-inline-flex align-items-center">
+                        الدور الثاني
+                    </a>
+                    <a href="/Admin/Schedules/Exams/ExportExcel?year=<%= selectedYear %>&examRound=all" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                        <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Per-Level Status Overview -->
+    <div class="sch-card mb-4 overflow-hidden">
+        <div class="p-3 border-bottom d-flex align-items-center justify-content-between" style="background:rgba(111,78,55,.04);">
+            <h3 class="h6 fw-bold mb-0" style="color:var(--sch-navy);">
+                <i class="bi bi-layers-fill me-1" style="color:var(--sch-gold);"></i>
+                حالة الجداول حسب الفرقة الدراسية (<%= selectedYearLabel %>)
+            </h3>
+        </div>
+        <div class="table-responsive">
+            <table class="table sch-table mb-0">
+                <thead>
+                    <tr>
+                        <th>الفرقة الدراسية</th>
+                        <th>المحاضرات الأسبوعية</th>
+                        <th>منشور (محاضرات)</th>
+                        <th>ملغاة (سجل تاريخي)</th>
+                        <th>امتحانات الدور الأول</th>
+                        <th>امتحانات الدور الثاني</th>
+                        <th>روابط سريعة</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% levelStats.forEach(function(st) { %>
+                        <tr>
+                            <td class="fw-bold" style="color:var(--sch-navy);"><%= st.gradeName %></td>
+                            <td class="tabular-nums"><%= st.lecturesTotal %></td>
+                            <td class="tabular-nums text-success fw-semibold"><%= st.lecturesPublished %></td>
+                            <td class="tabular-nums text-danger"><%= st.lecturesCancelled %></td>
+                            <td class="tabular-nums"><%= st.examsR1Total %> <span class="text-muted small">(<%= st.examsR1Published %> منشور)</span></td>
+                            <td class="tabular-nums"><%= st.examsR2Total %> <span class="text-muted small">(<%= st.examsR2Published %> منشور)</span></td>
+                            <td>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <a href="/Admin/Schedules/Weekly?year=<%= selectedYear %>&gradeId=<%= st.gradeId %>" class="btn btn-sm btn-outline-dark py-0 px-2">المحاضرات</a>
+                                    <a href="/Admin/Schedules/Exams?year=<%= selectedYear %>&gradeId=<%= st.gradeId %>&examRound=1" class="btn btn-sm btn-outline-secondary py-0 px-2">الامتحانات</a>
+                                </div>
+                            </td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Audit Log Feed -->
+    <div class="sch-card overflow-hidden">
+        <div class="p-3 border-bottom d-flex align-items-center justify-content-between" style="background:rgba(111,78,55,.04);">
+            <h3 class="h6 fw-bold mb-0" style="color:var(--sch-navy);">
+                <i class="bi bi-clock-history me-1" style="color:var(--sch-gold);"></i>
+                سجل العمليات والتعديلات وتجاوز التعارضات
+            </h3>
+            <span class="small text-muted">آخر <%= auditLogs.length %> عملية</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table sch-table mb-0">
+                <thead>
+                    <tr>
+                        <th>التوقيت</th>
+                        <th>الوحدة</th>
+                        <th>الإجراء</th>
+                        <th>التفاصيل</th>
+                        <th>بواسطة</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% if (auditLogs.length === 0) { %>
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-4">لا توجد عمليات مسجلة بعد في سجل المراجعة.</td>
+                        </tr>
+                    <% } else { %>
+                        <% auditLogs.forEach(function(log) { %>
+                            <tr>
+                                <td class="tabular-nums small text-muted"><%= log.performedAt.replace('T', ' ').slice(0, 16) %></td>
+                                <td>
+                                    <span class="badge <%= log.scheduleType === 'Lecture' ? 'bg-dark' : 'bg-secondary' %>">
+                                        <%= log.scheduleType === 'Lecture' ? 'محاضرات' : 'امتحانات' %>
+                                    </span>
+                                </td>
+                                <td class="fw-semibold"><%= log.action %></td>
+                                <td><%= log.summary %></td>
+                                <td class="small"><%= log.performedByName %></td>
+                            </tr>
+                        <% }); %>
+                    <% } %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<%- include('../partials/layoutBottom') %>
