@@ -229,8 +229,11 @@
     <aside class="adm-sidebar" id="admSidebar">
         <div class="adm-brand">
             <% if (sessionUser && sessionUser.profilePicture) { %>
-                <img src="/Account/Avatar/<%= sessionUser.id %>?v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
+                <img src="/Account/Avatar/<%= sessionUser.id %>?size=thumb&v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
                      alt="<%= sessionUser.fullName %>"
+                     width="38"
+                     height="38"
+                     decoding="async"
                      class="adm-brand-icon"
                      style="object-fit:cover; background:none; border:2px solid #C69C6D;" />
             <% } else { %>
@@ -462,8 +465,9 @@
                             <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width:250px;">
                                 <span class="cms-drag-handle" title="اسحب لتغيير الترتيب"><i class="bi bi-grip-vertical"></i></span>
                                 <% if (sec.imageUrl) { %>
+                                    <% const _secThumb = (typeof resolveStaticThumbWebpUrl === 'function' && resolveStaticThumbWebpUrl(sec.imageUrl)) || (typeof resolveStaticWebpUrl === 'function' && resolveStaticWebpUrl(sec.imageUrl)) || sec.imageUrl; %>
                                     <div class="cms-thumb-box">
-                                        <img src="<%= sec.imageUrl %>" alt="<%= sec.title %>">
+                                        <img src="<%= _secThumb %>" alt="<%= sec.title %>" loading="lazy" decoding="async">
                                     </div>
                                 <% } else { %>
                                     <div class="cms-thumb-box"><i class="bi bi-card-text fs-4" style="color:#8B7355;"></i></div>
@@ -539,7 +543,8 @@
                             <div class="d-flex align-items-center gap-3 flex-grow-1">
                                 <span class="cms-drag-handle"><i class="bi bi-grip-vertical"></i></span>
                                 <% if (sec.imageUrl) { %>
-                                    <div class="cms-thumb-box"><img src="<%= sec.imageUrl %>" alt="<%= sec.title %>"></div>
+                                    <% const _abtThumb = (typeof resolveStaticThumbWebpUrl === 'function' && resolveStaticThumbWebpUrl(sec.imageUrl)) || (typeof resolveStaticWebpUrl === 'function' && resolveStaticWebpUrl(sec.imageUrl)) || sec.imageUrl; %>
+                                    <div class="cms-thumb-box"><img src="<%= _abtThumb %>" alt="<%= sec.title %>" loading="lazy" decoding="async"></div>
                                 <% } %>
                                 <div>
                                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -657,7 +662,9 @@
                             <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width:250px;">
                                 <span class="cms-drag-handle" title="اسحب لتغيير الترتيب"><i class="bi bi-grip-vertical"></i></span>
                                 <div class="cms-teacher-thumb">
-                                    <img src="<%= t.thumbUrl || t.imageUrl || '/images/teachers/crossiconesec.png' %>" alt="<%= t.name %>">
+                                    <% const _tFallback = t.thumbUrl || t.imageUrl || '/images/teachers/crossiconesec.png'; %>
+                                    <% const _tThumb = (typeof resolveStaticThumbWebpUrl === 'function' && resolveStaticThumbWebpUrl(_tFallback)) || (typeof resolveStaticWebpUrl === 'function' && resolveStaticWebpUrl(_tFallback)) || _tFallback; %>
+                                    <img src="<%= _tThumb %>" alt="<%= t.name %>" loading="lazy" decoding="async">
                                 </div>
                                 <div>
                                     <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
@@ -751,7 +758,8 @@
                         <div class="col-6 col-md-4 col-lg-3">
                             <div class="cms-media-card">
                                 <div class="cms-media-preview">
-                                    <img src="<%= m.thumbUrl || m.url %>" alt="<%= m.title %>" loading="lazy">
+                                    <% const _mGridSrc = (typeof resolveStaticThumbWebpUrl === 'function' && resolveStaticThumbWebpUrl(m.thumbUrl || m.url)) || (typeof resolveStaticWebpUrl === 'function' && resolveStaticWebpUrl(m.thumbUrl || m.url)) || m.thumbUrl || m.url; %>
+                                    <img src="<%= _mGridSrc %>" alt="<%= m.title %>" loading="lazy" decoding="async">
                                 </div>
                                 <div class="p-2 d-flex flex-column flex-grow-1">
                                     <div class="fw-bold small mb-1" style="color:#4B3621;"><%= m.title %></div>
@@ -1116,7 +1124,8 @@
                         <div class="col-6 col-md-3">
                             <div class="cms-picker-card js-pick-media-item" data-url="<%= m.url %>">
                                 <div style="height:110px; overflow:hidden; background:#EFE6DA;">
-                                    <img src="<%= m.thumbUrl || m.url %>" alt="<%= m.title %>" class="w-100 h-100" style="object-fit:cover;">
+                                    <% const _mPickSrc = (typeof resolveStaticThumbWebpUrl === 'function' && resolveStaticThumbWebpUrl(m.thumbUrl || m.url)) || (typeof resolveStaticWebpUrl === 'function' && resolveStaticWebpUrl(m.thumbUrl || m.url)) || m.thumbUrl || m.url; %>
+                                    <img src="<%= _mPickSrc %>" alt="<%= m.title %>" loading="lazy" decoding="async" class="w-100 h-100" style="object-fit:cover;">
                                 </div>
                                 <div class="p-2 small fw-semibold text-truncate" style="color:#4B3621;"><%= m.title %></div>
                             </div>

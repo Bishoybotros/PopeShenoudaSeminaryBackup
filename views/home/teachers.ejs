@@ -46,13 +46,19 @@
                 %>
                 <% _teachers.forEach(function(t) {
                     const fallbackSrc = t.thumbUrl || t.imageUrl || '/images/teachers/crossiconesec.png';
-                    const webpCandidate = _thumbWebpFn(t.imageUrl) || _webpFn(fallbackSrc);
+                    const webpThumb = _thumbWebpFn(t.imageUrl);
+                    const webpFull = _webpFn(t.imageUrl || fallbackSrc);
+                    const webpSrcset = (webpThumb && webpFull && webpThumb !== webpFull)
+                        ? `${webpThumb} 420w, ${webpFull} 800w`
+                        : (webpThumb || webpFull || '');
                 %>
                     <div class="col-md-6 col-lg-3" data-teacher-uid="<%= t.uid %>">
                         <div class="teacher-card-item">
                             <div class="image">
                                 <picture>
-                                    <% if (webpCandidate) { %><source srcset="<%= webpCandidate %>" type="image/webp"><% } %>
+                                    <% if (webpSrcset) { %>
+                                        <source srcset="<%= webpSrcset %>" sizes="(max-width: 767px) 92vw, 280px" type="image/webp">
+                                    <% } %>
                                     <img src="<%= fallbackSrc %>"
                                          width="320"
                                          height="350"

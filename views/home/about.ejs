@@ -4,6 +4,7 @@
     const _acfg = (typeof siteSettings !== 'undefined' && siteSettings) ? siteSettings : {};
     const _aboutTitle = _acfg.about_page_title || 'عن الكلية';
     const _aboutSections = (typeof sections !== 'undefined' && Array.isArray(sections)) ? sections : [];
+    const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };
 %>
 
 <!-- ===== BREADCRUMB ===== -->
@@ -48,11 +49,22 @@
             </div>
         </div>
     <% } else if (sec.sectionType === 'hero') { %>
+        <%
+            const _aboutHeroSrc = sec.imageUrl || '/images/slider/slide-5.jpeg';
+            const _aboutHeroWebp = _webpFn(_aboutHeroSrc);
+        %>
         <div class="section-content section-wide section-abs-content rounded-4 col-md-10 offset-lg-2 mx-auto my-2 overflow-hidden" data-cms-uid="<%= sec.uid %>">
-            <img src="<%= sec.imageUrl || '/images/slider/slide-5.jpeg' %>"
-                 alt="<%= sec.title || 'عن الكلية' %>"
-                 class="w-100 h-100"
-                 style="object-fit: cover; min-height: 360px;">
+            <picture>
+                <% if (_aboutHeroWebp) { %><source srcset="<%= _aboutHeroWebp %>" type="image/webp"><% } %>
+                <img src="<%= _aboutHeroSrc %>"
+                     alt="<%= sec.title || 'عن الكلية' %>"
+                     width="1200"
+                     height="520"
+                     loading="lazy"
+                     decoding="async"
+                     class="w-100 h-100"
+                     style="object-fit: cover; min-height: 360px;">
+            </picture>
         </div>
     <% } else if (sec.sectionType === 'rich_banner') { %>
         <div class="section section-about-pes" data-cms-uid="<%= sec.uid %>">
@@ -66,7 +78,11 @@
                         </div>
                     <% } %>
                     <% if (sec.imageUrl) { %>
-                        <img src="<%= sec.imageUrl %>" class="w-100 rounded-4" alt="<%= sec.title || 'image' %>" />
+                        <% const _richWebp = _webpFn(sec.imageUrl); %>
+                        <picture>
+                            <% if (_richWebp) { %><source srcset="<%= _richWebp %>" type="image/webp"><% } %>
+                            <img src="<%= sec.imageUrl %>" width="1140" height="540" loading="lazy" decoding="async" class="w-100 rounded-4" style="height:auto;" alt="<%= sec.title || 'image' %>" />
+                        </picture>
                     <% } %>
                 </div>
             </div>

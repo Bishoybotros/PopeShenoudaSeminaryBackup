@@ -66,10 +66,11 @@
                            data-bs-toggle="dropdown"
                            aria-expanded="false">
                             <% if (sessionUser.profilePicture) { %>
-                                <img src="/Account/Avatar/<%= sessionUser.id %>?v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
+                                <img src="/Account/Avatar/<%= sessionUser.id %>?size=thumb&v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
                                      alt="<%= sessionUser.fullName %>"
                                      width="24"
                                      height="24"
+                                     decoding="async"
                                      class="rounded-circle object-fit-cover border"
                                      style="border-color:rgba(255,255,255,.6) !important;" />
                             <% } else { %>

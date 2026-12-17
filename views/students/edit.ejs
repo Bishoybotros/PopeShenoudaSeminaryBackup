@@ -147,7 +147,7 @@
         <div class="student-strip">
             <div class="d-flex align-items-center gap-3">
                 <% if (avatarUrl) { %>
-                    <img src="<%= avatarUrl %>" alt="<%= student.fullName %>" class="stu-avatar-lg" />
+                    <img src="<%= avatarUrl %>" alt="<%= student.fullName %>" width="68" height="68" decoding="async" class="stu-avatar-lg" />
                 <% } else { %>
                     <div class="stu-avatar-lg"><%= student.fullName?.length > 0 ? student.fullName[0] : '؟' %></div>
                 <% } %>

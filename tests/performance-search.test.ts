@@ -269,17 +269,68 @@ describe('Performance Optimizations & Smart Search System', () => {
       await repo.deleteCmsMedia(Number(json.media.id)).catch(() => {});
     }
 
-    // 3c. Home & Teachers pages emit progressive <picture> WebP + below-the-fold lazy loading
+    // 3c. Home, About & Teachers pages emit progressive <picture> WebP + below-the-fold lazy loading + srcset
     const homeRes = await request('/Home/Index');
     assert.equal(homeRes.status, 200);
     assert.ok(homeRes.body.includes('<picture>'));
     assert.ok(homeRes.body.includes('type="image/webp"'));
     assert.ok(homeRes.body.includes('fetchpriority="high"'));
 
+    const aboutRes = await request('/Home/About');
+    assert.equal(aboutRes.status, 200);
+    assert.ok(aboutRes.body.includes('type="image/webp"'));
+    assert.ok(aboutRes.body.includes('loading="lazy"'));
+
     const teachersRes = await request('/Home/Teachers');
     assert.equal(teachersRes.status, 200);
     assert.ok(teachersRes.body.includes('type="image/webp"'));
     assert.ok(teachersRes.body.includes('loading="lazy"'));
+    assert.ok(teachersRes.body.includes('sizes='));
+
+    // 3d. Authenticated navbar uses compact ?size=thumb avatar
+    const dashRes = await request('/Admin/Dashboard', { cookie: adminCookie });
+    assert.equal(dashRes.status, 200);
+    if (dashRes.body.includes('/Account/Avatar/')) {
+      assert.ok(dashRes.body.includes('?size=thumb'));
+    }
+
+    // 3e. Real >128B admission photo upload compresses to WebP and strips EXIF
+    const admPage = await request('/Admission');
+    assert.equal(admPage.status, 200);
+    const tokMatch = admPage.body.match(/name="formToken"\s+value="([^"]+)"/);
+    assert.ok(tokMatch && tokMatch[1]);
+    const admFd = new FormData();
+    const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'ascii');
+    admFd.append('formToken', tokMatch[1]);
+    admFd.append('fullName', 'متقدم اختبار تحسين الصور');
+    admFd.append('phone', '01155556666');
+    admFd.append('dateOfBirth', '2000-01-01');
+    admFd.append('qualification', 'بكالوريوس تجارة');
+    admFd.append('church', 'كنيسة مارمرقس');
+    admFd.append('diocese', 'شبرا الخيمة');
+    admFd.append('serviceName', 'خدمة ابتدائي');
+    admFd.append('confessionFather', 'أبونا مرقس');
+    admFd.append('recommendationLetter', new Blob([validPdf], { type: 'application/pdf' }), 'rec.pdf');
+    admFd.append('nationalIdImage', new Blob([validPdf], { type: 'application/pdf' }), 'id.pdf');
+    admFd.append('personalPhoto', new Blob([rawPng], { type: 'image/png' }), 'camera.png');
+    admFd.append('qualificationCertificate', new Blob([validPdf], { type: 'application/pdf' }), 'deg.pdf');
+
+    const admPost = await request('/Admission', {
+      method: 'POST',
+      cookie: admPage.cookie,
+      body: admFd,
+    });
+    assert.equal(admPost.status, 302);
+    const createdAdm = store.admissionRequests.find((r) => r.phone === '01155556666');
+    assert.ok(createdAdm);
+    assert.equal(createdAdm!.documents.personalPhoto.mimeType, 'image/webp');
+    assert.ok(createdAdm!.documents.personalPhoto.sizeBytes < rawPng.length);
+    const admIdx = store.admissionRequests.indexOf(createdAdm!);
+    if (admIdx >= 0) store.admissionRequests.splice(admIdx, 1);
+    for (const d of Object.values(createdAdm!.documents)) {
+      const admDirFile = path.join(process.cwd(), 'private_uploads', 'admissions', d.storedFilename);
+      await fs.unlink(admDirFile).catch(() => {});
+    }
   });
 
   it('4. In-memory TTL caching hits repeatedly on static lookups, invalidates on mutations, and keeps Draft CMS uncached', async () => {

@@ -2,6 +2,8 @@
     const _fcfg = (typeof siteSettings !== 'undefined' && siteSettings) ? siteSettings : {};
     const _fTitle = _fcfg.footer_title || 'كلية البابا شنودة الثالث';
     const _fLogo = _fcfg.footer_logo_url || '/images/logo.jpg';
+    const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };
+    const _fLogoWebp = _webpFn(_fLogo);
     const _fContactTitle = _fcfg.footer_contact_title || 'اتصل بنا';
     const _fAddress = _fcfg.footer_address || 'مطرانية شبرا الخيمة وتوابعها بجوار المطافئ – محطة كلية الزراعة';
     const _fWebUrl = _fcfg.footer_website_url || 'http://www.alanbamarcos.com';
@@ -19,7 +21,10 @@
                 <div class="footer-right">
                     <div class="flex-shrink-0">
                         <a href="/">
-                            <img src="<%= _fLogo %>" width="124" height="124" alt="logo">
+                            <picture>
+                                <% if (_fLogoWebp) { %><source srcset="<%= _fLogoWebp %>" type="image/webp"><% } %>
+                                <img src="<%= _fLogo %>" width="124" height="124" loading="lazy" decoding="async" alt="logo">
+                            </picture>
                         </a>
                     </div>
                     <div class="flex-grow-1">

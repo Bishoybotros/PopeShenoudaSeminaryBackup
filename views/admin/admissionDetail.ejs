@@ -271,7 +271,7 @@
                                     <div class="adm-doc-card">
                                         <div class="adm-doc-preview-box">
                                             <% if (isImage) { %>
-                                                <img src="<%= previewUrl %>" alt="<%= doc.label %>" />
+                                                <img src="<%= previewUrl %>" alt="<%= doc.label %>" loading="lazy" decoding="async" />
                                             <% } else { %>
                                                 <iframe src="<%= previewUrl %>" title="<%= doc.label %>"></iframe>
                                             <% } %>

@@ -210,8 +210,11 @@
     <aside class="adm-sidebar" id="admSidebar">
         <div class="adm-brand">
             <% if (sessionUser && sessionUser.profilePicture) { %>
-                <img src="/Account/Avatar/<%= sessionUser.id %>?v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
+                <img src="/Account/Avatar/<%= sessionUser.id %>?size=thumb&v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
                      alt="<%= sessionUser.fullName %>"
+                     width="38"
+                     height="38"
+                     decoding="async"
                      class="adm-brand-icon"
                      style="object-fit:cover; background:none; border:2px solid #C69C6D;" />
             <% } else { %>

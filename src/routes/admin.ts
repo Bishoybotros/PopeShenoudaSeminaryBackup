@@ -214,7 +214,7 @@ function extractAndValidateStudentDocs(req: Request): {
   return { validatedFiles, docErrors };
 }
 
-function persistValidatedStudentDocs(
+async function persistValidatedStudentDocs(
   studentKey: string | number,
   validatedFiles: Array<{
     category: StudentDocCategory;
@@ -223,23 +223,41 @@ function persistValidatedStudentDocs(
     ext: string;
     mime: string;
   }>
-): StudentAdmissionDocument[] {
+): Promise<StudentAdmissionDocument[]> {
   if (validatedFiles.length === 0) return [];
   fs.mkdirSync(PRIVATE_STUDENT_ADMISSIONS_DIR, { recursive: true });
   const nowIso = new Date().toISOString();
   const saved: StudentAdmissionDocument[] = [];
   for (const item of validatedFiles) {
+    let fileBuffer = item.file.buffer;
+    let finalExt = item.ext;
+    let finalMime = item.mime;
+
+    if (item.ext !== '.pdf') {
+      const isPhoto = item.category === 'personalPhoto';
+      const optimized = await optimizeUploadedImage(item.file.buffer, {
+        maxWidth: isPhoto ? 800 : 1600,
+        maxHeight: isPhoto ? 800 : 1600,
+        quality: 84,
+        fallbackExt: item.ext,
+        fallbackMime: item.mime,
+      });
+      fileBuffer = optimized.mainBuffer;
+      finalExt = optimized.mainExt;
+      finalMime = optimized.mainMime;
+    }
+
     const docId = crypto.randomUUID();
-    const storedFilename = `stu_${studentKey}_${docId}${item.ext}`;
-    fs.writeFileSync(path.join(PRIVATE_STUDENT_ADMISSIONS_DIR, storedFilename), item.file.buffer);
+    const storedFilename = `stu_${studentKey}_${docId}${finalExt}`;
+    fs.writeFileSync(path.join(PRIVATE_STUDENT_ADMISSIONS_DIR, storedFilename), fileBuffer);
     saved.push({
       id: docId,
       category: item.category,
       label: item.label,
       storedFilename,
-      originalFilename: path.basename(item.file.originalname || `document${item.ext}`),
-      mimeType: item.mime,
-      sizeBytes: item.file.size,
+      originalFilename: path.basename(item.file.originalname || `document${finalExt}`),
+      mimeType: finalMime,
+      sizeBytes: fileBuffer.length,
       uploadedAt: nowIso,
     });
   }
@@ -1165,7 +1183,7 @@ router.post('/Students/Create', handleStudentAdmissionMulter, async (req, res, n
       });
     }
 
-    savedDocs = persistValidatedStudentDocs(code || 'new', validatedFiles);
+    savedDocs = await persistValidatedStudentDocs(code || 'new', validatedFiles);
 
     const newUserId = await repo.createUserWithAdmission({
       user: {
@@ -1378,7 +1396,7 @@ router.post(['/Students/Edit', '/Students/Edit/:id'], handleStudentAdmissionMult
       });
     }
 
-    savedDocs = persistValidatedStudentDocs(id, validatedFiles);
+    savedDocs = await persistValidatedStudentDocs(id, validatedFiles);
 
     const ok = await repo.updateUserWithAdmission(id, {
       user: {

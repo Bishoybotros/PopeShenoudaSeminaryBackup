@@ -33,8 +33,15 @@
     </div>
 </div>
 
+<%
+    const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };
+    const _slide5Url = _webpFn('/images/slider/slide-5.jpeg') || '/images/slider/slide-5.jpeg';
+    const _slide3Url = '/images/slider/slide-3.jpeg';
+    const _slide3Webp = _webpFn(_slide3Url);
+%>
+
 <div class="section-content section-wide section-abs-content"
-     style="background-image: url('/images/slider/slide-5.jpeg');">
+     style="background-image: url('<%= _slide5Url %>');">
 </div>
 
 <div class="section section-about-pes">
@@ -48,7 +55,10 @@
                     </h4>
                 </div>
             </div>
-            <img src="/images/slider/slide-3.jpeg" class="w-100 rounded-4" alt="image" />
+            <picture>
+                <% if (_slide3Webp) { %><source srcset="<%= _slide3Webp %>" type="image/webp"><% } %>
+                <img src="<%= _slide3Url %>" width="1140" height="540" loading="lazy" decoding="async" class="w-100 rounded-4" style="height:auto;" alt="image" />
+            </picture>
         </div>
     </div>
 </div>

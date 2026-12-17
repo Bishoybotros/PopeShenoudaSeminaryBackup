@@ -126,7 +126,7 @@
             <div class="prof-hero">
                 <div class="d-flex flex-wrap align-items-center gap-4">
                     <% if (avatarUrl) { %>
-                        <img src="<%= avatarUrl %>" alt="<%= user.fullName %>" class="prof-avatar-lg" />
+                        <img src="<%= avatarUrl %>" alt="<%= user.fullName %>" width="112" height="112" decoding="async" class="prof-avatar-lg" />
                     <% } else { %>
                         <div class="prof-avatar-lg">
                             <%= user.fullName?.trim()?.[0] || '؟' %>

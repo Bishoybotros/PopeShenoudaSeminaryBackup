@@ -19,6 +19,7 @@ import {
   validateUploadedDocument,
 } from '../admissionHelper.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { optimizeUploadedImage } from '../imageService.js';
 import { buildPaginationQuery, getPaginationWindow, parsePaginationParams } from '../paginationHelper.js';
 import { repo } from '../repo.js';
 
@@ -182,12 +183,38 @@ router.post('/Admission', (req: Request, res: Response, next: NextFunction) => {
       try {
         for (const key of DOC_KEYS) {
           const item = validatedDocs[key]!;
-          const storedFilename = `${crypto.randomUUID()}${item.ext}`;
+          let fileBuffer = item.file.buffer;
+          let finalExt = item.ext;
+          let finalMime = item.mime;
+
+          if (item.ext !== '.pdf') {
+            try {
+              const isPhoto = key === 'personalPhoto';
+              const optimized = await optimizeUploadedImage(item.file.buffer, {
+                maxWidth: isPhoto ? 800 : 1600,
+                maxHeight: isPhoto ? 800 : 1600,
+                quality: 84,
+                fallbackExt: item.ext,
+                fallbackMime: item.mime,
+              });
+              fileBuffer = optimized.mainBuffer;
+              finalExt = optimized.mainExt;
+              finalMime = optimized.mainMime;
+            } catch {
+              docErrors[key] = `تعذر معالجة ملف "${ADMISSION_DOC_SPECS[key].label}". يرجى التأكد من سلامة الصورة.`;
+              return renderFormError(
+                400,
+                'يرجى التأكد من سلامة جميع الصور المرفقة وإعادة المحاولة.'
+              );
+            }
+          }
+
+          const storedFilename = `${crypto.randomUUID()}${finalExt}`;
           const targetPath = resolvePrivateAdmissionFilePath(storedFilename);
           if (!targetPath) {
             throw new Error('Failed to resolve safe storage path.');
           }
-          await fs.writeFile(targetPath, item.file.buffer);
+          await fs.writeFile(targetPath, fileBuffer);
           writtenFilePaths.push(targetPath);
 
           documentsMeta[key] = {
@@ -195,8 +222,8 @@ router.post('/Admission', (req: Request, res: Response, next: NextFunction) => {
             label: ADMISSION_DOC_SPECS[key].label,
             storedFilename,
             originalFilename: path.basename(item.file.originalname || storedFilename),
-            mimeType: item.mime,
-            sizeBytes: item.file.size,
+            mimeType: finalMime,
+            sizeBytes: fileBuffer.length,
             uploadedAt: nowIso,
           };
         }

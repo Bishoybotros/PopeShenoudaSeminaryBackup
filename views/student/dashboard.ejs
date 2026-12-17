@@ -267,6 +267,9 @@
                 <% if (model.student.profilePicture) { %>
                     <img src="/Account/Avatar/<%= model.student.id %>?v=<%= encodeURIComponent(model.student.profilePicture) %>"
                          alt="<%= model.student.fullName %>"
+                         width="72"
+                         height="72"
+                         decoding="async"
                          class="student-avatar"
                          style="object-fit:cover; background:none;" />
                 <% } else { %>
