@@ -5,6 +5,7 @@ import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import {
   formatSectionTypeLabel,
+  getSectionGalleryImages,
   MAX_CMS_IMAGE_BYTES,
   PRIVATE_CMS_MEDIA_DIR,
   resolvePrivateCmsMediaPath,
@@ -24,7 +25,7 @@ const uploadCms = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: MAX_CMS_IMAGE_BYTES,
-    files: 4,
+    files: 24,
   },
 });
 
@@ -155,6 +156,7 @@ router.get('/Admin/WebsiteSetup', authorizeRoles('Admin'), async (req: Request, 
       allMediaItems,
       stats,
       formatSectionTypeLabel,
+      getSectionGalleryImages,
     });
   } catch (err) {
     next(err);
@@ -169,10 +171,11 @@ router.post(
     uploadCms.fields([
       { name: 'imageFile', maxCount: 1 },
       { name: 'secondaryImageFile', maxCount: 1 },
+      { name: 'galleryFiles', maxCount: 20 },
     ])(req, res, (err) => {
       if (err) {
         if (wantsJson(req)) return res.status(400).json({ ok: false, message: 'فشل رفع الصورة أو تجاوز الحجم المسموح.' });
-        setFlash(req, { alertType: 'danger', alertMessage: 'فشل رفع الصورة أو تجاوز الحجم المسموح (8 ميجابايت).' });
+        setFlash(req, { alertType: 'danger', alertMessage: 'فشل رفع الصورة أو تجاوز الحجم المسموح (8 ميجابايت للصورة، بحد أقصى 20 صورة).' });
         return res.redirect('/Admin/WebsiteSetup?tab=home');
       }
       next();
@@ -261,7 +264,87 @@ router.post(
         secondaryImageUrl = createdMedia2.url;
       }
 
-      if (!title && !body && !imageUrl && !String(itemsRaw).trim()) {
+      const galleryUploads = files.galleryFiles ?? [];
+      const hasGalleryPayload =
+        Object.prototype.hasOwnProperty.call(req.body, 'galleryImagesJson') ||
+        Object.prototype.hasOwnProperty.call(req.body, 'galleryImages') ||
+        galleryUploads.length > 0;
+
+      let finalItems: string[] = Array.isArray(itemsRaw)
+        ? itemsRaw.map((x) => String(x))
+        : String(itemsRaw).split('\n');
+
+      if (sectionType === 'hero' && hasGalleryPayload) {
+        let baseGallery: string[] = [];
+        if (Array.isArray(req.body.galleryImages)) {
+          baseGallery = req.body.galleryImages.map((x: unknown) => String(x ?? ''));
+        } else if (typeof req.body.galleryImagesJson === 'string' && req.body.galleryImagesJson.trim()) {
+          try {
+            const parsed = JSON.parse(req.body.galleryImagesJson);
+            if (Array.isArray(parsed)) {
+              baseGallery = parsed.map((x) => String(x ?? ''));
+            }
+          } catch {
+            baseGallery = [];
+          }
+        } else if (typeof req.body.galleryImages === 'string' && req.body.galleryImages.trim()) {
+          baseGallery = req.body.galleryImages.split('\n');
+        }
+
+        const deduped: string[] = [];
+        const seen = new Set<string>();
+        const pushUnique = (rawUrl: string) => {
+          const clean = sanitizeCmsImageUrl(rawUrl);
+          if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            deduped.push(clean);
+          }
+        };
+
+        for (const u of baseGallery) pushUnique(u);
+
+        for (let gIdx = 0; gIdx < galleryUploads.length; gIdx++) {
+          const gf = galleryUploads[gIdx];
+          const val = validateCmsImageUpload(gf);
+          if (!val.ok) {
+            if (wantsJson(req)) return res.status(400).json({ ok: false, message: val.message });
+            setFlash(req, { alertType: 'danger', alertMessage: val.message });
+            return res.redirect('/Admin/WebsiteSetup?tab=home');
+          }
+          const optG = await optimizeUploadedImage(gf.buffer, {
+            maxWidth: 1600,
+            maxHeight: 1000,
+            thumbWidth: 420,
+            thumbHeight: 280,
+            quality: 84,
+            fallbackExt: val.ext,
+            fallbackMime: val.mime,
+          });
+          const fnG = saveCmsBufferToDisk(optG.mainBuffer, optG.mainExt, 'gallery');
+          const thumbFnG = optG.thumbBuffer
+            ? saveCmsBufferToDisk(optG.thumbBuffer, '.webp', 'gallery-thumb')
+            : null;
+          const createdGalleryMedia = await repo.createCmsMedia({
+            title: title ? `${title} - صورة ${deduped.length + 1}` : `صورة معرض ${deduped.length + 1}`,
+            category: pageKey === 'about' ? 'about' : 'home',
+            filename: fnG,
+            thumbFilename: thumbFnG,
+            url: `/CmsMedia/${fnG}`,
+            thumbUrl: thumbFnG ? `/CmsMedia/${thumbFnG}` : `/CmsMedia/${fnG}`,
+            mimeType: optG.mainMime,
+            sizeBytes: optG.optimizedSizeBytes,
+          });
+          pushUnique(createdGalleryMedia.url);
+        }
+
+        if (imageUrl && deduped.length === 0) {
+          pushUnique(imageUrl);
+        }
+        finalItems = deduped.slice(0, 40);
+        imageUrl = finalItems[0] || '';
+      }
+
+      if (!title && !body && !imageUrl && finalItems.filter((x) => String(x).trim()).length === 0) {
         const msg = 'يرجى إدخال عنوان أو نص أو صورة أو عناصر للقسم قبل الحفظ.';
         if (wantsJson(req)) return res.status(400).json({ ok: false, message: msg });
         setFlash(req, { alertType: 'danger', alertMessage: msg });
@@ -276,7 +359,7 @@ router.post(
         title,
         subtitle,
         body,
-        items: Array.isArray(itemsRaw) ? itemsRaw : String(itemsRaw).split('\n'),
+        items: finalItems,
         imageUrl,
         secondaryImageUrl,
         videoUrl,

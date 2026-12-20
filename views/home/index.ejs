@@ -1,14 +1,5 @@
 <%- include('../partials/layoutTop') %>
 
-<!-- ================================================================== PAGE HEADER -->
-<div class="page-header">
-    <div class="container">
-        <div class="ph-inner">
-            <h2></h2>
-        </div>
-    </div>
-</div>
-
 <%
     const _sections = (typeof sections !== 'undefined' && Array.isArray(sections)) ? sections : [];
     const _webpFn = typeof resolveStaticWebpUrl === 'function' ? resolveStaticWebpUrl : function(){ return null; };

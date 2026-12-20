@@ -279,6 +279,37 @@
                                                 <% if (item.notes) { %>
                                                     <div class="small text-muted mt-1"><%= item.notes %></div>
                                                 <% } %>
+                                                <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top no-print">
+                                                    <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2"
+                                                            onclick='openEditLectureModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, doctorId: item.doctorId, dayOfWeek: item.dayOfWeek, startTime: item.startTime, endTime: item.endTime, room: item.room, notes: item.notes }) %>)'>
+                                                        تعديل
+                                                    </button>
+                                                    <% if (item.publishState !== 'Published') { %>
+                                                        <form method="post" action="/Admin/Schedules/Weekly/PublishState" class="m-0">
+                                                            <input type="hidden" name="id" value="<%= item.id %>" />
+                                                            <input type="hidden" name="publishState" value="Published" />
+                                                            <button type="submit" class="btn btn-sm btn-outline-success py-0 px-2">نشر</button>
+                                                        </form>
+                                                    <% } else { %>
+                                                        <form method="post" action="/Admin/Schedules/Weekly/PublishState" class="m-0">
+                                                            <input type="hidden" name="id" value="<%= item.id %>" />
+                                                            <input type="hidden" name="publishState" value="Draft" />
+                                                            <button type="submit" class="btn btn-sm btn-outline-warning text-dark py-0 px-2">إلغاء النشر</button>
+                                                        </form>
+                                                    <% } %>
+                                                    <% if (item.status === 'Scheduled') { %>
+                                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
+                                                                onclick="openCancelLectureModal(<%= item.id %>, '<%= item.subjectName.replace(/'/g, '') %>')">
+                                                            إلغاء
+                                                        </button>
+                                                    <% } else { %>
+                                                        <form method="post" action="/Admin/Schedules/Weekly/Cancel" class="m-0">
+                                                            <input type="hidden" name="id" value="<%= item.id %>" />
+                                                            <input type="hidden" name="status" value="Scheduled" />
+                                                            <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2">إعادة تفعيل</button>
+                                                        </form>
+                                                    <% } %>
+                                                </div>
                                             </div>
                                         <% }); %>
                                     </div>

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  DEFAULT_LEGACY_ACADEMIC_YEAR,
   buildStudentYearHistory,
   classifySecondRoundResult,
   computeFirstRoundDashboardStats,
@@ -13,6 +14,7 @@ import {
 } from '../promotionHelper.js';
 import { requireAuth } from '../middleware/auth.js';
 import { repo } from '../repo.js';
+import { getEligibleStudentsForExam } from '../scheduleHelper.js';
 import {
   buildReportDownloadFilename,
   buildStudentAcademicReportData,
@@ -38,16 +40,25 @@ router.get('/Student/Dashboard', async (req, res, next) => {
     const student = await repo.getUserById(userId);
     if (!student) return res.redirect('/Account/Login');
 
-    const [subjects, books, allGrades, schedule, attempts, allSubjects, promotionHistory] =
-      await Promise.all([
-        repo.getSubjectsByGrade(student.gradeId),
-        repo.getBooksByGrade(student.gradeId),
-        repo.getStudentGradesByStudentId(userId),
-        repo.getSchedulesByGrade(student.gradeId),
-        repo.getStudentAttemptsByStudentId(userId),
-        repo.getAllSubjects(),
-        repo.getStudentPromotionHistory(userId),
-      ]);
+    const [
+      subjects,
+      books,
+      allGrades,
+      schedule,
+      attempts,
+      allSubjects,
+      promotionHistory,
+      publishedExams,
+    ] = await Promise.all([
+      repo.getSubjectsByGrade(student.gradeId),
+      repo.getBooksByGrade(student.gradeId),
+      repo.getStudentGradesByStudentId(userId),
+      repo.getSchedulesByGrade(student.gradeId),
+      repo.getStudentAttemptsByStudentId(userId),
+      repo.getAllSubjects(),
+      repo.getStudentPromotionHistory(userId),
+      repo.getExaminationScheduleEntries({ publishState: 'Published' }),
+    ]);
 
     const yearHistory = buildStudentYearHistory(allGrades, { includeUnpublished: false });
     const availableYears = yearHistory.map((y) => y.year);
@@ -82,6 +93,43 @@ router.get('/Student/Dashboard', async (req, res, next) => {
       subjectsCatalog: allSubjects,
     });
 
+    const studentRef = [
+      {
+        id: student.id,
+        code: student.code,
+        fullName: student.fullName,
+        roleId: student.roleId,
+        gradeId: student.gradeId,
+        academicStatus: student.academicStatus ?? 'Active',
+      },
+    ];
+    const latestExamYear =
+      publishedExams.length > 0
+        ? Math.max(...publishedExams.map((e) => e.academicYear))
+        : null;
+    const publishedExamsCount =
+      latestExamYear !== null
+        ? publishedExams.filter((e) => {
+            if (e.academicYear !== latestExamYear) return false;
+            const elig = getEligibleStudentsForExam({
+              exam: {
+                academicYear: e.academicYear,
+                gradeId: e.gradeId,
+                subjectId: e.subjectId,
+                examRound: e.examRound,
+                examScope: e.examScope,
+              },
+              students: studentRef,
+              attempts,
+              subjectsCatalog: allSubjects,
+            });
+            return elig.eligibleStudents.some((s) => s.id === student.id);
+          }).length
+        : 0;
+
+    const scheduleAcademicYearLabel =
+      schedule[0]?.academicYearLabel || formatAcademicYearLabel(DEFAULT_LEGACY_ACADEMIC_YEAR);
+
     res.render('student/dashboard', {
       title: 'لوحة الطالب',
       model: {
@@ -96,6 +144,8 @@ router.get('/Student/Dashboard', async (req, res, next) => {
         selectedYearLabel: formatAcademicYearLabel(selectedYear),
         selectedYearMeta,
         schedule,
+        scheduleAcademicYearLabel,
+        publishedExamsCount,
         carriedOverSubjects: attemptSummary.carriedOverSubjects,
         promotionHistory,
         formatPromotionDecisionLabel,
@@ -307,6 +357,12 @@ router.get('/Student/Report/Pdf', async (req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
     return res.send(pdfBuffer);
   } catch (err) {
+    console.error('Error generating /Student/Report/Pdf:', {
+      userId: req.session?.userId,
+      studentIdQuery: req.query.studentId,
+      yearQuery: req.query.year,
+      err,
+    });
     next(err);
   }
 });

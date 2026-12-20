@@ -449,4 +449,88 @@ describe('Admin Website Setup & Content Management System (CMS)', () => {
     assert.ok(publicTeachers.body.includes('نخبة من الآباء والأساتذة المتخصصين في العلوم اللاهوتية'));
     assert.ok(publicTeachers.body.includes('أستاذ مادة الروحانية واللاهوت الرعوي'));
   });
+
+  it('supports multi-image modern gallery slider on About page banner with Draft/Publish isolation and URL sanitization', async () => {
+    const adminCookie = await loginAs('admin@seminary.edu', 'admin123');
+
+    // Initial public About page renders single image cleanly without multi-slide controls
+    const initialAbout = await request('/Home/About');
+    assert.equal(initialAbout.status, 200);
+    assert.ok(initialAbout.body.includes('about-gallery-shell'));
+    assert.equal(initialAbout.body.includes('data-gallery-slider="1"'), false);
+
+    // Admin saves multiple slides (including one uploaded PNG and one unsafe URL that must be stripped)
+    const fd = new FormData();
+    fd.append('uid', 'about-banner-2');
+    fd.append('pageKey', 'about');
+    fd.append('sectionKey', 'about_banner');
+    fd.append('sectionType', 'hero');
+    fd.append('title', 'معرض صور مقر الكلية');
+    fd.append('isEnabled', 'true');
+    fd.append(
+      'galleryImagesJson',
+      JSON.stringify([
+        '/images/slider/slide-5.jpeg',
+        '/images/slider/slide-3.jpeg',
+        'javascript:alert(1)',
+      ])
+    );
+    fd.append('galleryFiles', new Blob([VALID_PNG], { type: 'image/png' }), 'campus-photo.png');
+
+    const saveRes = await request('/Admin/WebsiteSetup/Sections/Save?format=json', {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { Accept: 'application/json' },
+      body: fd,
+    });
+    assert.equal(saveRes.status, 200);
+    const savePayload = JSON.parse(saveRes.body);
+    assert.equal(savePayload.ok, true);
+    assert.equal(savePayload.section.items.length, 3);
+    assert.equal(savePayload.section.imageUrl, '/images/slider/slide-5.jpeg');
+    assert.equal(savePayload.section.items.some((u: string) => u.startsWith('javascript:')), false);
+    const uploadedUrl: string = savePayload.section.items[2];
+    assert.ok(uploadedUrl.startsWith('/CmsMedia/'));
+    createdCmsFiles.push(uploadedUrl.slice('/CmsMedia/'.length));
+
+    // Clean up any generated thumbnail from disk after test
+    const mediaMatch = store.cmsMedia.find((m) => m.url === uploadedUrl);
+    if (mediaMatch?.thumbFilename) createdCmsFiles.push(mediaMatch.thumbFilename);
+
+    // Admin WebsiteSetup shows the gallery count badge and gallery editor panel
+    const setupRes = await request('/Admin/WebsiteSetup?tab=home', { cookie: adminCookie });
+    assert.equal(setupRes.status, 200);
+    assert.ok(setupRes.body.includes('secGalleryPanel'));
+    assert.ok(setupRes.body.includes('معرض صور (3)'));
+
+    // Public About page MUST NOT show the new slides before Publish
+    const publicBefore = await request('/Home/About');
+    assert.equal(publicBefore.body.includes('data-gallery-slider="1"'), false);
+
+    // Admin Draft preview MUST show the multi-slide slider with all 3 images
+    const previewRes = await request('/Home/About?preview=1', { cookie: adminCookie });
+    assert.equal(previewRes.status, 200);
+    assert.ok(previewRes.body.includes('data-gallery-slider="1"'));
+    assert.ok(previewRes.body.includes('1 / 3'));
+    assert.ok(previewRes.body.includes('/images/slider/slide-5.jpeg'));
+    assert.ok(previewRes.body.includes('/images/slider/slide-3.jpeg'));
+    assert.ok(previewRes.body.includes(uploadedUrl));
+    assert.ok(previewRes.body.includes('data-gallery-prev'));
+    assert.ok(previewRes.body.includes('data-gallery-next'));
+    assert.ok(previewRes.body.includes('data-gallery-thumb="2"'));
+
+    // Publish and confirm public About page now displays the 3-image gallery slider
+    const pubRes = await request('/Admin/WebsiteSetup/Publish?format=json', {
+      method: 'POST',
+      cookie: adminCookie,
+      headers: { Accept: 'application/json' },
+    });
+    assert.equal(pubRes.status, 200);
+
+    const publicAfter = await request('/Home/About');
+    assert.equal(publicAfter.status, 200);
+    assert.ok(publicAfter.body.includes('data-gallery-slider="1"'));
+    assert.ok(publicAfter.body.includes('1 / 3'));
+    assert.ok(publicAfter.body.includes(uploadedUrl));
+  });
 });

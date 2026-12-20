@@ -550,6 +550,17 @@
                                     <div class="d-flex flex-wrap align-items-center gap-2">
                                         <span class="badge bg-secondary">#<%= idx + 1 %></span>
                                         <strong style="color:#4B3621;"><%= sec.title || sec.sectionKey %></strong>
+                                        <%
+                                            const _abtGalleryCount = (sec.sectionType === 'hero' && typeof getSectionGalleryImages === 'function')
+                                                ? getSectionGalleryImages(sec).length
+                                                : 0;
+                                        %>
+                                        <% if (sec.sectionType === 'hero') { %>
+                                            <span class="badge" style="background:#EFE4D6; color:#5C4033;">
+                                                <i class="bi bi-images me-1"></i>
+                                                معرض صور (<%= _abtGalleryCount %>)
+                                            </span>
+                                        <% } %>
                                         <% if (sec.isEnabled) { %>
                                             <span class="badge bg-success">مفعّل</span>
                                         <% } else { %>
@@ -975,12 +986,53 @@
                         <textarea name="body" id="secBody" rows="4" class="form-control"></textarea>
                     </div>
 
-                    <div class="col-12">
+                    <div class="col-12" id="secItemsGroup">
                         <label class="form-label fw-semibold">قائمة البنود (بند في كل سطر لقسم المواعيد أو القوائم)</label>
                         <textarea name="itemsText" id="secItems" rows="4" class="form-control"></textarea>
                     </div>
 
-                    <div class="col-md-6">
+                    <div class="col-12 d-none" id="secGalleryPanel">
+                        <div class="p-3 rounded-3" style="background:#FBF7F2; border:1px solid #E6D8C9;">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <div>
+                                    <label class="form-label fw-bold mb-0" style="color:#4B3621;">
+                                        <i class="bi bi-images me-1" style="color:#C69C6D;"></i>
+                                        صور معرض السلايدر (تظهر صورة واحدة تلو الأخرى)
+                                    </label>
+                                    <div class="text-muted small">يمكنك إضافة أكثر من صورة، رفع عدة صور دفعة واحدة، إعادة الترتيب أو الحذف ثم الحفظ والنشر.</div>
+                                </div>
+                                <button type="button" class="btn btn-cms-primary btn-sm" id="secGalleryAddFromLibraryBtn">
+                                    <i class="bi bi-folder2-open me-1"></i>
+                                    إضافة من المكتبة
+                                </button>
+                            </div>
+
+                            <input type="hidden" name="galleryImagesJson" id="secGalleryImagesJson" disabled />
+
+                            <div id="secGalleryGrid" class="row g-2 mb-3"></div>
+
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-7">
+                                    <label class="form-label small fw-semibold mb-1">إضافة رابط صورة مباشرة للمعرض</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" id="secGalleryUrlInput" class="form-control" placeholder="/images/slider/..." />
+                                        <button type="button" class="btn btn-outline-secondary" id="secGalleryAddUrlBtn">
+                                            <i class="bi bi-plus-lg"></i>
+                                            إضافة
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-semibold mb-1">أو رفع صورة أو أكثر من جهازك</label>
+                                    <input type="file" name="galleryFiles" id="secGalleryFilesInput" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.webp" multiple />
+                                </div>
+                            </div>
+
+                            <div id="secGalleryPendingFiles" class="row g-2 mt-2 d-none"></div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6" id="secPrimaryImageGroup">
                         <label class="form-label fw-semibold">الصورة الرئيسية</label>
                         <div class="input-group mb-2">
                             <input type="text" name="imageUrl" id="secImageUrl" class="form-control" placeholder="/images/..." />
@@ -1238,8 +1290,189 @@
             proceedBtn.addEventListener('click', function () {
                 if (pendingDeleteForm) {
                     pendingDeleteForm.dataset.confirmed = '1';
+                    if (window.AppLoader) window.AppLoader.show();
                     pendingDeleteForm.submit();
                 }
+            });
+        }
+
+        // Gallery Slides state inside Section Editor Modal
+        var gallerySlides = [];
+        var pickerMode = 'input'; // 'input' | 'gallery'
+
+        function isGalleryEditorMode() {
+            var typeEl = document.getElementById('secType');
+            var pageEl = document.getElementById('secPageKey');
+            return !!(typeEl && pageEl && typeEl.value === 'hero' && pageEl.value === 'about');
+        }
+
+        function syncGalleryHiddenField() {
+            var hidden = document.getElementById('secGalleryImagesJson');
+            if (!hidden) return;
+            hidden.value = JSON.stringify(gallerySlides);
+            if (isGalleryEditorMode()) {
+                setVal('secImageUrl', gallerySlides[0] || '');
+            }
+        }
+
+        function renderGalleryGrid() {
+            var grid = document.getElementById('secGalleryGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            if (gallerySlides.length === 0) {
+                var empty = document.createElement('div');
+                empty.className = 'col-12 text-muted small py-2 text-center border rounded-2 bg-white';
+                empty.textContent = 'لا توجد صور مضافة في المعرض بعد. استخدم زر "إضافة من المكتبة" أو ارفع صوراً من جهازك.';
+                grid.appendChild(empty);
+                syncGalleryHiddenField();
+                return;
+            }
+
+            gallerySlides.forEach(function (url, idx) {
+                var col = document.createElement('div');
+                col.className = 'col-6 col-sm-4 col-md-3';
+
+                var card = document.createElement('div');
+                card.className = 'bg-white border rounded-3 overflow-hidden h-100 d-flex flex-column';
+
+                var imgWrap = document.createElement('div');
+                imgWrap.style.cssText = 'position:relative; height:96px; background:#EFE6DA;';
+                var img = document.createElement('img');
+                img.src = url;
+                img.alt = 'صورة ' + (idx + 1);
+                img.style.cssText = 'width:100%; height:100%; object-fit:cover;';
+                imgWrap.appendChild(img);
+
+                var badge = document.createElement('span');
+                badge.className = 'badge bg-dark';
+                badge.style.cssText = 'position:absolute; top:6px; right:6px; opacity:.85; font-size:.7rem;';
+                badge.textContent = '#' + (idx + 1);
+                imgWrap.appendChild(badge);
+
+                var actions = document.createElement('div');
+                actions.className = 'p-1 d-flex align-items-center justify-content-between gap-1';
+
+                var moveGroup = document.createElement('div');
+                moveGroup.className = 'd-flex gap-1';
+
+                var prevBtn = document.createElement('button');
+                prevBtn.type = 'button';
+                prevBtn.className = 'btn btn-outline-secondary btn-sm py-0 px-1 js-gallery-move';
+                prevBtn.dataset.idx = String(idx);
+                prevBtn.dataset.dir = '-1';
+                prevBtn.title = 'تقديم';
+                prevBtn.disabled = idx === 0;
+                prevBtn.innerHTML = '<i class="bi bi-chevron-right"></i>';
+
+                var nextBtn = document.createElement('button');
+                nextBtn.type = 'button';
+                nextBtn.className = 'btn btn-outline-secondary btn-sm py-0 px-1 js-gallery-move';
+                nextBtn.dataset.idx = String(idx);
+                nextBtn.dataset.dir = '1';
+                nextBtn.title = 'تأخير';
+                nextBtn.disabled = idx === gallerySlides.length - 1;
+                nextBtn.innerHTML = '<i class="bi bi-chevron-left"></i>';
+
+                moveGroup.appendChild(prevBtn);
+                moveGroup.appendChild(nextBtn);
+
+                var delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'btn btn-outline-danger btn-sm py-0 px-1 js-gallery-remove';
+                delBtn.dataset.idx = String(idx);
+                delBtn.title = 'إزالة الصورة من المعرض';
+                delBtn.innerHTML = '<i class="bi bi-trash"></i>';
+
+                actions.appendChild(moveGroup);
+                actions.appendChild(delBtn);
+
+                card.appendChild(imgWrap);
+                card.appendChild(actions);
+                col.appendChild(card);
+                grid.appendChild(col);
+            });
+
+            syncGalleryHiddenField();
+        }
+
+        function updateGalleryPanelVisibility() {
+            var show = isGalleryEditorMode();
+            var panel = document.getElementById('secGalleryPanel');
+            var hidden = document.getElementById('secGalleryImagesJson');
+            var itemsGroup = document.getElementById('secItemsGroup');
+            var primaryImgGroup = document.getElementById('secPrimaryImageGroup');
+            if (panel) panel.classList.toggle('d-none', !show);
+            if (hidden) hidden.disabled = !show;
+            if (itemsGroup) itemsGroup.classList.toggle('d-none', show);
+            if (primaryImgGroup) primaryImgGroup.classList.toggle('d-none', show);
+            if (show) renderGalleryGrid();
+        }
+
+        function addGallerySlideUrl(rawUrl) {
+            var clean = String(rawUrl || '').trim();
+            if (!clean) return;
+            if (!(clean.indexOf('/images/') === 0 || clean.indexOf('/CmsMedia/') === 0 || /^https?:\/\//i.test(clean))) {
+                showLiveStatus('يرجى إدخال رابط صورة صالح يبدأ بـ /images/ أو /CmsMedia/ أو https://', true);
+                return;
+            }
+            if (gallerySlides.indexOf(clean) === -1) {
+                gallerySlides.push(clean);
+                renderGalleryGrid();
+            }
+        }
+
+        var secTypeEl = document.getElementById('secType');
+        if (secTypeEl) secTypeEl.addEventListener('change', updateGalleryPanelVisibility);
+
+        var addGalleryUrlBtn = document.getElementById('secGalleryAddUrlBtn');
+        if (addGalleryUrlBtn) {
+            addGalleryUrlBtn.addEventListener('click', function () {
+                var urlInput = document.getElementById('secGalleryUrlInput');
+                if (urlInput && urlInput.value.trim()) {
+                    addGallerySlideUrl(urlInput.value);
+                    urlInput.value = '';
+                }
+            });
+        }
+
+        var addGalleryLibBtn = document.getElementById('secGalleryAddFromLibraryBtn');
+        if (addGalleryLibBtn) {
+            addGalleryLibBtn.addEventListener('click', function () {
+                pickerMode = 'gallery';
+                var pModal = getBsModal('mediaPickerModal');
+                if (pModal) pModal.show();
+            });
+        }
+
+        var galleryFilesInput = document.getElementById('secGalleryFilesInput');
+        if (galleryFilesInput) {
+            galleryFilesInput.addEventListener('change', function () {
+                var box = document.getElementById('secGalleryPendingFiles');
+                if (!box) return;
+                box.innerHTML = '';
+                var files = Array.from(galleryFilesInput.files || []);
+                if (files.length === 0) {
+                    box.classList.add('d-none');
+                    return;
+                }
+                box.classList.remove('d-none');
+                var label = document.createElement('div');
+                label.className = 'col-12 small fw-semibold';
+                label.style.color = '#6F4E37';
+                label.textContent = 'صور جديدة سيتم رفعها وإضافتها للمعرض عند الحفظ (' + files.length + '):';
+                box.appendChild(label);
+                files.forEach(function (file) {
+                    if (!file.type || file.type.indexOf('image/') !== 0) return;
+                    var col = document.createElement('div');
+                    col.className = 'col-4 col-sm-3 col-md-2';
+                    var preview = document.createElement('img');
+                    preview.src = URL.createObjectURL(file);
+                    preview.alt = file.name;
+                    preview.className = 'w-100 rounded border';
+                    preview.style.cssText = 'height:64px; object-fit:cover;';
+                    col.appendChild(preview);
+                    box.appendChild(col);
+                });
             });
         }
 
@@ -1260,6 +1493,21 @@
             setVal('secVideoUrl', sec ? (sec.videoUrl || '') : '');
             setVal('secCtaText', sec ? (sec.ctaText || '') : '');
             setVal('secCtaUrl', sec ? (sec.ctaUrl || '') : '');
+            if (sec && sec.sectionType === 'hero' && sec.pageKey === 'about') {
+                var existingSlides = Array.isArray(sec.items)
+                    ? sec.items.filter(function (u) { return typeof u === 'string' && u.trim(); })
+                    : [];
+                if (existingSlides.length === 0 && sec.imageUrl) {
+                    existingSlides = [sec.imageUrl];
+                }
+                gallerySlides = existingSlides.slice();
+            } else {
+                gallerySlides = [];
+            }
+            if (galleryFilesInput) galleryFilesInput.value = '';
+            var pendingBox = document.getElementById('secGalleryPendingFiles');
+            if (pendingBox) { pendingBox.innerHTML = ''; pendingBox.classList.add('d-none'); }
+            updateGalleryPanelVisibility();
             var enabledEl = document.getElementById('secEnabled');
             if (enabledEl) enabledEl.checked = sec ? !!sec.isEnabled : true;
             var modal = getBsModal('sectionEditorModal');
@@ -1328,8 +1576,33 @@
                 return;
             }
 
+            var galleryRemoveBtn = e.target.closest('.js-gallery-remove');
+            if (galleryRemoveBtn) {
+                var remIdx = Number(galleryRemoveBtn.dataset.idx);
+                if (Number.isInteger(remIdx) && remIdx >= 0 && remIdx < gallerySlides.length) {
+                    gallerySlides.splice(remIdx, 1);
+                    renderGalleryGrid();
+                }
+                return;
+            }
+
+            var galleryMoveBtn = e.target.closest('.js-gallery-move');
+            if (galleryMoveBtn) {
+                var mIdx = Number(galleryMoveBtn.dataset.idx);
+                var mDir = Number(galleryMoveBtn.dataset.dir);
+                var targetIdx = mIdx + mDir;
+                if (Number.isInteger(mIdx) && targetIdx >= 0 && targetIdx < gallerySlides.length) {
+                    var tmp = gallerySlides[mIdx];
+                    gallerySlides[mIdx] = gallerySlides[targetIdx];
+                    gallerySlides[targetIdx] = tmp;
+                    renderGalleryGrid();
+                }
+                return;
+            }
+
             var pickerBtn = e.target.closest('.js-open-media-picker');
             if (pickerBtn) {
+                pickerMode = 'input';
                 activePickerTargetId = pickerBtn.dataset.targetInput;
                 var pModal = getBsModal('mediaPickerModal');
                 if (pModal) pModal.show();
@@ -1338,7 +1611,10 @@
 
             var pickCard = e.target.closest('.js-pick-media-item');
             if (pickCard) {
-                if (activePickerTargetId) {
+                if (pickerMode === 'gallery') {
+                    addGallerySlideUrl(pickCard.dataset.url || '');
+                    pickerMode = 'input';
+                } else if (activePickerTargetId) {
                     var target = document.getElementById(activePickerTargetId);
                     if (target) {
                         target.value = pickCard.dataset.url || '';

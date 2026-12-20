@@ -50,21 +50,436 @@
         </div>
     <% } else if (sec.sectionType === 'hero') { %>
         <%
-            const _aboutHeroSrc = sec.imageUrl || '/images/slider/slide-5.jpeg';
-            const _aboutHeroWebp = _webpFn(_aboutHeroSrc);
+            const _galleryFn = typeof getSectionGalleryImages === 'function'
+                ? getSectionGalleryImages
+                : function (s) {
+                    const list = Array.isArray(s.items) ? s.items.filter(Boolean) : [];
+                    return list.length > 0 ? list : (s.imageUrl ? [s.imageUrl] : []);
+                };
+            const _gallerySlides = _galleryFn(sec);
+            const _slides = _gallerySlides.length > 0 ? _gallerySlides : ['/images/slider/slide-5.jpeg'];
+            const _hasMultiple = _slides.length > 1;
+            const _sliderId = 'aboutGallery-' + String(sec.uid || 'banner').replace(/[^a-zA-Z0-9_-]/g, '');
         %>
-        <div class="section-content section-wide section-abs-content rounded-4 col-md-10 offset-lg-2 mx-auto my-2 overflow-hidden" data-cms-uid="<%= sec.uid %>">
-            <picture>
-                <% if (_aboutHeroWebp) { %><source srcset="<%= _aboutHeroWebp %>" type="image/webp"><% } %>
-                <img src="<%= _aboutHeroSrc %>"
-                     alt="<%= sec.title || 'عن الكلية' %>"
-                     width="1200"
-                     height="520"
-                     loading="lazy"
-                     decoding="async"
-                     class="w-100 h-100"
-                     style="object-fit: cover; min-height: 360px;">
-            </picture>
+        <style>
+            .about-gallery-shell {
+                position: relative;
+                height: auto !important;
+                margin: 2.25rem auto !important;
+                background: transparent;
+                overflow: visible !important;
+            }
+            .about-gallery-viewport {
+                position: relative;
+                width: 100%;
+                aspect-ratio: 16 / 7;
+                min-height: 300px;
+                max-height: 540px;
+                border-radius: 1.25rem;
+                overflow: hidden;
+                background: #2C1E14;
+                box-shadow: 0 18px 44px rgba(75, 54, 33, 0.2);
+                border: 1px solid rgba(198, 156, 109, 0.35);
+                touch-action: pan-y;
+                user-select: none;
+            }
+            .about-gallery-track {
+                display: flex;
+                width: 100%;
+                height: 100%;
+                transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+                will-change: transform;
+            }
+            .about-gallery-slide {
+                flex: 0 0 100%;
+                width: 100%;
+                height: 100%;
+                position: relative;
+            }
+            .about-gallery-slide picture,
+            .about-gallery-slide img {
+                display: block;
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                pointer-events: none;
+            }
+            .about-gallery-scrim {
+                position: absolute;
+                inset: 0;
+                pointer-events: none;
+                background: linear-gradient(
+                    to top,
+                    rgba(35, 22, 13, 0.42) 0%,
+                    rgba(35, 22, 13, 0.0) 32%,
+                    rgba(35, 22, 13, 0.14) 100%
+                );
+            }
+            .about-gallery-nav {
+                position: absolute;
+                top: 50%;
+                transform: translateY(-50%);
+                z-index: 4;
+                width: 46px;
+                height: 46px;
+                border-radius: 50%;
+                border: 1px solid rgba(255, 253, 249, 0.45);
+                background: rgba(45, 29, 18, 0.52);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+                color: #FFFDF9;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 1.25rem;
+                cursor: pointer;
+                transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+            }
+            .about-gallery-nav:hover,
+            .about-gallery-nav:focus-visible {
+                background: rgba(75, 54, 33, 0.88);
+                border-color: #C69C6D;
+                transform: translateY(-50%) scale(1.06);
+                outline: none;
+            }
+            .about-gallery-prev { right: 16px; }
+            .about-gallery-next { left: 16px; }
+            .about-gallery-hud {
+                position: absolute;
+                top: 14px;
+                left: 14px;
+                z-index: 4;
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                direction: ltr;
+            }
+            .about-gallery-chip {
+                background: rgba(45, 29, 18, 0.62);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+                border: 1px solid rgba(255, 253, 249, 0.28);
+                color: #FFFDF9;
+                border-radius: 999px;
+                padding: 4px 12px;
+                font-size: 0.78rem;
+                font-weight: 600;
+                letter-spacing: 0.04em;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .about-gallery-toggle {
+                width: 30px;
+                height: 30px;
+                border-radius: 50%;
+                border: 1px solid rgba(255, 253, 249, 0.28);
+                background: rgba(45, 29, 18, 0.62);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+                color: #FFFDF9;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 0.82rem;
+                cursor: pointer;
+                transition: background 0.2s ease, border-color 0.2s ease;
+            }
+            .about-gallery-toggle:hover,
+            .about-gallery-toggle:focus-visible {
+                background: rgba(198, 156, 109, 0.9);
+                border-color: #FFFDF9;
+                color: #2B1C0E;
+                outline: none;
+            }
+            .about-gallery-dots {
+                position: absolute;
+                bottom: 14px;
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 4;
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                padding: 6px 12px;
+                border-radius: 999px;
+                background: rgba(35, 22, 13, 0.42);
+                backdrop-filter: blur(6px);
+                -webkit-backdrop-filter: blur(6px);
+                max-width: calc(100% - 32px);
+                overflow-x: auto;
+            }
+            .about-gallery-dot {
+                width: 9px;
+                height: 9px;
+                border-radius: 999px;
+                border: none;
+                padding: 0;
+                background: rgba(255, 253, 249, 0.48);
+                cursor: pointer;
+                transition: width 0.28s ease, background 0.28s ease;
+                flex-shrink: 0;
+            }
+            .about-gallery-dot.is-active {
+                width: 26px;
+                background: #D7B899;
+            }
+            .about-gallery-thumbs {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                margin-top: 12px;
+                padding: 4px 2px;
+                overflow-x: auto;
+                scrollbar-width: thin;
+            }
+            .about-gallery-thumb {
+                flex: 0 0 auto;
+                width: 82px;
+                height: 52px;
+                border-radius: 10px;
+                overflow: hidden;
+                padding: 0;
+                border: 2px solid transparent;
+                background: #EFE4D6;
+                cursor: pointer;
+                opacity: 0.65;
+                transition: opacity 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+            }
+            .about-gallery-thumb img {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                display: block;
+            }
+            .about-gallery-thumb:hover {
+                opacity: 0.92;
+                transform: translateY(-2px);
+            }
+            .about-gallery-thumb.is-active {
+                opacity: 1;
+                border-color: #C69C6D;
+                box-shadow: 0 4px 12px rgba(75, 54, 33, 0.22);
+            }
+            @media (max-width: 767px) {
+                .about-gallery-viewport {
+                    aspect-ratio: 16 / 10;
+                    min-height: 220px;
+                    border-radius: 1rem;
+                }
+                .about-gallery-nav {
+                    width: 38px;
+                    height: 38px;
+                    font-size: 1rem;
+                }
+                .about-gallery-prev { right: 10px; }
+                .about-gallery-next { left: 10px; }
+                .about-gallery-thumb {
+                    width: 64px;
+                    height: 42px;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .about-gallery-track { transition: none; }
+            }
+        </style>
+        <div class="section-content section-wide section-abs-content rounded-4 col-md-10 offset-lg-2 mx-auto my-2 overflow-hidden about-gallery-shell"
+             data-cms-uid="<%= sec.uid %>"
+             id="<%= _sliderId %>"
+             <% if (_hasMultiple) { %>data-gallery-slider="1" tabindex="0" role="region" aria-roledescription="carousel" aria-label="<%= sec.title || 'معرض صور الكلية' %>"<% } %>>
+            <div class="about-gallery-viewport">
+                <div class="about-gallery-track" dir="ltr">
+                    <% _slides.forEach(function(slideSrc, sIdx) {
+                        const _slideWebp = _webpFn(slideSrc);
+                    %>
+                        <div class="about-gallery-slide"
+                             role="group"
+                             aria-roledescription="slide"
+                             aria-label="<%= (sIdx + 1) + ' / ' + _slides.length %>">
+                            <picture>
+                                <% if (_slideWebp) { %><source srcset="<%= _slideWebp %>" type="image/webp"><% } %>
+                                <img src="<%= slideSrc %>"
+                                     alt="<%= sec.title || 'عن الكلية' %><%= _hasMultiple ? ' - ' + (sIdx + 1) : '' %>"
+                                     width="1200"
+                                     height="520"
+                                     loading="<%= sIdx === 0 ? 'eager' : 'lazy' %>"
+                                     <%= sIdx === 0 ? 'fetchpriority="high"' : '' %>
+                                     decoding="async">
+                            </picture>
+                        </div>
+                    <% }); %>
+                </div>
+                <% if (_hasMultiple) { %>
+                    <div class="about-gallery-scrim"></div>
+                    <div class="about-gallery-hud">
+                        <span class="about-gallery-chip" data-gallery-counter>1 / <%= _slides.length %></span>
+                        <button type="button" class="about-gallery-toggle" data-gallery-toggle aria-label="إيقاف العرض التلقائي">
+                            <i class="bi bi-pause-fill"></i>
+                        </button>
+                    </div>
+                    <button type="button" class="about-gallery-nav about-gallery-prev" data-gallery-prev aria-label="الصورة السابقة">
+                        <i class="bi bi-chevron-right"></i>
+                    </button>
+                    <button type="button" class="about-gallery-nav about-gallery-next" data-gallery-next aria-label="الصورة التالية">
+                        <i class="bi bi-chevron-left"></i>
+                    </button>
+                    <div class="about-gallery-dots" role="tablist" aria-label="التنقل بين الصور">
+                        <% _slides.forEach(function(_s, dIdx) { %>
+                            <button type="button"
+                                    class="about-gallery-dot <%= dIdx === 0 ? 'is-active' : '' %>"
+                                    data-gallery-dot="<%= dIdx %>"
+                                    role="tab"
+                                    aria-selected="<%= dIdx === 0 ? 'true' : 'false' %>"
+                                    aria-label="الانتقال إلى الصورة <%= dIdx + 1 %>"></button>
+                        <% }); %>
+                    </div>
+                <% } %>
+            </div>
+            <% if (_hasMultiple) { %>
+                <div class="about-gallery-thumbs" aria-label="صور المعرض المصغرة">
+                    <% _slides.forEach(function(slideSrc, tIdx) {
+                        const _thumbWebp = (typeof resolveStaticThumbWebpUrl === 'function' && resolveStaticThumbWebpUrl(slideSrc)) || _webpFn(slideSrc) || slideSrc;
+                    %>
+                        <button type="button"
+                                class="about-gallery-thumb <%= tIdx === 0 ? 'is-active' : '' %>"
+                                data-gallery-thumb="<%= tIdx %>"
+                                aria-label="عرض الصورة <%= tIdx + 1 %>">
+                            <img src="<%= _thumbWebp %>" alt="<%= (sec.title || 'صورة') + ' ' + (tIdx + 1) %>" loading="lazy" decoding="async">
+                        </button>
+                    <% }); %>
+                </div>
+                <script>
+                    (function () {
+                        var root = document.getElementById(<%- JSON.stringify(_sliderId) %>);
+                        if (!root || root.dataset.initialized === '1') return;
+                        root.dataset.initialized = '1';
+                        var track = root.querySelector('.about-gallery-track');
+                        var slides = root.querySelectorAll('.about-gallery-slide');
+                        var total = slides.length;
+                        if (!track || total < 2) return;
+
+                        var dots = root.querySelectorAll('[data-gallery-dot]');
+                        var thumbs = root.querySelectorAll('[data-gallery-thumb]');
+                        var counter = root.querySelector('[data-gallery-counter]');
+                        var prevBtn = root.querySelector('[data-gallery-prev]');
+                        var nextBtn = root.querySelector('[data-gallery-next]');
+                        var toggleBtn = root.querySelector('[data-gallery-toggle]');
+                        var viewport = root.querySelector('.about-gallery-viewport');
+                        var index = 0;
+                        var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                        var isPlaying = !reduceMotion;
+                        var timer = null;
+
+                        function render() {
+                            track.style.transform = 'translate3d(' + (-index * 100) + '%, 0, 0)';
+                            if (counter) counter.textContent = (index + 1) + ' / ' + total;
+                            dots.forEach(function (d, i) {
+                                var active = i === index;
+                                d.classList.toggle('is-active', active);
+                                d.setAttribute('aria-selected', active ? 'true' : 'false');
+                            });
+                            thumbs.forEach(function (t, i) {
+                                var active = i === index;
+                                t.classList.toggle('is-active', active);
+                                if (active && t.scrollIntoView) {
+                                    t.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                                }
+                            });
+                        }
+
+                        function goTo(nextIdx) {
+                            index = ((nextIdx % total) + total) % total;
+                            render();
+                        }
+
+                        function stopAuto() {
+                            if (timer) {
+                                clearInterval(timer);
+                                timer = null;
+                            }
+                        }
+
+                        function startAuto() {
+                            stopAuto();
+                            if (!isPlaying || document.hidden) return;
+                            timer = setInterval(function () {
+                                goTo(index + 1);
+                            }, 5000);
+                        }
+
+                        function updateToggleIcon() {
+                            if (!toggleBtn) return;
+                            toggleBtn.setAttribute('aria-label', isPlaying ? 'إيقاف العرض التلقائي' : 'تشغيل العرض التلقائي');
+                            toggleBtn.innerHTML = isPlaying ? '<i class="bi bi-pause-fill"></i>' : '<i class="bi bi-play-fill"></i>';
+                        }
+
+                        if (prevBtn) prevBtn.addEventListener('click', function () { goTo(index - 1); startAuto(); });
+                        if (nextBtn) nextBtn.addEventListener('click', function () { goTo(index + 1); startAuto(); });
+                        dots.forEach(function (d) {
+                            d.addEventListener('click', function () {
+                                goTo(Number(d.dataset.galleryDot) || 0);
+                                startAuto();
+                            });
+                        });
+                        thumbs.forEach(function (t) {
+                            t.addEventListener('click', function () {
+                                goTo(Number(t.dataset.galleryThumb) || 0);
+                                startAuto();
+                            });
+                        });
+                        if (toggleBtn) {
+                            updateToggleIcon();
+                            toggleBtn.addEventListener('click', function () {
+                                isPlaying = !isPlaying;
+                                updateToggleIcon();
+                                if (isPlaying) startAuto(); else stopAuto();
+                            });
+                        }
+
+                        root.addEventListener('mouseenter', stopAuto);
+                        root.addEventListener('mouseleave', startAuto);
+                        root.addEventListener('focusin', stopAuto);
+                        root.addEventListener('focusout', startAuto);
+                        root.addEventListener('keydown', function (e) {
+                            if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(index + 1); startAuto(); }
+                            else if (e.key === 'ArrowRight') { e.preventDefault(); goTo(index - 1); startAuto(); }
+                        });
+                        document.addEventListener('visibilitychange', function () {
+                            if (document.hidden) stopAuto(); else startAuto();
+                        });
+
+                        if (viewport) {
+                            var startX = null;
+                            var deltaX = 0;
+                            viewport.addEventListener('pointerdown', function (e) {
+                                if (e.target.closest('button')) return;
+                                startX = e.clientX;
+                                deltaX = 0;
+                            });
+                            viewport.addEventListener('pointermove', function (e) {
+                                if (startX === null) return;
+                                deltaX = e.clientX - startX;
+                            });
+                            var finishSwipe = function () {
+                                if (startX === null) return;
+                                if (Math.abs(deltaX) > 45) {
+                                    goTo(deltaX > 0 ? index - 1 : index + 1);
+                                    startAuto();
+                                }
+                                startX = null;
+                                deltaX = 0;
+                            };
+                            viewport.addEventListener('pointerup', finishSwipe);
+                            viewport.addEventListener('pointercancel', finishSwipe);
+                            viewport.addEventListener('pointerleave', finishSwipe);
+                        }
+
+                        render();
+                        startAuto();
+                    })();
+                </script>
+            <% } %>
         </div>
     <% } else if (sec.sectionType === 'rich_banner') { %>
         <div class="section section-about-pes" data-cms-uid="<%= sec.uid %>">

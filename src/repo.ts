@@ -106,6 +106,8 @@ import {
   formatExamScopeDisplay,
   formatTimeRangeArabic,
   getArabicDayNameFromIsoDate,
+  normalizeDayOfWeek,
+  parseLegacyTimeRange,
   type ArabicWeekDay,
   type ExamRoundNumber,
   type ExamScope,
@@ -144,6 +146,13 @@ export type HydratedBook = Book & {
 export type HydratedSchedule = Schedule & {
   subject: Subject | null;
   grade: Grade | null;
+  doctorName?: string;
+  room?: string;
+  academicYear?: number;
+  academicYearLabel?: string;
+  status?: LectureStatus;
+  cancelReason?: string | null;
+  notes?: string;
 };
 
 export type HydratedSubject = Subject & {
@@ -215,28 +224,6 @@ function mapBookRow(r: any): HydratedBook {
     id: Number(r.Id),
     title: String(r.Title ?? ''),
     filePath: sanitizeSafeUrl(String(r.FilePath ?? '')),
-    subjectId,
-    gradeId,
-    grade: r.GradeName ? { id: gradeId, name: String(r.GradeName) } : null,
-    subject: r.SubjectName
-      ? {
-          id: subjectId,
-          name: String(r.SubjectName),
-          maxScore: Number(r.SubjectMaxScore ?? 100),
-          minScore: Number(r.SubjectMinScore ?? 50),
-          gradeId,
-        }
-      : null,
-  };
-}
-
-function mapScheduleRow(r: any): HydratedSchedule {
-  const gradeId = Number(r.GradeId);
-  const subjectId = Number(r.SubjectId);
-  return {
-    id: Number(r.Id),
-    day: String(r.Day ?? ''),
-    time: String(r.Time ?? ''),
     subjectId,
     gradeId,
     grade: r.GradeName ? { id: gradeId, name: String(r.GradeName) } : null,
@@ -1319,53 +1306,39 @@ export const repo = {
     const lectureEntries = await this.getLectureScheduleEntries({
       gradeId,
       publishState: 'Published',
-      status: 'Scheduled',
     });
-    if (lectureEntries.length > 0) {
-      const latestYear = Math.max(...lectureEntries.map((e) => e.academicYear));
-      const forLatestYear = lectureEntries.filter((e) => e.academicYear === latestYear);
-      const dayOrder = new Map<string, number>(ARABIC_WEEK_DAYS.map((d, i) => [d, i]));
-      forLatestYear.sort(
-        (a, b) =>
-          (dayOrder.get(a.dayOfWeek) ?? 99) - (dayOrder.get(b.dayOfWeek) ?? 99) ||
-          a.startTime.localeCompare(b.startTime)
-      );
-      return forLatestYear.map((e) => ({
-        id: e.id,
-        day: e.dayOfWeek,
-        time: e.timeDisplay,
-        subjectId: e.subjectId,
-        gradeId: e.gradeId,
-        grade: { id: e.gradeId, name: e.gradeName },
-        subject: {
-          id: e.subjectId,
-          name: e.subjectName,
-          maxScore: 100,
-          minScore: 50,
-          gradeId: e.gradeId,
-        },
-      }));
-    }
+    if (lectureEntries.length === 0) return [];
 
-    if (!isSqlConfigured()) {
-      return store.schedules
-        .filter((s) => s.gradeId === gradeId)
-        .map((s) => store.hydrateSchedule(s));
-    }
-    const pool = await getSqlPool();
-    const res = await pool
-      .request()
-      .input('GradeId', sql.Int, gradeId)
-      .query(`
-        SELECT sc.*, g.Name AS GradeName, s.Name AS SubjectName,
-               s.MaxScore AS SubjectMaxScore, s.MinScore AS SubjectMinScore
-        FROM dbo.Schedules sc
-        LEFT JOIN dbo.Grades g ON sc.GradeId = g.Id
-        LEFT JOIN dbo.Subjects s ON sc.SubjectId = s.Id
-        WHERE sc.GradeId = @GradeId
-        ORDER BY sc.Id
-      `);
-    return res.recordset.map(mapScheduleRow);
+    const latestYear = Math.max(...lectureEntries.map((e) => e.academicYear));
+    const forLatestYear = lectureEntries.filter((e) => e.academicYear === latestYear);
+    const dayOrder = new Map<string, number>(ARABIC_WEEK_DAYS.map((d, i) => [d, i]));
+    forLatestYear.sort(
+      (a, b) =>
+        (dayOrder.get(a.dayOfWeek) ?? 99) - (dayOrder.get(b.dayOfWeek) ?? 99) ||
+        a.startTime.localeCompare(b.startTime)
+    );
+    return forLatestYear.map((e) => ({
+      id: e.id,
+      day: e.dayOfWeek,
+      time: e.timeDisplay,
+      subjectId: e.subjectId,
+      gradeId: e.gradeId,
+      grade: { id: e.gradeId, name: e.gradeName },
+      subject: {
+        id: e.subjectId,
+        name: e.subjectName,
+        maxScore: 100,
+        minScore: 50,
+        gradeId: e.gradeId,
+      },
+      doctorName: e.doctorName,
+      room: e.room,
+      academicYear: e.academicYear,
+      academicYearLabel: e.academicYearLabel,
+      status: e.status,
+      cancelReason: e.cancelReason,
+      notes: e.notes,
+    }));
   },
 
   async getAllStudentGrades(): Promise<HydratedGradeRecord[]> {
@@ -4091,6 +4064,9 @@ export const repo = {
         if (s.stage === 'Draft') {
           if (s.imageUrl === oldUrl) s.imageUrl = input.url;
           if (s.secondaryImageUrl === oldUrl) s.secondaryImageUrl = input.url;
+          if (Array.isArray(s.items) && s.items.includes(oldUrl)) {
+            s.items = s.items.map((item) => (item === oldUrl ? input.url : item));
+          }
         }
       }
       for (const t of store.cmsTeachers) {
@@ -4108,7 +4084,11 @@ export const repo = {
 
       const oldStillReferencedInPublished =
         store.cmsSections.some(
-          (s) => s.stage === 'Published' && (s.imageUrl === oldUrl || s.secondaryImageUrl === oldUrl)
+          (s) =>
+            s.stage === 'Published' &&
+            (s.imageUrl === oldUrl ||
+              s.secondaryImageUrl === oldUrl ||
+              (Array.isArray(s.items) && s.items.includes(oldUrl)))
         ) ||
         store.cmsTeachers.some((t) => t.stage === 'Published' && t.imageUrl === oldUrl) ||
         store.cmsSettings.some((st) => st.publishedValue === oldUrl);
@@ -4153,7 +4133,7 @@ export const repo = {
           WHERE Id = @Id
         `);
 
-      // Update Draft references only
+      // Update Draft references only (including gallery URLs inside ItemsJson)
       await new sql.Request(tx)
         .input('OldUrl', sql.NVarChar(500), oldUrl)
         .input('NewUrl', sql.NVarChar(500), input.url)
@@ -4164,6 +4144,24 @@ export const repo = {
               UpdatedAt = SYSUTCDATETIME()
           WHERE Stage = N'Draft' AND (ImageUrl = @OldUrl OR SecondaryImageUrl = @OldUrl)
         `);
+
+      const draftItemsRes = await new sql.Request(tx)
+        .input('LikeUrl', sql.NVarChar(510), `%${oldUrl}%`)
+        .query(`SELECT Id, ItemsJson FROM dbo.CmsSections WHERE Stage = N'Draft' AND ItemsJson LIKE @LikeUrl`);
+      for (const row of draftItemsRes.recordset) {
+        try {
+          const parsed = JSON.parse(String(row.ItemsJson || '[]'));
+          if (Array.isArray(parsed) && parsed.includes(oldUrl)) {
+            const updatedItems = parsed.map((v) => (v === oldUrl ? input.url : v));
+            await new sql.Request(tx)
+              .input('Id', sql.Int, Number(row.Id))
+              .input('ItemsJson', sql.NVarChar(sql.MAX), JSON.stringify(updatedItems))
+              .query(`UPDATE dbo.CmsSections SET ItemsJson = @ItemsJson, UpdatedAt = SYSUTCDATETIME() WHERE Id = @Id`);
+          }
+        } catch {
+          // Skip malformed JSON
+        }
+      }
 
       await new sql.Request(tx)
         .input('OldUrl', sql.NVarChar(500), oldUrl)
@@ -4186,9 +4184,10 @@ export const repo = {
 
       const refCheck = await new sql.Request(tx)
         .input('OldUrl', sql.NVarChar(500), oldUrl)
+        .input('LikeUrl', sql.NVarChar(510), `%${oldUrl}%`)
         .query(`
           SELECT
-            (SELECT COUNT(*) FROM dbo.CmsSections WHERE Stage = N'Published' AND (ImageUrl = @OldUrl OR SecondaryImageUrl = @OldUrl))
+            (SELECT COUNT(*) FROM dbo.CmsSections WHERE Stage = N'Published' AND (ImageUrl = @OldUrl OR SecondaryImageUrl = @OldUrl OR ItemsJson LIKE @LikeUrl))
             + (SELECT COUNT(*) FROM dbo.CmsTeachers WHERE Stage = N'Published' AND ImageUrl = @OldUrl)
             + (SELECT COUNT(*) FROM dbo.CmsSettings WHERE PublishedValue = @OldUrl) AS RefCount
         `);
@@ -4214,7 +4213,11 @@ export const repo = {
     if (!url) return usages;
     if (!isSqlConfigured()) {
       for (const s of store.cmsSections) {
-        if (s.imageUrl === url || s.secondaryImageUrl === url) {
+        if (
+          s.imageUrl === url ||
+          s.secondaryImageUrl === url ||
+          (Array.isArray(s.items) && s.items.includes(url))
+        ) {
           usages.push(`قسم: ${s.title || s.sectionKey} (${s.stage === 'Draft' ? 'مسودة' : 'منشور'})`);
         }
       }
@@ -4236,10 +4239,11 @@ export const repo = {
     const res = await pool
       .request()
       .input('Url', sql.NVarChar(500), url)
+      .input('LikeUrl', sql.NVarChar(510), `%${url}%`)
       .query(`
         SELECT N'قسم: ' + Title + N' (' + Stage + N')' AS UsageLabel
         FROM dbo.CmsSections
-        WHERE ImageUrl = @Url OR SecondaryImageUrl = @Url
+        WHERE ImageUrl = @Url OR SecondaryImageUrl = @Url OR ItemsJson LIKE @LikeUrl
         UNION
         SELECT N'معلم: ' + Name + N' (' + Stage + N')' AS UsageLabel
         FROM dbo.CmsTeachers
@@ -9889,7 +9893,79 @@ async function ensureSchedulesSchema(): Promise<void> {
             CREATE NONCLUSTERED INDEX IX_ScheduleAuditLogs_TypeYear
                 ON dbo.ScheduleAuditLogs (ScheduleType, AcademicYear, PerformedAtUtc DESC);
         END;
+
+        IF OBJECT_ID('dbo.LectureScheduleEntries', 'U') IS NOT NULL
+           AND OBJECT_ID('dbo.LectureScheduleEntries_YearBackup_2025_2026', 'U') IS NULL
+        BEGIN
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            CREATE TABLE dbo.LectureScheduleEntries_YearBackup_2025_2026 (
+                BackupId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_LectureYearBackup_2025 PRIMARY KEY,
+                LectureEntryId INT NOT NULL,
+                PreviousAcademicYear INT NULL,
+                ReconciledAcademicYear INT NOT NULL,
+                GradeId INT NOT NULL,
+                SubjectId INT NOT NULL,
+                DoctorId INT NOT NULL,
+                DayOfWeek NVARCHAR(30) NOT NULL,
+                StartTime NVARCHAR(10) NOT NULL,
+                EndTime NVARCHAR(10) NOT NULL,
+                MigrationBatch NVARCHAR(64) NOT NULL,
+                BackedUpAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LectureYearBackup_2025_AtUtc DEFAULT (SYSUTCDATETIME())
+            );
+
+            INSERT INTO dbo.LectureScheduleEntries_YearBackup_2025_2026 (
+                LectureEntryId, PreviousAcademicYear, ReconciledAcademicYear,
+                GradeId, SubjectId, DoctorId, DayOfWeek, StartTime, EndTime, MigrationBatch
+            )
+            SELECT
+                l.Id, l.AcademicYear, 2025,
+                l.GradeId, l.SubjectId, l.DoctorId, l.DayOfWeek, l.StartTime, l.EndTime,
+                N'LECTURES_ASSIGN_2025_2026'
+            FROM dbo.LectureScheduleEntries l
+            WHERE l.AcademicYear IS NULL OR l.AcademicYear <> 2025;
+
+            DECLARE @UpdatedLectures INT = @@ROWCOUNT;
+
+            IF @UpdatedLectures > 0
+            BEGIN
+                UPDATE dbo.LectureScheduleEntries
+                SET AcademicYear = 2025
+                WHERE AcademicYear IS NULL OR AcademicYear <> 2025;
+
+                INSERT INTO dbo.ScheduleAuditLogs (
+                    ScheduleType, EntityId, AcademicYear, Action, Summary, DetailsJson, PerformedByUserId, PerformedByName
+                )
+                VALUES (
+                    N'Lecture', 0, 2025, N'Update',
+                    N'تم إسناد جداول المحاضرات الحالية إلى العام الدراسي 2025/2026',
+                    CONCAT(N'{"updatedCount":', @UpdatedLectures, N',"batch":"LECTURES_ASSIGN_2025_2026"}'),
+                    NULL, N'النظام'
+                );
+            END;
+
+            COMMIT TRANSACTION;
+        END;
       `);
+
+      await pool.request().query(`
+        IF OBJECT_ID('dbo.LegacySchedulesMigration_2025_2026', 'U') IS NULL
+        BEGIN
+            CREATE TABLE dbo.LegacySchedulesMigration_2025_2026 (
+                LegacyScheduleId INT NOT NULL CONSTRAINT PK_LegacySchedulesMigration_2025 PRIMARY KEY,
+                NewLectureEntryId INT NULL,
+                LegacyDay NVARCHAR(100) NULL,
+                LegacyTime NVARCHAR(200) NULL,
+                GradeId INT NULL,
+                SubjectId INT NULL,
+                Notes NVARCHAR(400) NULL,
+                MigratedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LegacySchedulesMigration_AtUtc DEFAULT (SYSUTCDATETIME())
+            );
+        END;
+      `);
+
+      await migrateLegacySchedulesToLectureEntries(pool);
 
       schedulesSchemaEnsured = true;
     })().catch((err) => {
@@ -9899,5 +9975,171 @@ async function ensureSchedulesSchema(): Promise<void> {
   }
   await schedulesSchemaPromise;
 }
+
+async function migrateLegacySchedulesToLectureEntries(pool: sql.ConnectionPool): Promise<void> {
+  const tableCheck = await pool
+    .request()
+    .query(`SELECT OBJECT_ID('dbo.Schedules', 'U') AS LegacyTableId`);
+  if (!tableCheck.recordset[0]?.LegacyTableId) {
+    return;
+  }
+
+  const unmigrated = await pool.request().query(`
+    SELECT sc.Id, sc.Day, sc.Time, sc.SubjectId, sc.GradeId,
+           s.Id AS ResolvedSubjectId, s.GradeId AS SubjectGradeId,
+           gDirect.Id AS DirectGradeId, gSubject.Id AS FallbackGradeId
+    FROM dbo.Schedules sc
+    LEFT JOIN dbo.Subjects s ON sc.SubjectId = s.Id
+    LEFT JOIN dbo.Grades gDirect ON sc.GradeId = gDirect.Id
+    LEFT JOIN dbo.Grades gSubject ON s.GradeId = gSubject.Id
+    WHERE NOT EXISTS (
+      SELECT 1 FROM dbo.LegacySchedulesMigration_2025_2026 m WHERE m.LegacyScheduleId = sc.Id
+    )
+    ORDER BY sc.Id ASC
+  `);
+
+  if (unmigrated.recordset.length === 0) {
+    return;
+  }
+
+  const docRes = await pool.request().query(`
+    SELECT TOP 1 Id
+    FROM dbo.Users
+    ORDER BY CASE WHEN RoleId = 2 THEN 0 WHEN RoleId = 1 THEN 1 ELSE 2 END, Id ASC
+  `);
+  const fallbackDoctorId = docRes.recordset[0]?.Id ? Number(docRes.recordset[0].Id) : null;
+  if (!fallbackDoctorId) {
+    return;
+  }
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    const existingRes = await new sql.Request(tx).query(`
+      SELECT Id, GradeId, SubjectId, DayOfWeek, StartTime, EndTime
+      FROM dbo.LectureScheduleEntries
+      WHERE AcademicYear = 2025
+        AND Status <> N'Cancelled'
+        AND PublishState <> N'Archived'
+    `);
+    const existingByKey = new Map<string, number>();
+    for (const r of existingRes.recordset) {
+      const k = `${Number(r.GradeId)}|${Number(r.SubjectId)}|${String(r.DayOfWeek)}|${String(r.StartTime)}|${String(r.EndTime)}`;
+      if (!existingByKey.has(k)) {
+        existingByKey.set(k, Number(r.Id));
+      }
+    }
+
+    let importedCount = 0;
+
+    for (const row of unmigrated.recordset) {
+      const legacyId = Number(row.Id);
+      const rawDay = String(row.Day ?? '').trim();
+      const rawTime = String(row.Time ?? '').trim();
+      const subjectId = row.ResolvedSubjectId ? Number(row.ResolvedSubjectId) : null;
+      const gradeId = row.DirectGradeId
+        ? Number(row.DirectGradeId)
+        : row.FallbackGradeId
+          ? Number(row.FallbackGradeId)
+          : null;
+
+      if (!subjectId || !gradeId) {
+        await new sql.Request(tx)
+          .input('LegacyScheduleId', sql.Int, legacyId)
+          .input('NewLectureEntryId', sql.Int, null)
+          .input('LegacyDay', sql.NVarChar(100), rawDay.slice(0, 100))
+          .input('LegacyTime', sql.NVarChar(200), rawTime.slice(0, 200))
+          .input('GradeId', sql.Int, row.GradeId !== null && row.GradeId !== undefined ? Number(row.GradeId) : null)
+          .input('SubjectId', sql.Int, row.SubjectId !== null && row.SubjectId !== undefined ? Number(row.SubjectId) : null)
+          .input('Notes', sql.NVarChar(400), 'تخطي: المادة أو الفرقة غير موجودة')
+          .query(`
+            INSERT INTO dbo.LegacySchedulesMigration_2025_2026
+              (LegacyScheduleId, NewLectureEntryId, LegacyDay, LegacyTime, GradeId, SubjectId, Notes)
+            VALUES
+              (@LegacyScheduleId, @NewLectureEntryId, @LegacyDay, @LegacyTime, @GradeId, @SubjectId, @Notes)
+          `);
+        continue;
+      }
+
+      const normalizedDay = normalizeDayOfWeek(rawDay);
+      const dayOfWeek: ArabicWeekDay = normalizedDay ?? 'السبت';
+      const { startTime, endTime, preservedNote } = parseLegacyTimeRange(rawTime);
+      const notesParts: string[] = [];
+      if (!normalizedDay && rawDay) notesParts.push(`اليوم الأصلي: ${rawDay}`);
+      if (preservedNote) notesParts.push(preservedNote);
+      const notes = notesParts.join(' · ').slice(0, 500);
+
+      const dedupKey = `${gradeId}|${subjectId}|${dayOfWeek}|${startTime}|${endTime}`;
+      let entryId = existingByKey.get(dedupKey) ?? null;
+
+      if (!entryId) {
+        const insertRes = await new sql.Request(tx)
+          .input('GradeId', sql.Int, gradeId)
+          .input('AcademicYear', sql.Int, 2025)
+          .input('SubjectId', sql.Int, subjectId)
+          .input('DoctorId', sql.Int, fallbackDoctorId)
+          .input('DayOfWeek', sql.NVarChar(30), dayOfWeek)
+          .input('StartTime', sql.NVarChar(10), startTime)
+          .input('EndTime', sql.NVarChar(10), endTime)
+          .input('Room', sql.NVarChar(150), 'قاعة المحاضرات الرئيسية')
+          .input('Notes', sql.NVarChar(500), notes)
+          .query(`
+            INSERT INTO dbo.LectureScheduleEntries (
+              GradeId, AcademicYear, SubjectId, DoctorId, DayOfWeek, StartTime, EndTime, Room, Notes,
+              Status, CancelReason, PublishState, IsPublished,
+              CreatedByUserId, CreatedByName, CreatedAtUtc,
+              PublishedByUserId, PublishedByName, PublishedAtUtc
+            )
+            OUTPUT INSERTED.Id AS NewId
+            VALUES (
+              @GradeId, @AcademicYear, @SubjectId, @DoctorId, @DayOfWeek, @StartTime, @EndTime, @Room, @Notes,
+              N'Scheduled', NULL, N'Published', 1,
+              NULL, N'النظام (ترحيل تلقائي)', SYSUTCDATETIME(),
+              NULL, N'النظام (ترحيل تلقائي)', SYSUTCDATETIME()
+            )
+          `);
+        entryId = Number(insertRes.recordset[0]?.NewId);
+        existingByKey.set(dedupKey, entryId);
+        importedCount++;
+      }
+
+      await new sql.Request(tx)
+        .input('LegacyScheduleId', sql.Int, legacyId)
+        .input('NewLectureEntryId', sql.Int, entryId)
+        .input('LegacyDay', sql.NVarChar(100), rawDay.slice(0, 100))
+        .input('LegacyTime', sql.NVarChar(200), rawTime.slice(0, 200))
+        .input('GradeId', sql.Int, gradeId)
+        .input('SubjectId', sql.Int, subjectId)
+        .input('Notes', sql.NVarChar(400), 'تم الربط بجدول 2025/2026 بنجاح')
+        .query(`
+          INSERT INTO dbo.LegacySchedulesMigration_2025_2026
+            (LegacyScheduleId, NewLectureEntryId, LegacyDay, LegacyTime, GradeId, SubjectId, Notes)
+          VALUES
+            (@LegacyScheduleId, @NewLectureEntryId, @LegacyDay, @LegacyTime, @GradeId, @SubjectId, @Notes)
+        `);
+    }
+
+    if (importedCount > 0) {
+      await new sql.Request(tx)
+        .input('DetailsJson', sql.NVarChar(sql.MAX), JSON.stringify({ importedCount, batch: 'LEGACY_SCHEDULES_2025_2026' }))
+        .query(`
+          INSERT INTO dbo.ScheduleAuditLogs (
+            ScheduleType, EntityId, AcademicYear, Action, Summary, DetailsJson, PerformedByUserId, PerformedByName
+          )
+          VALUES (
+            N'Lecture', 0, 2025, N'Create',
+            N'تم ربط واستيراد جداول المحاضرات المسجلة مسبقاً إلى لوحة تحكم الإدارة للعام 2025/2026',
+            @DetailsJson, NULL, N'النظام'
+          )
+        `);
+    }
+
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback();
+    throw err;
+  }
+}
+
 
 

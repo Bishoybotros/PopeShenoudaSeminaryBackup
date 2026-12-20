@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import { normalizeDayOfWeek, parseLegacyTimeRange } from '../src/scheduleHelper.js';
 import { store } from '../src/store.js';
 
 let server: http.Server;
@@ -919,6 +920,125 @@ describe('Academic Timetables & Exam Schedules Management', () => {
         cookie: doctorCookie,
       });
       assert.equal(idorDoctor.status, 403);
+    });
+  });
+
+  describe('Part 3: Legacy Schedule Parsing & Admin-Student Dashboard Connection', () => {
+    before(() => {
+      for (let i = store.lectureScheduleEntries.length - 1; i >= 0; i--) {
+        if (store.lectureScheduleEntries[i]!.academicYear >= TEST_YEAR) {
+          store.lectureScheduleEntries.splice(i, 1);
+        }
+      }
+      for (let i = store.examinationScheduleEntries.length - 1; i >= 0; i--) {
+        if (store.examinationScheduleEntries[i]!.academicYear >= TEST_YEAR) {
+          store.examinationScheduleEntries.splice(i, 1);
+        }
+      }
+    });
+
+    it('parses Arabic and 24-hour legacy schedule times and day names accurately', () => {
+      assert.equal(normalizeDayOfWeek('يوم السبت'), 'السبت');
+      assert.equal(normalizeDayOfWeek('احد'), 'الأحد');
+      assert.equal(normalizeDayOfWeek('Friday'), 'الجمعة');
+
+      const pmRange = parseLegacyTimeRange('05:00 - 06:30 م');
+      assert.equal(pmRange.startTime, '17:00');
+      assert.equal(pmRange.endTime, '18:30');
+      assert.equal(pmRange.preservedNote, '');
+
+      const crossNoon = parseLegacyTimeRange('11:00 ص - 01:00 م');
+      assert.equal(crossNoon.startTime, '11:00');
+      assert.equal(crossNoon.endTime, '13:00');
+
+      const arabicDigits = parseLegacyTimeRange('٠٧:٠٠ - ٠٨:٣٠ م');
+      assert.equal(arabicDigits.startTime, '19:00');
+      assert.equal(arabicDigits.endTime, '20:30');
+
+      const singleTime = parseLegacyTimeRange('05:00 م');
+      assert.equal(singleTime.startTime, '17:00');
+      assert.equal(singleTime.endTime, '18:30');
+
+      const textOnly = parseLegacyTimeRange('بعد العشية');
+      assert.equal(textOnly.startTime, '17:00');
+      assert.equal(textOnly.endTime, '18:30');
+      assert.ok(textOnly.preservedNote.includes('بعد العشية'));
+    });
+
+    it('defaults Admin Weekly Schedule to show all grade levels and reflects Admin changes immediately on Student Dashboard', async () => {
+      // Opening /Admin/Schedules/Weekly without gradeId defaults to "جميع الفرق"
+      const weeklyDefault = await request('/Admin/Schedules/Weekly?year=2025', { cookie: adminCookie });
+      assert.equal(weeklyDefault.status, 200);
+      assert.ok(weeklyDefault.body.includes('جميع الفرق'));
+      assert.ok(weeklyDefault.body.includes('قاعة البابا شنودة الكبرى'));
+
+      // Student Dashboard displays Admin-managed 2025/2026 published lectures (with room & doctor) and exam count badge
+      const stuDashBefore = await request('/Student/Dashboard', { cookie: studentCookie });
+      assert.equal(stuDashBefore.status, 200);
+      assert.ok(stuDashBefore.body.includes('جدولي الأسبوعي'));
+      assert.ok(stuDashBefore.body.includes('قاعة البابا شنودة الكبرى'));
+      assert.ok(stuDashBefore.body.includes('2025/2026'));
+
+      // Admin adds a Grade 1 Friday lecture as Draft for 2025 -> hidden on Student Dashboard until published
+      const draftRes = await postJson(
+        '/Admin/Schedules/Weekly/Save',
+        {
+          academicYear: 2025,
+          gradeId: 1,
+          subjectId: g1SubC.id,
+          doctorId: 5,
+          dayOfWeek: 'الجمعة',
+          startTime: '18:00',
+          endTime: '19:30',
+          room: 'قاعة التحكم الإداري 2025',
+          publishState: 'Draft',
+        },
+        adminCookie
+      );
+      assert.equal(draftRes.status, 201);
+      const addedId = JSON.parse(draftRes.body).entry.id;
+
+      try {
+        const stuDraftCheck = await request('/Student/Dashboard', { cookie: studentCookie });
+        assert.equal(stuDraftCheck.body.includes('قاعة التحكم الإداري 2025'), false);
+
+        // Publish -> now visible on Student Dashboard AND Student Timetable
+        const pubRes = await postJson(
+          '/Admin/Schedules/Weekly/PublishState',
+          { id: addedId, publishState: 'Published' },
+          adminCookie
+        );
+        assert.equal(pubRes.status, 200);
+
+        const stuPubCheck = await request('/Student/Dashboard', { cookie: studentCookie });
+        assert.ok(stuPubCheck.body.includes('قاعة التحكم الإداري 2025'));
+
+        // Cancel -> visible with cancellation notice on Student Dashboard
+        const cancelRes = await postJson(
+          '/Admin/Schedules/Weekly/Cancel',
+          { id: addedId, status: 'Cancelled', cancelReason: 'مؤتمر كنسي طارئ' },
+          adminCookie
+        );
+        assert.equal(cancelRes.status, 200);
+
+        const stuCancelCheck = await request('/Student/Dashboard', { cookie: studentCookie });
+        assert.ok(stuCancelCheck.body.includes('مؤتمر كنسي طارئ'));
+        assert.ok(stuCancelCheck.body.includes('ملغاة'));
+
+        // Delete -> removed from Student Dashboard
+        const delRes = await postJson(
+          '/Admin/Schedules/Weekly/Delete',
+          { id: addedId },
+          adminCookie
+        );
+        assert.equal(delRes.status, 200);
+
+        const stuAfterDelete = await request('/Student/Dashboard', { cookie: studentCookie });
+        assert.equal(stuAfterDelete.body.includes('قاعة التحكم الإداري 2025'), false);
+      } finally {
+        const idx = store.lectureScheduleEntries.findIndex((e) => e.id === addedId);
+        if (idx !== -1) store.lectureScheduleEntries.splice(idx, 1);
+      }
     });
   });
 });

@@ -24,8 +24,41 @@ import type { HydratedUser } from './repo.js';
 
 const bidi = bidiFactory();
 
-const FONT_REGULAR_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-const FONT_BOLD_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
+export function resolvePdfFontPaths(): { regular: string | null; bold: string | null } {
+  const baseDir = typeof __dirname === 'string' ? __dirname : process.cwd();
+  const regularCandidates = [
+    path.resolve(process.cwd(), 'assets/fonts/Alexandria-Regular.ttf'),
+    path.resolve(baseDir, '..', 'assets/fonts/Alexandria-Regular.ttf'),
+    path.resolve(baseDir, '..', '..', 'assets/fonts/Alexandria-Regular.ttf'),
+    path.resolve(process.cwd(), 'wwwroot/fonts/Alexandria-Regular.ttf'),
+    path.resolve(process.cwd(), 'assets/fonts/DejaVuSans.ttf'),
+    path.resolve(baseDir, '..', 'assets/fonts/DejaVuSans.ttf'),
+    path.resolve(baseDir, '..', '..', 'assets/fonts/DejaVuSans.ttf'),
+    path.resolve(process.cwd(), 'wwwroot/fonts/DejaVuSans.ttf'),
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+  ];
+  const boldCandidates = [
+    path.resolve(process.cwd(), 'assets/fonts/Alexandria-Bold.ttf'),
+    path.resolve(baseDir, '..', 'assets/fonts/Alexandria-Bold.ttf'),
+    path.resolve(baseDir, '..', '..', 'assets/fonts/Alexandria-Bold.ttf'),
+    path.resolve(process.cwd(), 'wwwroot/fonts/Alexandria-Bold.ttf'),
+    path.resolve(process.cwd(), 'assets/fonts/DejaVuSans-Bold.ttf'),
+    path.resolve(baseDir, '..', 'assets/fonts/DejaVuSans-Bold.ttf'),
+    path.resolve(baseDir, '..', '..', 'assets/fonts/DejaVuSans-Bold.ttf'),
+    path.resolve(process.cwd(), 'wwwroot/fonts/DejaVuSans-Bold.ttf'),
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+  ];
+
+  const regular = regularCandidates.find((p) => fs.existsSync(p)) ?? null;
+  const bold = boldCandidates.find((p) => fs.existsSync(p)) ?? regular;
+  return { regular, bold };
+}
 
 export interface ReportGradeRow {
   index: number;
@@ -337,7 +370,7 @@ export function containsArabicText(text: string): boolean {
 }
 
 export function shapeVisualRtl(text: string): string {
-  const clean = String(text ?? '').replace(/[\u200E\u200F\u202A-\u202E]/g, '');
+  const clean = String(text ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200E\u200F\u202A-\u202E]/g, '');
   if (!clean) return '';
   if (!containsArabicText(clean)) {
     return clean;
@@ -353,7 +386,7 @@ interface VisualBidiRun {
 }
 
 export function splitVisualBidiRuns(logicalLine: string): VisualBidiRun[] {
-  const clean = String(logicalLine ?? '').replace(/[\u200E\u200F\u202A-\u202E]/g, '');
+  const clean = String(logicalLine ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200E\u200F\u202A-\u202E]/g, '');
   if (!clean) return [];
   if (!containsArabicText(clean)) {
     return [{ text: clean, isRtl: false }];
@@ -533,27 +566,46 @@ async function loadOptimizedPdfImage(
   const cached = pdfAssetCache.get(cacheKey);
   if (cached) return cached;
 
-  const srcBuf = await fs.promises.readFile(resolvedPath);
-  const pipeline = sharp(srcBuf, { failOn: 'none' }).rotate().resize({
-    width: maxWidth,
-    height: maxHeight,
-    fit: 'inside',
-    withoutEnlargement: true,
-  });
+  try {
+    const srcBuf = await fs.promises.readFile(resolvedPath);
+    let data: Buffer;
+    let width = maxWidth;
+    let height = maxHeight;
 
-  const { data, info } = asJpeg
-    ? await pipeline.flatten({ background: '#FAF5EE' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer({ resolveWithObject: true })
-    : await pipeline.png({ compressionLevel: 9, palette: true }).toBuffer({ resolveWithObject: true });
+    try {
+      const pipeline = sharp(srcBuf, { failOn: 'none' }).rotate().resize({
+        width: maxWidth,
+        height: maxHeight,
+        fit: 'inside',
+        withoutEnlargement: true,
+      });
 
-  const item: CachedPdfImage = {
-    buffer: data,
-    width: info.width || maxWidth,
-    height: info.height || maxHeight,
-  };
-  if (pdfAssetCache.size < 32) {
-    pdfAssetCache.set(cacheKey, item);
+      const out = asJpeg
+        ? await pipeline.flatten({ background: '#FAF5EE' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer({ resolveWithObject: true })
+        : await pipeline.png({ compressionLevel: 9, palette: true }).toBuffer({ resolveWithObject: true });
+
+      data = out.data;
+      width = out.info.width || maxWidth;
+      height = out.info.height || maxHeight;
+    } catch (sharpErr) {
+      const isPng = srcBuf.length > 8 && srcBuf[0] === 0x89 && srcBuf[1] === 0x50 && srcBuf[2] === 0x4e && srcBuf[3] === 0x47;
+      const isJpg = srcBuf.length > 3 && srcBuf[0] === 0xff && srcBuf[1] === 0xd8;
+      if (!isPng && !isJpg) {
+        console.warn('Skipping incompatible PDF header image:', resolvedPath, sharpErr);
+        return null;
+      }
+      data = srcBuf;
+    }
+
+    const item: CachedPdfImage = { buffer: data, width, height };
+    if (pdfAssetCache.size < 32) {
+      pdfAssetCache.set(cacheKey, item);
+    }
+    return item;
+  } catch (err) {
+    console.warn('Unable to load PDF brand image:', resolvedPath, err);
+    return null;
   }
-  return item;
 }
 
 function fitWithin(
@@ -608,8 +660,14 @@ export async function generateStudentAcademicReportPdf(
     },
   });
 
-  doc.registerFont('Body', FONT_REGULAR_PATH);
-  doc.registerFont('Bold', FONT_BOLD_PATH);
+  const fonts = resolvePdfFontPaths();
+  if (fonts.regular) {
+    doc.registerFont('Body', fonts.regular);
+    doc.registerFont('Bold', fonts.bold || fonts.regular);
+  } else {
+    doc.registerFont('Body', 'Helvetica');
+    doc.registerFont('Bold', 'Helvetica-Bold');
+  }
 
   const chunks: Buffer[] = [];
   doc.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -623,14 +681,31 @@ export async function generateStudentAcademicReportPdf(
   const CONTENT_W = RIGHT - LEFT; // 531.28
   const PAGE_BOTTOM_LIMIT = 782;
 
+  const safeDrawPdfImage = (
+    img: CachedPdfImage | null,
+    x: number,
+    y: number,
+    maxW: number,
+    maxH: number,
+    centerInW?: number
+  ): { w: number; h: number } | null => {
+    if (!img) return null;
+    const fitted = fitWithin(img.width, img.height, maxW, maxH);
+    const drawX = centerInW !== undefined ? x + (centerInW - fitted.w) / 2 : x;
+    try {
+      doc.image(img.buffer, drawX, y, { width: fitted.w, height: fitted.h });
+      return fitted;
+    } catch (imgErr) {
+      console.warn('Skipping incompatible PDF image during draw:', imgErr);
+      return null;
+    }
+  };
+
   const drawHeaderBanner = (compact = false) => {
     if (compact) {
       doc.save();
       doc.roundedRect(LEFT, 24, CONTENT_W, 42, 6).fillAndStroke(PALETTE.creamBg, PALETTE.gold);
-      if (logoImg) {
-        const fitted = fitWithin(logoImg.width, logoImg.height, 30, 30);
-        doc.image(logoImg.buffer, RIGHT - 40, 30, { width: fitted.w, height: fitted.h });
-      }
+      safeDrawPdfImage(logoImg, RIGHT - 40, 30, 30, 30);
       doc.font('Bold').fontSize(10.5).fillColor(PALETTE.walnutDark);
       drawBidiText(
         doc,
@@ -658,7 +733,7 @@ export async function generateStudentAcademicReportPdf(
       const fitted = fitWithin(rightFatherImg.width, rightFatherImg.height, 74, 92);
       const px = RIGHT - 10 - fitted.w;
       const py = boxTop + (boxH - fitted.h) / 2;
-      doc.image(rightFatherImg.buffer, px, py, { width: fitted.w, height: fitted.h });
+      safeDrawPdfImage(rightFatherImg, px, py, 74, 92);
     }
 
     // Left portrait: H.H. Pope Tawadros II (matching homepage RTL left col)
@@ -666,7 +741,7 @@ export async function generateStudentAcademicReportPdf(
       const fitted = fitWithin(leftFatherImg.width, leftFatherImg.height, 74, 92);
       const px = LEFT + 10;
       const py = boxTop + (boxH - fitted.h) / 2;
-      doc.image(leftFatherImg.buffer, px, py, { width: fitted.w, height: fitted.h });
+      safeDrawPdfImage(leftFatherImg, px, py, 74, 92);
     }
 
     // Center college logo & official bilingual titles
@@ -674,11 +749,9 @@ export async function generateStudentAcademicReportPdf(
     const centerW = CONTENT_W - 184;
     let cy = boxTop + 8;
 
-    if (logoImg) {
-      const fittedLogo = fitWithin(logoImg.width, logoImg.height, 50, 50);
-      const lx = centerX + (centerW - fittedLogo.w) / 2;
-      doc.image(logoImg.buffer, lx, cy, { width: fittedLogo.w, height: fittedLogo.h });
-      cy += fittedLogo.h + 4;
+    const drawnLogo = safeDrawPdfImage(logoImg, centerX, cy, 50, 50, centerW);
+    if (drawnLogo) {
+      cy += drawnLogo.h + 4;
     }
 
     doc.font('Bold').fontSize(11.5).fillColor(PALETTE.walnutDark);

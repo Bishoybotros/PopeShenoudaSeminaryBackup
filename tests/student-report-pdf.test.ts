@@ -6,6 +6,7 @@ delete process.env.DB_USER;
 delete process.env.DB_PASSWORD;
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
@@ -16,6 +17,7 @@ import {
   buildReportDownloadFilename,
   buildStudentAcademicReportData,
   generateStudentAcademicReportPdf,
+  resolvePdfFontPaths,
   shapeVisualRtl,
 } from '../src/studentReportPdf.js';
 
@@ -270,6 +272,35 @@ describe('Student Academic Grades Report & PDF Download', () => {
     const fn = buildReportDownloadFilename(data.studentName, data.studentCode, data.selectedYearLabel);
     assert.ok(fn.asciiFallback.endsWith('.pdf'));
     assert.ok(fn.utf8Filename.includes(data.studentName.split(' ')[0]));
+
+    const pdfBuf = await generateStudentAcademicReportPdf(data);
+    assert.equal(pdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+  });
+
+  it('5. Resolves bundled Alexandria TTF fonts inside workspace assets and survives non-existent branding paths & control characters', async () => {
+    const fonts = resolvePdfFontPaths();
+    assert.ok(fonts.regular, 'Expected regular PDF font path to resolve');
+    assert.ok(fonts.bold, 'Expected bold PDF font path to resolve');
+    assert.ok(fonts.regular!.endsWith('assets/fonts/Alexandria-Regular.ttf'));
+    assert.ok(fonts.bold!.endsWith('assets/fonts/Alexandria-Bold.ttf'));
+    assert.equal(fs.existsSync(fonts.regular!), true);
+    assert.equal(fs.existsSync(fonts.bold!), true);
+
+    const student = (await repo.getUserById(2))!;
+    const siteSettings = await repo.getCmsSettings('Published');
+    const data = buildStudentAcademicReportData({
+      student: { ...student, fullName: 'طالب\u0007 اختبار\u200F' },
+      allGrades: [],
+      promotionHistory: [],
+      yearHistory: [],
+      requestedYear: null,
+      siteSettings: {
+        ...siteSettings,
+        header_logo_url: '/CmsMedia/nonexistent-logo.png',
+        header_left_image_url: '/images/does-not-exist-left.png',
+        header_right_image_url: '/images/does-not-exist-right.png',
+      },
+    });
 
     const pdfBuf = await generateStudentAcademicReportPdf(data);
     assert.equal(pdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');

@@ -179,8 +179,8 @@ router.get('/Admin/Schedules/Weekly', requireScheduleRoles('Admin'), async (req,
 
     const yearOptions = buildScheduleAcademicYearChoices(distinctYears);
     const selectedYear = parseViewYearFilter(req.query.year, DEFAULT_LEGACY_ACADEMIC_YEAR)!;
-    const rawGradeId = String(req.query.gradeId ?? '1').trim();
-    const selectedGradeId = rawGradeId === 'all' ? null : parsePositiveInt(rawGradeId) ?? 1;
+    const rawGradeId = String(req.query.gradeId ?? 'all').trim();
+    const selectedGradeId = rawGradeId === 'all' ? null : parsePositiveInt(rawGradeId) ?? null;
     const doctorFilterId = parsePositiveInt(req.query.doctorId);
     const dayFilter = normalizeDayOfWeek(req.query.dayOfWeek);
     const rawPub = String(req.query.publishState ?? 'all').trim();

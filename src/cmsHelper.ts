@@ -208,6 +208,32 @@ export function parseSectionListItems(raw: unknown): string[] {
     .slice(0, 40);
 }
 
+export function getSectionGalleryImages(
+  sec: Pick<CmsSection, 'imageUrl' | 'items'>
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  if (Array.isArray(sec.items)) {
+    for (const raw of sec.items) {
+      const clean = sanitizeCmsImageUrl(raw);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+  }
+
+  if (out.length === 0) {
+    const primary = sanitizeCmsImageUrl(sec.imageUrl);
+    if (primary) {
+      out.push(primary);
+    }
+  }
+
+  return out;
+}
+
 export function formatSectionTypeLabel(type: CmsSectionType): string {
   switch (type) {
     case 'hero':

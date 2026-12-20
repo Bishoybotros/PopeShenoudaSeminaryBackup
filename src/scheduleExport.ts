@@ -1,4 +1,3 @@
-import fs from 'fs';
 import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import { formatAcademicYearLabel } from './gradesHelper.js';
@@ -12,10 +11,7 @@ import {
   type HydratedExaminationScheduleEntry,
   type HydratedLectureScheduleEntry,
 } from './scheduleHelper.js';
-import { splitVisualBidiRuns } from './studentReportPdf.js';
-
-const FONT_REGULAR_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-const FONT_BOLD_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
+import { resolvePdfFontPaths, splitVisualBidiRuns } from './studentReportPdf.js';
 
 function containsArabic(text: string): boolean {
   return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text);
@@ -233,12 +229,15 @@ function createArabicPdfDoc(layout: 'landscape' | 'portrait' = 'landscape'): PDF
     layout,
     margin: 32,
   });
-  const hasRegular = fs.existsSync(FONT_REGULAR_PATH);
-  const hasBold = fs.existsSync(FONT_BOLD_PATH);
-  if (hasRegular) doc.registerFont('ArRegular', FONT_REGULAR_PATH);
-  if (hasBold) doc.registerFont('ArBold', FONT_BOLD_PATH);
-  else if (hasRegular) doc.registerFont('ArBold', FONT_REGULAR_PATH);
-  if (hasRegular) doc.font('ArRegular');
+  const fonts = resolvePdfFontPaths();
+  if (fonts.regular) {
+    doc.registerFont('ArRegular', fonts.regular);
+    doc.registerFont('ArBold', fonts.bold || fonts.regular);
+  } else {
+    doc.registerFont('ArRegular', 'Helvetica');
+    doc.registerFont('ArBold', 'Helvetica-Bold');
+  }
+  doc.font('ArRegular');
   return doc;
 }
 

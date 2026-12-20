@@ -477,7 +477,9 @@
                             <div class="icon icon-blue"><i class="bi bi-calendar-week-fill"></i></div>
                             <div>
                                 <h5 class="mb-1">جدولي الأسبوعي</h5>
-                                <span class="schedule-subtitle">المحاضرات والمواعيد الدراسية</span>
+                                <span class="schedule-subtitle">
+                                    المحاضرات والمواعيد الدراسية · <span class="tabular-nums"><%= model.scheduleAcademicYearLabel || '2025/2026' %></span>
+                                </span>
                             </div>
                         </div>
                         <div class="d-flex flex-wrap gap-2">
@@ -488,6 +490,9 @@
                             <a href="/Student/Exams" class="btn btn-sm btn-outline-warning text-dark">
                                 <i class="bi bi-journal-check me-1"></i>
                                 جدول امتحاناتي
+                                <% if ((model.publishedExamsCount || 0) > 0) { %>
+                                    <span class="badge bg-warning text-dark ms-1 tabular-nums"><%= model.publishedExamsCount %></span>
+                                <% } %>
                             </a>
                         </div>
                     </div>
@@ -502,15 +507,34 @@
                                     </div>
                                     <div class="schedule-lectures">
                                         <% items.forEach(function(s) { %>
-                                            <div class="schedule-lecture">
+                                            <div class="schedule-lecture" <%= s.status === 'Cancelled' ? 'style="background:#fef2f2; border-right:3px solid #dc2626;"' : '' %>>
                                                 <div class="lecture-time">
                                                     <i class="bi bi-clock"></i>
                                                     <span><%= s.time %></span>
                                                 </div>
                                                 <div class="lecture-line"></div>
                                                 <div class="lecture-info">
-                                                    <div class="lecture-subject"><%= s.subject?.name %></div>
-                                                    <div class="lecture-label"><i class="bi bi-book"></i> محاضرة دراسية</div>
+                                                    <div class="lecture-subject d-flex flex-wrap align-items-center gap-2">
+                                                        <span><%= s.subject?.name %></span>
+                                                        <% if (s.status === 'Cancelled') { %>
+                                                            <span class="badge bg-danger">ملغاة</span>
+                                                        <% } %>
+                                                    </div>
+                                                    <div class="lecture-label">
+                                                        <% if (s.doctorName || s.room) { %>
+                                                            <i class="bi bi-person-badge"></i> <%= s.doctorName || 'هيئة التدريس' %>
+                                                            <% if (s.room) { %>
+                                                                &nbsp;·&nbsp;<i class="bi bi-geo-alt"></i> <%= s.room %>
+                                                            <% } %>
+                                                        <% } else { %>
+                                                            <i class="bi bi-book"></i> محاضرة دراسية
+                                                        <% } %>
+                                                    </div>
+                                                    <% if (s.status === 'Cancelled' && s.cancelReason) { %>
+                                                        <div class="small text-danger fw-semibold mt-1">
+                                                            <i class="bi bi-info-circle me-1"></i> <%= s.cancelReason %>
+                                                        </div>
+                                                    <% } %>
                                                 </div>
                                             </div>
                                         <% }); %>

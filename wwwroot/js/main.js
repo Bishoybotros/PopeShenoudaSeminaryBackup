@@ -66,49 +66,238 @@ $(window).on("scroll", function () {
 
 /**
  * ---------------------------------------------
- * Initialize Lenis Smooth Scroll
+ * Initialize Lenis Smooth Scroll (guarded)
  * ---------------------------------------------
- * - Smooth scrolling enabled
- * - Scroll disabled until page is fully loaded
+ * - Smooth scrolling enabled when CDN loads
+ * - Scroll disabled during preloader
  */
-const lenis = new Lenis({
+const lenis = typeof Lenis !== 'undefined' ? new Lenis({
     smooth: true,
     lerp: 0.08
-});
+}) : null;
 
-// Disable scrolling during preloader
-lenis.stop();
-
-
-/**
- * ---------------------------------------------
- * Lenis RAF Loop
- * ---------------------------------------------
- * - Keeps Lenis in sync with requestAnimationFrame
- */
-function raf(time) {
-    lenis.raf(time);
+if (lenis) {
+    lenis.stop();
+    function raf(time) {
+        lenis.raf(time);
+        requestAnimationFrame(raf);
+    }
     requestAnimationFrame(raf);
 }
-requestAnimationFrame(raf);
 
 
 /**
  * ---------------------------------------------
- * Preloader Fade Out on Page Load
+ * Global Preloader / Action Loader Controller
  * ---------------------------------------------
- * - Fades preloader after full page load
- * - Enables scrolling after fade animation
+ * - Reuses existing .preloader + .loader animation
+ * - Shows on form submit, slow fetch calls, and action/download links
+ * - Always clears on load, pageshow (bfcache), fetch completion, or safety timeout
  */
-window.addEventListener('load', () => {
-    const preloader = document.querySelector('.preloader');
+const AppLoader = (function () {
+    let activeFetchCount = 0;
+    let fetchShowTimer = null;
+    let safetyTimer = null;
+    let loadHideTimer = null;
+    let isShowing = false;
 
-    setTimeout(() => {
+    function getOrCreatePreloader() {
+        let el = document.querySelector('.preloader');
+        if (!el && document.body) {
+            el = document.createElement('div');
+            el.className = 'preloader is-loaded';
+            el.innerHTML = '<span>LOADING</span><span class="loader"></span>';
+            document.body.appendChild(el);
+        } else if (el && document.body && el.parentElement !== document.body) {
+            document.body.appendChild(el);
+        }
+        return el;
+    }
+
+    function clearTimers() {
+        if (fetchShowTimer) {
+            clearTimeout(fetchShowTimer);
+            fetchShowTimer = null;
+        }
+        if (safetyTimer) {
+            clearTimeout(safetyTimer);
+            safetyTimer = null;
+        }
+        if (loadHideTimer) {
+            clearTimeout(loadHideTimer);
+            loadHideTimer = null;
+        }
+    }
+
+    function show(opts) {
+        const options = opts || {};
+        const preloader = getOrCreatePreloader();
+        if (!preloader) return;
+
+        if (loadHideTimer) {
+            clearTimeout(loadHideTimer);
+            loadHideTimer = null;
+        }
+        isShowing = true;
+        preloader.classList.remove('is-loaded');
+        preloader.classList.add('is-action-loading');
+        // Force synchronous style/paint commit so loader appears before navigation/POST starts
+        void preloader.offsetHeight;
+        if (lenis) lenis.stop();
+
+        if (safetyTimer) clearTimeout(safetyTimer);
+        const maxMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 25000;
+        safetyTimer = setTimeout(() => {
+            hide(true);
+        }, maxMs);
+    }
+
+    function scheduleInitialHide() {
+        if (isShowing) return;
+        if (loadHideTimer) clearTimeout(loadHideTimer);
+        loadHideTimer = setTimeout(() => {
+            loadHideTimer = null;
+            if (!isShowing) hide(true);
+        }, 300);
+    }
+
+    function hide(force) {
+        if (!force && activeFetchCount > 0) return;
+        clearTimers();
+        isShowing = false;
+        const preloader = document.querySelector('.preloader');
         if (preloader) {
             preloader.classList.add('is-loaded');
+            preloader.classList.remove('is-action-loading');
         }
-        lenis.start(); // Enable scroll after fade
-    }, 300);
+        if (lenis) lenis.start();
+    }
+
+    function isDownloadHref(href) {
+        if (!href) return false;
+        return /(\/Pdf\b|\/ExportPdf\b|\/ExportExcel\b|\/Export\b|\/Template\b|\/Download\b|\.(pdf|xlsx|xls|csv|zip)(\?|$))/i.test(href);
+    }
+
+    function shouldIgnoreFetchUrl(rawUrl) {
+        const url = String(rawUrl || '');
+        return /\/Api\/Search\/Suggest|\/CheckConflicts|subject\.json/i.test(url);
+    }
+
+    function installGlobalHooks() {
+        // 1. Form submissions (Login, Save, Publish, Upload, Import, Delete, Filter, etc.)
+        // Bubble phase ensures inline/custom handlers calling e.preventDefault() run first,
+        // then displays the loader synchronously before the browser starts the POST request.
+        document.addEventListener('submit', function (e) {
+            const form = e.target;
+            if (!form || form.tagName !== 'FORM') return;
+            if (e.defaultPrevented) return;
+            if (form.hasAttribute('data-no-loader')) return;
+            if ((form.getAttribute('target') || '').toLowerCase() === '_blank') return;
+            if (typeof form.checkValidity === 'function' && !form.checkValidity()) return;
+
+            const actionUrl = form.getAttribute('action') || '';
+            const isDl = isDownloadHref(actionUrl);
+            show({ timeoutMs: isDl ? 3500 : 25000 });
+        }, false);
+
+        // 2. Navigation / PDF / Export action links
+        document.addEventListener('click', function (e) {
+            if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            if (!link) return;
+            if (link.hasAttribute('data-no-loader') || link.hasAttribute('data-bs-toggle')) return;
+            if ((link.getAttribute('target') || '').toLowerCase() === '_blank') return;
+
+            const rawHref = (link.getAttribute('href') || '').trim();
+            if (!rawHref || rawHref.startsWith('#') || /^(javascript|mailto|tel):/i.test(rawHref)) return;
+
+            let parsed;
+            try {
+                parsed = new URL(rawHref, window.location.href);
+            } catch {
+                return;
+            }
+            if (parsed.origin !== window.location.origin) return;
+            if (
+                parsed.pathname === window.location.pathname &&
+                parsed.search === window.location.search &&
+                parsed.hash
+            ) {
+                return;
+            }
+
+            const isDl = link.hasAttribute('download') || isDownloadHref(parsed.pathname + parsed.search);
+            show({ timeoutMs: isDl ? 3500 : 20000 });
+        });
+
+        // 3. Async fetch() actions taking noticeable time (>180ms)
+        if (typeof window.fetch === 'function' && !window.fetch.__appLoaderWrapped) {
+            const nativeFetch = window.fetch.bind(window);
+            const wrappedFetch = function (input, init) {
+                const reqUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                let skip = shouldIgnoreFetchUrl(reqUrl);
+                if (!skip && init && init.headers) {
+                    try {
+                        const h = new Headers(init.headers);
+                        if (h.get('X-No-Loader') === '1') skip = true;
+                    } catch {
+                        // ignore header parse errors
+                    }
+                }
+                if (skip) return nativeFetch(input, init);
+
+                activeFetchCount++;
+                if (!isShowing && !fetchShowTimer) {
+                    fetchShowTimer = setTimeout(() => {
+                        fetchShowTimer = null;
+                        if (activeFetchCount > 0) show({ timeoutMs: 45000 });
+                    }, 180);
+                }
+
+                const finish = () => {
+                    activeFetchCount = Math.max(0, activeFetchCount - 1);
+                    if (activeFetchCount === 0) {
+                        if (fetchShowTimer) {
+                            clearTimeout(fetchShowTimer);
+                            fetchShowTimer = null;
+                        }
+                        if (isShowing) hide(true);
+                    }
+                };
+
+                try {
+                    return nativeFetch(input, init).then(
+                        (res) => { finish(); return res; },
+                        (err) => { finish(); throw err; }
+                    );
+                } catch (err) {
+                    finish();
+                    throw err;
+                }
+            };
+            wrappedFetch.__appLoaderWrapped = true;
+            window.fetch = wrappedFetch;
+        }
+    }
+
+    return { show, hide, scheduleInitialHide, installGlobalHooks };
+})();
+
+window.AppLoader = AppLoader;
+AppLoader.installGlobalHooks();
+
+
+/**
+ * ---------------------------------------------
+ * Preloader Fade Out on Page Load & bfcache Restore
+ * ---------------------------------------------
+ */
+window.addEventListener('load', () => {
+    AppLoader.scheduleInitialHide();
+});
+
+window.addEventListener('pageshow', (e) => {
+    if (e.persisted) AppLoader.hide(true);
 });
 
 

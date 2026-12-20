@@ -37,6 +37,8 @@ export function createApp() {
       setHeaders: (res, filePath) => {
         if (/\.(webp|jpg|jpeg|png|woff2|ico)$/i.test(filePath)) {
           res.setHeader('Cache-Control', 'public, max-age=604800');
+        } else if (/\.(js|css)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
         }
       },
     })

@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import { getSectionGalleryImages } from '../cmsHelper.js';
 import { repo } from '../repo.js';
 
 const router = Router();
@@ -47,6 +48,7 @@ router.get('/Home/About', async (req, res, next) => {
       styles: '',
       scripts: '',
       sections,
+      getSectionGalleryImages,
     });
   } catch (err) {
     next(err);

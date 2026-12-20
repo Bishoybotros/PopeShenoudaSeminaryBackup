@@ -1637,3 +1637,25 @@ mark.search-mark {
     padding: 0 2px;
     border-radius: 3px;
 }
+
+/* Action loader overlay (reuses existing .preloader + .loader animation) */
+.preloader.is-action-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background-color: rgba(255, 253, 249, 0.92);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transition: none !important;
+    text-align: center;
+}
+
+.preloader.is-action-loading > span:first-child {
+    color: #4B3621;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    font-size: 0.9rem;
+}

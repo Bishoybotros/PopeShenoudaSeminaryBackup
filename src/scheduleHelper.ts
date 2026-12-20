@@ -207,28 +207,175 @@ export function normalizeLocationKey(val: unknown): string {
 }
 
 export function normalizeDayOfWeek(raw: unknown): ArabicWeekDay | null {
-  const s = String(raw ?? '')
+  const cleaned = String(raw ?? '')
     .trim()
+    .replace(/^يوم\s+/i, '')
     .replace(/أ/g, 'ا')
-    .replace(/إ/g, 'ا');
+    .replace(/إ/g, 'ا')
+    .replace(/آ/g, 'ا')
+    .toLowerCase();
   const map: Record<string, ArabicWeekDay> = {
     'السبت': 'السبت',
+    'سبت': 'السبت',
+    'saturday': 'السبت',
     'الاحد': 'الأحد',
     'الأحد': 'الأحد',
+    'احد': 'الأحد',
+    'sunday': 'الأحد',
     'الاثنين': 'الاثنين',
     'الإثنين': 'الاثنين',
+    'اثنين': 'الاثنين',
+    'monday': 'الاثنين',
     'الثلاثاء': 'الثلاثاء',
+    'ثلاثاء': 'الثلاثاء',
+    'tuesday': 'الثلاثاء',
     'الاربعاء': 'الأربعاء',
     'الأربعاء': 'الأربعاء',
+    'اربعاء': 'الأربعاء',
+    'wednesday': 'الأربعاء',
     'الخميس': 'الخميس',
+    'خميس': 'الخميس',
+    'thursday': 'الخميس',
     'الجمعة': 'الجمعة',
     'الجمعه': 'الجمعة',
+    'جمعة': 'الجمعة',
+    'جمعه': 'الجمعة',
+    'friday': 'الجمعة',
   };
   const direct = String(raw ?? '').trim();
   if ((ARABIC_WEEK_DAYS as readonly string[]).includes(direct)) {
     return direct as ArabicWeekDay;
   }
-  return map[s] ?? null;
+  return map[cleaned] ?? null;
+}
+
+function formatMinutesAsHHMM(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/**
+ * Parses legacy display time ranges such as "05:00 - 06:30 م", "11:00 ص - 01:00 م",
+ * "17:00 - 18:30", or Arabic digits "٠٥:٠٠ - ٠٦:٣٠ م" into 24-hour HH:mm values.
+ */
+export function parseLegacyTimeRange(rawTime: unknown): {
+  startTime: string;
+  endTime: string;
+  preservedNote: string;
+} {
+  const cleanRaw = normalizeDigits(rawTime).replace(/\s+/g, ' ').trim();
+  if (!cleanRaw) {
+    return { startTime: '17:00', endTime: '18:30', preservedNote: '' };
+  }
+
+  const tokenRegex = /(\d{1,2})(?::(\d{2}))?\s*(صباحاً|صباحا|مساءً|مساءا|مساء|ظهراً|ظهرا|am|pm|ص|م)?/gi;
+  const matches: Array<{ hour: number; minute: number; period: 'am' | 'pm' | null }> = [];
+
+  for (const m of cleanRaw.matchAll(tokenRegex)) {
+    const hRaw = Number(m[1]);
+    const minRaw = m[2] !== undefined ? Number(m[2]) : 0;
+    if (!Number.isInteger(hRaw) || !Number.isInteger(minRaw) || hRaw < 0 || hRaw > 23 || minRaw < 0 || minRaw > 59) {
+      continue;
+    }
+    const marker = (m[3] ?? '').toLowerCase();
+    let period: 'am' | 'pm' | null = null;
+    if (marker === 'ص' || marker === 'am' || marker.startsWith('صباح')) {
+      period = 'am';
+    } else if (marker === 'م' || marker === 'pm' || marker.startsWith('مساء') || marker.startsWith('ظهر')) {
+      period = 'pm';
+    }
+    matches.push({ hour: hRaw, minute: minRaw, period });
+  }
+
+  const toMinsWithPeriod = (tok: { hour: number; minute: number }, period: 'am' | 'pm' | null): number => {
+    let h = tok.hour;
+    if (period === 'pm' && h < 12) h += 12;
+    else if (period === 'am' && h === 12) h = 0;
+    return h * 60 + tok.minute;
+  };
+
+  if (matches.length === 0) {
+    return {
+      startTime: '17:00',
+      endTime: '18:30',
+      preservedNote: `التوقيت الأصلي: ${cleanRaw}`,
+    };
+  }
+
+  if (matches.length === 1) {
+    const t = matches[0]!;
+    const effectivePeriod: 'am' | 'pm' | null =
+      t.period ?? (t.hour >= 1 && t.hour <= 6 ? 'pm' : null);
+    const startMins = toMinsWithPeriod(t, effectivePeriod);
+    const endMins = Math.min(23 * 60 + 59, startMins + 90);
+    if (endMins <= startMins) {
+      return {
+        startTime: '17:00',
+        endTime: '18:30',
+        preservedNote: `التوقيت الأصلي: ${cleanRaw}`,
+      };
+    }
+    return {
+      startTime: formatMinutesAsHHMM(startMins),
+      endTime: formatMinutesAsHHMM(endMins),
+      preservedNote: '',
+    };
+  }
+
+  const first = matches[0]!;
+  const second = matches[1]!;
+
+  // Handle shared trailing period marker (e.g. "05:00 - 06:30 م" -> both PM,
+  // while "11:00 - 01:00 م" keeps 11:00 AM so start < end).
+  let endPeriod: 'am' | 'pm' | null = second.period;
+  let startPeriod: 'am' | 'pm' | null = first.period;
+  if (!startPeriod && endPeriod === 'pm' && first.hour <= 12) {
+    const candidateStartPm = toMinsWithPeriod(first, 'pm');
+    const candidateEndPm = toMinsWithPeriod(second, 'pm');
+    if (candidateStartPm < candidateEndPm) {
+      startPeriod = 'pm';
+    } else {
+      startPeriod = 'am';
+    }
+  } else if (!startPeriod && !endPeriod) {
+    // No explicit AM/PM: if hours are small (< 12) in 24h comparison and look reversed only when flipped, keep 24h
+    startPeriod = null;
+    endPeriod = null;
+  }
+
+  let startMins = toMinsWithPeriod(first, startPeriod);
+  let endMins = toMinsWithPeriod(second, endPeriod);
+
+  // If still end <= start because user wrote end-start in RTL or second wrapped across noon without AM/PM
+  if (endMins <= startMins) {
+    const swappedDiff = startMins - endMins;
+    if (swappedDiff > 0 && swappedDiff <= 6 * 60) {
+      const tmp = startMins;
+      startMins = endMins;
+      endMins = tmp;
+    } else if (!second.period && second.hour < 12 && second.hour + 12 <= 23) {
+      const shiftedEnd = (second.hour + 12) * 60 + second.minute;
+      if (shiftedEnd > startMins) {
+        endMins = shiftedEnd;
+      }
+    }
+  }
+
+  if (endMins <= startMins) {
+    return {
+      startTime: '17:00',
+      endTime: '18:30',
+      preservedNote: `التوقيت الأصلي: ${cleanRaw}`,
+    };
+  }
+
+  return {
+    startTime: formatMinutesAsHHMM(startMins),
+    endTime: formatMinutesAsHHMM(endMins),
+    preservedNote: '',
+  };
 }
 
 export function parseTimeToMinutes(raw: unknown): number | null {
