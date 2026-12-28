@@ -291,15 +291,15 @@
                                 <td class="no-print">
                                     <div class="d-flex flex-wrap gap-1">
                                         <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2"
-                                                onclick='openEditExamModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, examRound: item.examRound, examScope: item.examScope, examDate: item.examDate, startTime: item.startTime, endTime: item.endTime, examHall: item.examHall, notes: item.notes }) %>)'>
+                                                onclick='openEditExamModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, examRound: item.examRound, examScope: item.examScope, examDate: item.examDate, startTime: item.startTime, endTime: item.endTime, examHall: item.examHall, notes: item.notes }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027') %>)'>
                                             تعديل
                                         </button>
                                         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
-                                                onclick="openSupervisorModal(<%= item.id %>, '<%= item.subjectName.replace(/'/g, '') %>')">
+                                                onclick='openSupervisorModal(<%= item.id %>, <%- JSON.stringify(item.subjectName).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027') %>)'>
                                             مراقب
                                         </button>
                                         <button type="button" class="btn btn-sm btn-outline-warning text-dark py-0 px-2"
-                                                onclick='openExamStatusModal(<%- JSON.stringify({ id: item.id, subjectName: item.subjectName, examDate: item.examDate, startTime: item.startTime, endTime: item.endTime, examHall: item.examHall }) %>)'>
+                                                onclick='openExamStatusModal(<%- JSON.stringify({ id: item.id, subjectName: item.subjectName, examDate: item.examDate, startTime: item.startTime, endTime: item.endTime, examHall: item.examHall }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027') %>)'>
                                             تأجيل/إلغاء
                                         </button>
                                         <% if (item.publishState !== 'Published') { %>
@@ -603,10 +603,19 @@ const EXAM_SUBJECTS_BY_GRADE = <%- JSON.stringify(
     acc[g.id] = allSubjects.filter(s => s.gradeId === g.id).map(s => ({ id: s.id, name: s.name }));
     return acc;
   }, {})
-) %>;
+).replace(/</g, '\\u003c') %>;
 const EX_DEFAULT_YEAR = <%= selectedYear %>;
 const EX_DEFAULT_ROUND = <%= examRoundFilter ?? 1 %>;
 const EX_DEFAULT_GRADE = <%= gradeFilterId ?? 1 %>;
+
+function escapeExamHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 function refreshExamSubjectOptions(selectedSubjectId) {
     const gId = document.getElementById('exGradeId').value;
@@ -712,7 +721,7 @@ async function checkExamConflictsLive() {
     });
     const data = await resp.json();
     if (data.conflicts && data.conflicts.length > 0) {
-        const listHtml = data.conflicts.map(function(c) { return '<li>' + c.message + '</li>'; }).join('');
+        const listHtml = data.conflicts.map(function(c) { return '<li>' + escapeExamHtml(c.message) + '</li>'; }).join('');
         box.innerHTML = '<div class="alert ' + (data.hasHardErrors ? 'alert-danger' : 'alert-warning') + ' py-2 small mb-0"><ul class="mb-0 ps-3">' + listHtml + '</ul></div>';
         if (!data.hasHardErrors && data.hasOverridableConflicts) {
             overrideWrap.classList.remove('d-none');
@@ -740,16 +749,16 @@ async function loadCopyExamPreview() {
     });
     const data = await resp.json();
     if (!resp.ok || !data.ok) {
-        box.innerHTML = '<div class="alert alert-danger small py-2">' + (data.message || 'تعذر إجراء المعاينة') + '</div>';
+        box.innerHTML = '<div class="alert alert-danger small py-2">' + escapeExamHtml(data.message || 'تعذر إجراء المعاينة') + '</div>';
         return;
     }
     const p = data.preview;
-    let html = '<div class="alert alert-info small py-2">جاهز للنسخ: <strong>' + p.copyableCount + '</strong> | متعارض (سيُتخطى): <strong>' + p.conflictCount + '</strong> | مكرر: <strong>' + p.duplicateCount + '</strong></div>';
+    let html = '<div class="alert alert-info small py-2">جاهز للنسخ: <strong>' + Number(p.copyableCount || 0) + '</strong> | متعارض (سيُتخطى): <strong>' + Number(p.conflictCount || 0) + '</strong> | مكرر: <strong>' + Number(p.duplicateCount || 0) + '</strong></div>';
     if (p.items.length > 0) {
         html += '<div class="table-responsive" style="max-height:220px;"><table class="table table-sm table-bordered small mb-0"><thead><tr><th>المادة</th><th>التاريخ المستهدف</th><th>الحالة</th></tr></thead><tbody>';
         p.items.forEach(function(it) {
-            const st = it.action === 'copy' ? '<span class="text-success fw-bold">سيُنسخ</span>' : '<span class="text-danger">' + (it.reasons[0] || it.action) + '</span>';
-            html += '<tr><td>' + it.sourceEntry.subjectName + '</td><td class="tabular-nums">' + it.targetExamDate + '</td><td>' + st + '</td></tr>';
+            const st = it.action === 'copy' ? '<span class="text-success fw-bold">سيُنسخ</span>' : '<span class="text-danger">' + escapeExamHtml((it.reasons && it.reasons[0]) || it.action) + '</span>';
+            html += '<tr><td>' + escapeExamHtml(it.sourceEntry && it.sourceEntry.subjectName) + '</td><td class="tabular-nums">' + escapeExamHtml(it.targetExamDate) + '</td><td>' + st + '</td></tr>';
         });
         html += '</tbody></table></div>';
     }

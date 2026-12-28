@@ -281,7 +281,7 @@
                                                 <% } %>
                                                 <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top no-print">
                                                     <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2"
-                                                            onclick='openEditLectureModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, doctorId: item.doctorId, dayOfWeek: item.dayOfWeek, startTime: item.startTime, endTime: item.endTime, room: item.room, notes: item.notes }) %>)'>
+                                                            onclick='openEditLectureModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, doctorId: item.doctorId, dayOfWeek: item.dayOfWeek, startTime: item.startTime, endTime: item.endTime, room: item.room, notes: item.notes }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027') %>)'>
                                                         تعديل
                                                     </button>
                                                     <% if (item.publishState !== 'Published') { %>
@@ -299,7 +299,7 @@
                                                     <% } %>
                                                     <% if (item.status === 'Scheduled') { %>
                                                         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
-                                                                onclick="openCancelLectureModal(<%= item.id %>, '<%= item.subjectName.replace(/'/g, '') %>')">
+                                                                onclick='openCancelLectureModal(<%= item.id %>, <%- JSON.stringify(item.subjectName).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027') %>)'>
                                                             إلغاء
                                                         </button>
                                                     <% } else { %>
@@ -364,7 +364,7 @@
                                         <td class="no-print">
                                             <div class="d-flex flex-wrap gap-1">
                                                 <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2"
-                                                        onclick='openEditLectureModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, doctorId: item.doctorId, dayOfWeek: item.dayOfWeek, startTime: item.startTime, endTime: item.endTime, room: item.room, notes: item.notes }) %>)'>
+                                                        onclick='openEditLectureModal(<%- JSON.stringify({ id: item.id, academicYear: item.academicYear, gradeId: item.gradeId, subjectId: item.subjectId, doctorId: item.doctorId, dayOfWeek: item.dayOfWeek, startTime: item.startTime, endTime: item.endTime, room: item.room, notes: item.notes }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027') %>)'>
                                                     تعديل
                                                 </button>
                                                 <% if (item.publishState !== 'Published') { %>
@@ -613,9 +613,18 @@ const ALL_SUBJECTS_BY_GRADE = <%- JSON.stringify(
     acc[g.id] = allSubjects.filter(s => s.gradeId === g.id).map(s => ({ id: s.id, name: s.name }));
     return acc;
   }, {})
-) %>;
+).replace(/</g, '\\u003c') %>;
 const DEFAULT_YEAR = <%= selectedYear %>;
 const DEFAULT_GRADE = <%= selectedGradeId ?? 1 %>;
+
+function escapeWeeklyHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 function refreshLectureSubjectOptions(selectedSubjectId) {
     const gId = document.getElementById('lecGradeId').value;
@@ -710,7 +719,7 @@ async function checkLectureConflictsLive() {
     const data = await resp.json();
     if (data.conflicts && data.conflicts.length > 0) {
         const listHtml = data.conflicts.map(function(c) {
-            return '<li>' + c.message + '</li>';
+            return '<li>' + escapeWeeklyHtml(c.message) + '</li>';
         }).join('');
         box.innerHTML = '<div class="alert ' + (data.hasHardErrors ? 'alert-danger' : 'alert-warning') + ' py-2 small mb-0"><ul class="mb-0 ps-3">' + listHtml + '</ul></div>';
         if (!data.hasHardErrors && data.hasOverridableConflicts) {
@@ -739,16 +748,16 @@ async function loadCopyWeeklyPreview() {
     });
     const data = await resp.json();
     if (!resp.ok || !data.ok) {
-        box.innerHTML = '<div class="alert alert-danger small py-2">' + (data.message || 'تعذر إجراء المعاينة') + '</div>';
+        box.innerHTML = '<div class="alert alert-danger small py-2">' + escapeWeeklyHtml(data.message || 'تعذر إجراء المعاينة') + '</div>';
         return;
     }
     const p = data.preview;
-    let html = '<div class="alert alert-info small py-2">جاهز للنسخ: <strong>' + p.copyableCount + '</strong> | متعارض (سيتم تخطيه): <strong>' + p.conflictCount + '</strong> | مكرر: <strong>' + p.duplicateCount + '</strong> | مواد غير مطابقة: <strong>' + p.unmappedCount + '</strong></div>';
+    let html = '<div class="alert alert-info small py-2">جاهز للنسخ: <strong>' + Number(p.copyableCount || 0) + '</strong> | متعارض (سيتم تخطيه): <strong>' + Number(p.conflictCount || 0) + '</strong> | مكرر: <strong>' + Number(p.duplicateCount || 0) + '</strong> | مواد غير مطابقة: <strong>' + Number(p.unmappedCount || 0) + '</strong></div>';
     if (p.items.length > 0) {
         html += '<div class="table-responsive" style="max-height:220px;"><table class="table table-sm table-bordered small mb-0"><thead><tr><th>اليوم</th><th>المادة</th><th>الوقت</th><th>الحالة</th></tr></thead><tbody>';
         p.items.forEach(function(it) {
-            const st = it.action === 'copy' ? '<span class="text-success fw-bold">سيُنسخ</span>' : '<span class="text-danger">' + (it.reasons[0] || it.action) + '</span>';
-            html += '<tr><td>' + it.sourceEntry.dayOfWeek + '</td><td>' + it.targetSubjectName + '</td><td class="tabular-nums">' + it.sourceEntry.timeDisplay + '</td><td>' + st + '</td></tr>';
+            const st = it.action === 'copy' ? '<span class="text-success fw-bold">سيُنسخ</span>' : '<span class="text-danger">' + escapeWeeklyHtml((it.reasons && it.reasons[0]) || it.action) + '</span>';
+            html += '<tr><td>' + escapeWeeklyHtml(it.sourceEntry && it.sourceEntry.dayOfWeek) + '</td><td>' + escapeWeeklyHtml(it.targetSubjectName) + '</td><td class="tabular-nums">' + escapeWeeklyHtml(it.sourceEntry && it.sourceEntry.timeDisplay) + '</td><td>' + st + '</td></tr>';
         });
         html += '</tbody></table></div>';
     }

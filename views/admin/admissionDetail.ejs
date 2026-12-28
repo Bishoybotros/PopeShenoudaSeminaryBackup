@@ -187,7 +187,7 @@
                         <i class="bi bi-person-check-fill"></i> تم إنشاء حساب الطالب (عرض الطلاب)
                     </a>
                 <% } else { %>
-                    <a href="/Students/Create?admissionId=<%= requestItem.id %>" class="btn btn-warning btn-sm fw-bold d-inline-flex align-items-center gap-1">
+                    <a href="/Students/Create?admissionToken=<%= encodeOpaqueId('admission', requestItem.id) %>" class="btn btn-warning btn-sm fw-bold d-inline-flex align-items-center gap-1">
                         <i class="bi bi-person-plus-fill"></i> إنشاء حساب طالب
                     </a>
                 <% } %>
@@ -264,7 +264,7 @@
                                 const doc = requestItem.documents[key];
                                 if (!doc) return;
                                 const isImage = (doc.mimeType || '').startsWith('image/');
-                                const previewUrl = '/Admin/Admissions/' + requestItem.id + '/Documents/' + key;
+                                const previewUrl = '/Admin/Admissions/' + encodeOpaqueId('admission', requestItem.id) + '/Documents/' + key;
                                 const downloadUrl = previewUrl + '?download=1';
                             %>
                                 <div class="col-md-6">
@@ -318,7 +318,7 @@
                         <% } %>
 
                         <!-- INTERNAL NOTE FORM -->
-                        <form action="/Admin/Admissions/<%= requestItem.id %>/Note" method="post" class="mb-4">
+                        <form action="/Admin/Admissions/<%= encodeOpaqueId('admission', requestItem.id) %>/Note" method="post" class="mb-4">
                             <label class="form-label small fw-bold" for="adminNoteInput">ملاحظة إدارية داخلية</label>
                             <textarea id="adminNoteInput"
                                       name="adminNote"
@@ -333,7 +333,7 @@
                         <hr />
 
                         <!-- ACCEPT FORM -->
-                        <form action="/Admin/Admissions/<%= requestItem.id %>/Accept" method="post" class="mb-3">
+                        <form action="/Admin/Admissions/<%= encodeOpaqueId('admission', requestItem.id) %>/Accept" method="post" class="mb-3">
                             <label class="form-label small fw-bold" for="acceptNote">ملاحظة عند القبول (اختياري)</label>
                             <input id="acceptNote"
                                    name="adminNote"
@@ -348,7 +348,7 @@
                         </form>
 
                         <!-- REJECT FORM -->
-                        <form action="/Admin/Admissions/<%= requestItem.id %>/Reject" method="post">
+                        <form action="/Admin/Admissions/<%= encodeOpaqueId('admission', requestItem.id) %>/Reject" method="post">
                             <label class="form-label small fw-bold" for="rejectReasonInput">
                                 سبب الرفض <span class="text-danger">*</span>
                             </label>

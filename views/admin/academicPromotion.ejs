@@ -308,7 +308,7 @@
                                     <% } %>
                                 </td>
                                 <td>
-                                    <a href="/Admin/AcademicPromotion/Student/<%= ev.studentId %>?year=<%= selectedYear %>"
+                                    <a href="/Admin/AcademicPromotion/Student/<%= encodeOpaqueId('student', ev.studentId) %>?year=<%= selectedYear %>"
                                        class="btn btn-sm btn-outline-primary">
                                         <i class="bi bi-clock-history me-1"></i> المحاولات والتفاصيل
                                     </a>
@@ -359,7 +359,7 @@
                         <tr>
                             <td><strong><%= h.academicYearLabel || formatAcademicYearLabel(h.academicYear) %></strong></td>
                             <td>
-                                <a href="/Admin/AcademicPromotion/Student/<%= h.studentId %>" class="fw-bold text-decoration-none" style="color:var(--promo-navy);">
+                                <a href="/Admin/AcademicPromotion/Student/<%= encodeOpaqueId('student', h.studentId) %>" class="fw-bold text-decoration-none" style="color:var(--promo-navy);">
                                     <%= h.studentName %>
                                 </a>
                                 <% if (h.studentCode) { %>

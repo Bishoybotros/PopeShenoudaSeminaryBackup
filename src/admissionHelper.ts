@@ -91,6 +91,12 @@ export const ADMISSION_DOC_SPECS: Record<
 };
 
 export const PRIVATE_ADMISSIONS_DIR = path.join(process.cwd(), 'private_uploads', 'admissions');
+export const ADMISSION_IMAGES_DIR = path.join(process.cwd(), 'wwwroot', 'images', 'admissions');
+const ADMISSION_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+export function isAdmissionImageFilename(filename: string): boolean {
+  return ADMISSION_IMAGE_EXTS.has(path.extname(String(filename ?? '')).toLowerCase());
+}
 
 export function toAsciiDigits(raw: string): string {
   return String(raw ?? '')
@@ -312,17 +318,28 @@ export function getAdmissionStatusMeta(status: AdmissionStatus): {
   }
 }
 
-export function resolvePrivateAdmissionFilePath(storedFilename: string): string | null {
+function resolveAdmissionFileInDir(dirPath: string, storedFilename: string): string | null {
   const safeName = String(storedFilename ?? '').trim();
   if (!/^[a-zA-Z0-9._-]+$/.test(safeName)) {
     return null;
   }
-  const baseDir = path.resolve(PRIVATE_ADMISSIONS_DIR);
+  const baseDir = path.resolve(dirPath);
   const resolved = path.resolve(baseDir, safeName);
   if (!resolved.startsWith(baseDir + path.sep)) {
     return null;
   }
   return resolved;
+}
+
+export function resolvePrivateAdmissionFilePath(storedFilename: string): string | null {
+  const targetDir = isAdmissionImageFilename(storedFilename)
+    ? ADMISSION_IMAGES_DIR
+    : PRIVATE_ADMISSIONS_DIR;
+  return resolveAdmissionFileInDir(targetDir, storedFilename);
+}
+
+export function resolveLegacyAdmissionFilePath(storedFilename: string): string | null {
+  return resolveAdmissionFileInDir(PRIVATE_ADMISSIONS_DIR, storedFilename);
 }
 
 export function formatFileSizeArabic(bytes: number): string {

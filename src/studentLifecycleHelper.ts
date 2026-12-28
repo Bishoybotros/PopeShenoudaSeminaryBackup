@@ -143,6 +143,17 @@ export const PRIVATE_STUDENT_ADMISSIONS_DIR = path.join(
   'private_uploads',
   'student_admissions'
 );
+export const STUDENT_ADMISSION_IMAGES_DIR = path.join(
+  process.cwd(),
+  'wwwroot',
+  'images',
+  'student_admissions'
+);
+const STUDENT_DOC_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+export function isStudentDocImageFilename(filename: string): boolean {
+  return STUDENT_DOC_IMAGE_EXTS.has(path.extname(String(filename ?? '')).toLowerCase());
+}
 
 export const STUDENT_DOC_CATEGORIES: Array<{
   key: StudentDocCategory;
@@ -188,13 +199,24 @@ export const STUDENT_DOC_CATEGORIES: Array<{
   },
 ];
 
-export function resolvePrivateStudentDocPath(storedFilename: string): string | null {
+function resolveStudentDocInDir(dirPath: string, storedFilename: string): string | null {
   const safeName = String(storedFilename ?? '').trim();
   if (!/^[a-zA-Z0-9._-]+$/.test(safeName)) return null;
-  const baseDir = path.resolve(PRIVATE_STUDENT_ADMISSIONS_DIR);
+  const baseDir = path.resolve(dirPath);
   const resolved = path.resolve(baseDir, safeName);
   if (!resolved.startsWith(baseDir + path.sep)) return null;
   return resolved;
+}
+
+export function resolvePrivateStudentDocPath(storedFilename: string): string | null {
+  const targetDir = isStudentDocImageFilename(storedFilename)
+    ? STUDENT_ADMISSION_IMAGES_DIR
+    : PRIVATE_STUDENT_ADMISSIONS_DIR;
+  return resolveStudentDocInDir(targetDir, storedFilename);
+}
+
+export function resolveLegacyStudentDocPath(storedFilename: string): string | null {
+  return resolveStudentDocInDir(PRIVATE_STUDENT_ADMISSIONS_DIR, storedFilename);
 }
 
 export function validateStudentDocUpload(

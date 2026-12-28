@@ -3,9 +3,16 @@ import fs from 'fs';
 import path from 'path';
 import { deriveThumbFilename } from '../imageService.js';
 import { requireAuth } from '../middleware/auth.js';
+import {
+  getOrCreateCsrfToken,
+  isLoginRateLimited,
+  recordFailedLoginAttempt,
+  resetLoginRateLimit,
+} from '../middleware/security.js';
 import { verifyPassword } from '../password.js';
-import { resolvePrivateAvatarPath } from '../profileHelper.js';
+import { resolveLegacyAvatarPath, resolvePrivateAvatarPath } from '../profileHelper.js';
 import { repo } from '../repo.js';
+import { decodeOpaqueId } from '../security/tokens.js';
 
 const router = Router();
 
@@ -36,6 +43,17 @@ router.post('/Account/Login', async (req, res, next) => {
     const errors: string[] = [];
     const fieldErrors: Record<string, string> = {};
 
+    const limitCheck = isLoginRateLimited(req, rawEmail);
+    if (limitCheck.limited) {
+      res.setHeader('Retry-After', String(limitCheck.retryAfterSec));
+      return res.status(429).render('account/login', {
+        title: 'تسجيل الدخول',
+        email: rawEmail,
+        errors: ['تم تجاوز الحد المسموح من محاولات تسجيل الدخول الفاشلة. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'],
+        fieldErrors: {},
+      });
+    }
+
     if (!rawEmail) {
       fieldErrors.Email = 'برجاء إدخال البريد الإلكتروني';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
@@ -47,7 +65,7 @@ router.post('/Account/Login', async (req, res, next) => {
     }
 
     if (Object.keys(fieldErrors).length > 0) {
-      return res.render('account/login', {
+      return res.status(400).render('account/login', {
         title: 'تسجيل الدخول',
         email: rawEmail,
         errors,
@@ -57,8 +75,9 @@ router.post('/Account/Login', async (req, res, next) => {
 
     const user = await repo.findUserByEmail(rawEmail);
     if (!user || !user.role) {
+      recordFailedLoginAttempt(req, rawEmail);
       errors.push('Invalid email or password');
-      return res.render('account/login', {
+      return res.status(401).render('account/login', {
         title: 'تسجيل الدخول',
         email: rawEmail,
         errors,
@@ -68,8 +87,9 @@ router.post('/Account/Login', async (req, res, next) => {
 
     const valid = verifyPassword(password, user.passwordHash);
     if (!valid) {
+      recordFailedLoginAttempt(req, rawEmail);
       errors.push('Invalid email or password');
-      return res.render('account/login', {
+      return res.status(401).render('account/login', {
         title: 'تسجيل الدخول',
         email: rawEmail,
         errors,
@@ -77,21 +97,31 @@ router.post('/Account/Login', async (req, res, next) => {
       });
     }
 
-    req.session.userId = user.id;
-    req.session.role = user.role.name;
-    req.session.fullName = user.fullName;
-    req.session.profilePicture = user.profilePicture ?? null;
+    resetLoginRateLimit(req, rawEmail);
+    const targetRoleName = user.role.name;
 
-    return res.redirect(getPostLoginRedirect(user.role.name));
+    req.session.regenerate((regenErr) => {
+      if (regenErr) return next(regenErr);
+      req.session.userId = user.id;
+      req.session.role = targetRoleName;
+      req.session.fullName = user.fullName;
+      req.session.profilePicture = user.profilePicture ?? null;
+      getOrCreateCsrfToken(req);
+
+      req.session.save((saveErr) => {
+        if (saveErr) return next(saveErr);
+        return res.redirect(getPostLoginRedirect(targetRoleName));
+      });
+    });
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/Account/Avatar/:userId', requireAuth, async (req, res, next) => {
+router.get('/Account/Avatar/:userToken', requireAuth, async (req, res, next) => {
   try {
-    const targetUserId = Number(req.params.userId);
-    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+    const targetUserId = decodeOpaqueId('avatar', req.params.userToken);
+    if (!targetUserId) {
       return res.status(404).send('Not found');
     }
 
@@ -106,13 +136,17 @@ router.get('/Account/Avatar/:userId', requireAuth, async (req, res, next) => {
 
     if (user.profilePicture) {
       const wantThumb = String(req.query.size ?? '') === 'thumb';
-      let filePath = wantThumb
-        ? resolvePrivateAvatarPath(deriveThumbFilename(user.profilePicture))
-        : null;
-      if (!filePath || !fs.existsSync(filePath)) {
-        filePath = resolvePrivateAvatarPath(user.profilePicture);
+      const candidates: Array<string | null> = [];
+      if (wantThumb) {
+        const thumbName = deriveThumbFilename(user.profilePicture);
+        candidates.push(resolvePrivateAvatarPath(thumbName), resolveLegacyAvatarPath(thumbName));
       }
-      if (filePath && fs.existsSync(filePath)) {
+      candidates.push(
+        resolvePrivateAvatarPath(user.profilePicture),
+        resolveLegacyAvatarPath(user.profilePicture)
+      );
+      const filePath = candidates.find((p) => p && fs.existsSync(p)) ?? null;
+      if (filePath) {
         const ext = path.extname(filePath).toLowerCase();
         const mimeMap: Record<string, string> = {
           '.jpg': 'image/jpeg',
@@ -151,14 +185,21 @@ router.get('/Account/Avatar/:userId', requireAuth, async (req, res, next) => {
   }
 });
 
-router.get('/Account/Logout', (req, res) => {
-  req.session.destroy(() => {
-    res.redirect('/Account/Login');
-  });
+router.get('/Account/Logout', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  return res.status(405).send('يجب استخدام طلب POST لتسجيل الخروج.');
 });
 
 router.post('/Account/Logout', (req, res) => {
+  const isHttps =
+    req.secure || String(req.get('x-forwarded-proto') ?? '').toLowerCase() === 'https';
   req.session.destroy(() => {
+    res.clearCookie('pss.sid', {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'none',
+      secure: isHttps,
+    });
     res.redirect('/Account/Login');
   });
 });

@@ -10,53 +10,13 @@ import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { normalizeDayOfWeek, parseLegacyTimeRange } from '../src/scheduleHelper.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, `Expected session cookie for ${email}`);
-  return res.cookie!;
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 async function postJson(urlPath: string, payload: Record<string, unknown>, cookie: string) {
   return request(urlPath, {
@@ -904,22 +864,32 @@ describe('Academic Timetables & Exam Schedules Management', () => {
       const doctorAdmin = await postJson('/Admin/Schedules/Weekly/Save', {}, doctorCookie);
       assert.equal(doctorAdmin.status, 403);
 
-      // Student cannot view another student's timetable or exams via ?studentId=...
-      const idorTimetable = await request(`/Student/Timetable?studentId=4&year=${TEST_YEAR}`, {
+      // Student cannot view another student's timetable or exams via ?studentToken=... (and raw ?studentId= is rejected)
+      const stu4Token = encodeOpaqueId('student', 4);
+      const idorTimetable = await request(`/Student/Timetable?studentToken=${encodeURIComponent(stu4Token)}&year=${TEST_YEAR}`, {
         cookie: studentCookie,
       });
       assert.equal(idorTimetable.status, 403);
+      const rawTimetable = await request(`/Student/Timetable?studentId=4&year=${TEST_YEAR}`, {
+        cookie: studentCookie,
+      });
+      assert.equal(rawTimetable.status, 400);
 
-      const idorExams = await request(`/Student/Exams?studentId=4&year=${TEST_YEAR}`, {
+      const idorExams = await request(`/Student/Exams?studentToken=${encodeURIComponent(stu4Token)}&year=${TEST_YEAR}`, {
         cookie: studentCookie,
       });
       assert.equal(idorExams.status, 403);
 
-      // Doctor cannot view another doctor's schedule via ?doctorId=...
-      const idorDoctor = await request(`/Doctor/Schedule?doctorId=${secondDoctorId}&year=${TEST_YEAR}`, {
+      // Doctor cannot view another doctor's schedule via ?doctorToken=... (and raw ?doctorId= is rejected)
+      const doc2Token = encodeOpaqueId('doctor', secondDoctorId);
+      const idorDoctor = await request(`/Doctor/Schedule?doctorToken=${encodeURIComponent(doc2Token)}&year=${TEST_YEAR}`, {
         cookie: doctorCookie,
       });
       assert.equal(idorDoctor.status, 403);
+      const rawDoctor = await request(`/Doctor/Schedule?doctorId=${secondDoctorId}&year=${TEST_YEAR}`, {
+        cookie: doctorCookie,
+      });
+      assert.equal(rawDoctor.status, 400);
     });
   });
 

@@ -68,7 +68,7 @@
         <span class="status-pill <%= academicStatusMeta.badgeClass %>">
             <i class="bi <%= academicStatusMeta.icon %>"></i> <%= academicStatusMeta.label %>
         </span>
-        <a href="/Students/Edit/<%= s.id %>" class="back-btn"><i class="bi bi-pencil-fill"></i> تعديل الملف</a>
+        <a href="/Students/Edit/<%= encodeOpaqueId('student', s.id) %>" class="back-btn"><i class="bi bi-pencil-fill"></i> تعديل الملف</a>
     </div>
 </div>
 
@@ -117,8 +117,8 @@
             </div>
 
             <% if (s.academicStatus === 'Graduate') { %>
-                <form action="/Admin/Graduates/<%= s.id %>/Restore" method="post" class="border rounded-3 p-3 bg-light">
-                    <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= s.id %>" />
+                <form action="/Admin/Graduates/<%= encodeOpaqueId('student', s.id) %>/Restore" method="post" class="border rounded-3 p-3 bg-light">
+                    <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= encodeOpaqueId('student', s.id) %>" />
                     <h6 class="fw-bold text-danger mb-2"><i class="bi bi-arrow-counterclockwise me-1"></i>إعادة الخريج إلى حالة طالب مقيد</h6>
                     <div class="d-flex gap-2 flex-wrap">
                         <input name="Reason" class="form-control form-control-sm" style="flex:1;min-width:240px;" placeholder="سبب الإعادة (إلزامي للتوثيق في سجل المراجعة)..." required minlength="5" />
@@ -126,8 +126,8 @@
                     </div>
                 </form>
             <% } else if (elig.eligible) { %>
-                <form action="/Admin/Graduates/<%= s.id %>/Graduate" method="post" class="border rounded-3 p-3" style="background:#FAF6F0;">
-                    <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= s.id %>" />
+                <form action="/Admin/Graduates/<%= encodeOpaqueId('student', s.id) %>/Graduate" method="post" class="border rounded-3 p-3" style="background:#FAF6F0;">
+                    <input type="hidden" name="returnTo" value="/Admin/Graduates/<%= encodeOpaqueId('student', s.id) %>" />
                     <h6 class="fw-bold mb-2" style="color:#5B21B6;"><i class="bi bi-award-fill me-1"></i>اعتماد تخرج الطالب الآن</h6>
                     <div class="row g-2">
                         <div class="col-md-3">

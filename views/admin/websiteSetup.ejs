@@ -229,7 +229,7 @@
     <aside class="adm-sidebar" id="admSidebar">
         <div class="adm-brand">
             <% if (sessionUser && sessionUser.profilePicture) { %>
-                <img src="/Account/Avatar/<%= sessionUser.id %>?size=thumb&v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
+                <img src="/Account/Avatar/<%= encodeOpaqueId('avatar', sessionUser.id) %>?size=thumb&v=<%= encodeURIComponent(sessionUser.profilePicture) %>"
                      alt="<%= sessionUser.fullName %>"
                      width="38"
                      height="38"
@@ -723,6 +723,7 @@
             <div class="cms-card mb-4">
                 <h5 class="fw-bold mb-3" style="color:#4B3621;">رفع صورة جديدة للمكتبة</h5>
                 <form action="/Admin/WebsiteSetup/Media/Upload" method="post" enctype="multipart/form-data" id="mediaUploadForm" class="row g-3 align-items-end">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                     <div class="col-md-4">
                         <label class="form-label fw-semibold">عنوان / وصف الصورة</label>
                         <input type="text" name="title" class="form-control" placeholder="مثال: صورة حفل التخرج" required />
@@ -786,13 +787,13 @@
                                     <div class="mt-auto d-flex flex-wrap gap-1">
                                         <button type="button"
                                                 class="btn btn-outline-primary btn-sm flex-grow-1 js-open-replace-media"
-                                                data-media-id="<%= m.id %>"
+                                                data-media-token="<%= encodeOpaqueId('media', m.id) %>"
                                                 data-media-title="<%= m.title %>">
                                             <i class="bi bi-arrow-repeat"></i>
                                             استبدال
                                         </button>
                                         <% if (!m.isSeedAsset) { %>
-                                            <form action="/Admin/WebsiteSetup/Media/<%= m.id %>/Delete" method="post" class="m-0 js-confirm-delete-form"
+                                            <form action="/Admin/WebsiteSetup/Media/<%= encodeOpaqueId('media', m.id) %>/Delete" method="post" class="m-0 js-confirm-delete-form"
                                                   data-confirm-msg="هل تريد حذف هذه الصورة من المكتبة؟ (لن تُحذف إذا كانت مستخدمة في أقسام الموقع)">
                                                 <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i></button>
                                             </form>
@@ -942,6 +943,7 @@
 <div class="modal fade" id="sectionEditorModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <form action="/Admin/WebsiteSetup/Sections/Save" method="post" enctype="multipart/form-data" class="modal-content">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
             <div class="modal-header" style="background:#FBF7F2;">
                 <h5 class="modal-title fw-bold" id="sectionModalTitle" style="color:#4B3621;">تعديل القسم</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
@@ -1083,6 +1085,7 @@
 <div class="modal fade" id="teacherEditorModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
     <div class="modal-dialog modal-lg">
         <form action="/Admin/WebsiteSetup/Teachers/Save" method="post" enctype="multipart/form-data" id="teacherEditorForm" class="modal-content">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
             <div class="modal-header" style="background:#FBF7F2;">
                 <h5 class="modal-title fw-bold" id="teacherModalTitle" style="color:#4B3621;">بيانات عضو هيئة التدريس</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
@@ -1139,6 +1142,7 @@
 <div class="modal fade" id="replaceMediaModal" tabindex="-1" aria-hidden="true" data-lenis-prevent>
     <div class="modal-dialog">
         <form action="" method="post" enctype="multipart/form-data" id="replaceMediaForm" class="modal-content">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
             <div class="modal-header" style="background:#FBF7F2;">
                 <h5 class="modal-title fw-bold" style="color:#4B3621;">استبدال الصورة</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
@@ -1567,9 +1571,9 @@
 
             var replaceBtn = e.target.closest('.js-open-replace-media');
             if (replaceBtn) {
-                var id = replaceBtn.dataset.mediaId;
+                var mediaToken = replaceBtn.dataset.mediaToken;
                 var rForm = document.getElementById('replaceMediaForm');
-                if (rForm) rForm.action = '/Admin/WebsiteSetup/Media/' + encodeURIComponent(id) + '/Replace';
+                if (rForm) rForm.action = '/Admin/WebsiteSetup/Media/' + encodeURIComponent(mediaToken) + '/Replace';
                 setVal('replaceMediaTitleInput', replaceBtn.dataset.mediaTitle || '');
                 var rModal = getBsModal('replaceMediaModal');
                 if (rModal) rModal.show();

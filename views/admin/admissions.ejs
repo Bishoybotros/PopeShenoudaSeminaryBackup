@@ -409,7 +409,7 @@
                             %>
                                 <tr>
                                     <td>
-                                        <a href="/Admin/Admissions/<%= item.id %>" class="fw-bold" style="color:#4B3621;">
+                                        <a href="/Admin/Admissions/<%= encodeOpaqueId('admission', item.id) %>" class="fw-bold" style="color:#4B3621;">
                                             <%= item.requestCode %>
                                         </a>
                                     </td>
@@ -430,7 +430,7 @@
                                     </td>
                                     <td>
                                         <div class="d-flex flex-wrap gap-1">
-                                            <a href="/Admin/Admissions/<%= item.id %>" class="adm-action-btn adm-btn-view">
+                                            <a href="/Admin/Admissions/<%= encodeOpaqueId('admission', item.id) %>" class="adm-action-btn adm-btn-view">
                                                 <i class="bi bi-folder2-open"></i> مراجعة
                                             </a>
                                             <% if (waNumber) { %>
@@ -450,7 +450,7 @@
                                                 </a>
                                             <% } %>
                                             <% if (item.status !== 'Accepted') { %>
-                                                <form action="/Admin/Admissions/<%= item.id %>/Accept" method="post" class="d-inline">
+                                                <form action="/Admin/Admissions/<%= encodeOpaqueId('admission', item.id) %>/Accept" method="post" class="d-inline">
                                                     <input type="hidden" name="returnTo" value="list" />
                                                     <button type="submit" class="adm-action-btn adm-btn-accept">
                                                         <i class="bi bi-check-lg"></i> قبول
@@ -460,7 +460,7 @@
                                             <% if (item.status !== 'Rejected') { %>
                                                 <button type="button"
                                                         class="adm-action-btn adm-btn-reject js-open-reject-modal"
-                                                        data-admission-id="<%= item.id %>"
+                                                        data-admission-token="<%= encodeOpaqueId('admission', item.id) %>"
                                                         data-applicant-name="<%= item.fullName %>">
                                                     <i class="bi bi-x-lg"></i> رفض
                                                 </button>
@@ -512,10 +512,10 @@
 <script>
     document.querySelectorAll('.js-open-reject-modal').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            const id = this.getAttribute('data-admission-id');
+            const token = this.getAttribute('data-admission-token');
             const fullName = this.getAttribute('data-applicant-name') || '';
             const form = document.getElementById('rejectModalForm');
-            form.action = '/Admin/Admissions/' + encodeURIComponent(id) + '/Reject';
+            form.action = '/Admin/Admissions/' + encodeURIComponent(token) + '/Reject';
             document.getElementById('rejectApplicantName').textContent = fullName;
             document.getElementById('modalRejectionReason').value = '';
             const modal = new bootstrap.Modal(document.getElementById('rejectAdmissionModal'));

@@ -70,10 +70,10 @@
                 </div>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <a href="/Students/Edit/<%= student.id %>" class="btn btn-sm btn-outline-light">
+                <a href="/Students/Edit/<%= encodeOpaqueId('student', student.id) %>" class="btn btn-sm btn-outline-light">
                     <i class="bi bi-person-badge me-1"></i> ملف الطالب
                 </a>
-                <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= student.id %>" class="btn btn-sm btn-outline-light">
+                <a href="/Admin/AllStudentsGrades?viewMode=student&studentToken=<%= encodeURIComponent(encodeOpaqueId('student', student.id)) %>" class="btn btn-sm btn-outline-light">
                     <i class="bi bi-bar-chart me-1"></i> كل الدرجات
                 </a>
                 <% if (promotionEval.eligibleForGraduation) { %>
@@ -105,7 +105,7 @@
                 </h2>
                 <div class="small text-muted"><%= promotionEval.decisionReason %></div>
             </div>
-            <form method="get" action="/Admin/AcademicPromotion/Student/<%= student.id %>" class="d-flex align-items-center gap-2">
+            <form method="get" action="/Admin/AcademicPromotion/Student/<%= encodeOpaqueId('student', student.id) %>" class="d-flex align-items-center gap-2">
                 <label class="small fw-bold mb-0">السنة:</label>
                 <select name="year" class="form-select form-select-sm" onchange="this.form.submit()">
                     <% yearOptions.forEach(function(y) { %>
@@ -215,7 +215,7 @@
                 <div class="p-3 p-md-4">
                     <form action="/Admin/AcademicPromotion/RecordAttempt" method="post">
                         <input type="hidden" name="StudentId" value="<%= student.id %>" />
-                        <input type="hidden" name="returnTo" value="/Admin/AcademicPromotion/Student/<%= student.id %>?year=<%= selectedYear %>" />
+                        <input type="hidden" name="returnTo" value="/Admin/AcademicPromotion/Student/<%= encodeOpaqueId('student', student.id) %>?year=<%= selectedYear %>" />
 
                         <div class="mb-3">
                             <label class="form-label fw-bold small">المادة الدراسية</label>
@@ -347,7 +347,7 @@
                                 <% if (!att.isPublished) { %>
                                     <form action="/Admin/AcademicPromotion/PublishAttempt" method="post" class="m-0">
                                         <input type="hidden" name="AttemptId" value="<%= att.id %>" />
-                                        <input type="hidden" name="returnTo" value="/Admin/AcademicPromotion/Student/<%= student.id %>?year=<%= selectedYear %>" />
+                                        <input type="hidden" name="returnTo" value="/Admin/AcademicPromotion/Student/<%= encodeOpaqueId('student', student.id) %>?year=<%= selectedYear %>" />
                                         <button type="submit" class="btn btn-sm btn-success">
                                             <i class="bi bi-check2-circle"></i> نشر
                                         </button>

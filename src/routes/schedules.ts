@@ -16,6 +16,7 @@ import {
   formatLevelName,
 } from '../promotionHelper.js';
 import { repo } from '../repo.js';
+import { decodeOpaqueId } from '../security/tokens.js';
 import {
   generateExamScheduleExcel,
   generateExamSchedulePdf,
@@ -1347,8 +1348,11 @@ router.get('/Student/Timetable', requireScheduleRoles('Student', 'Admin'), async
     const sessionRole = req.session.role!;
     let targetStudentId = sessionUserId;
     if (req.query.studentId !== undefined && String(req.query.studentId).trim() !== '') {
-      const requestedId = parsePositiveInt(req.query.studentId);
-      if (!requestedId) return res.status(400).send('Invalid studentId parameter');
+      return res.status(400).send('Invalid student parameter');
+    }
+    if (req.query.studentToken !== undefined && String(req.query.studentToken).trim() !== '') {
+      const requestedId = decodeOpaqueId('student', req.query.studentToken);
+      if (!requestedId) return res.status(400).send('Invalid studentToken parameter');
       if (sessionRole !== 'Admin' && requestedId !== sessionUserId) {
         return res.status(403).send('غير مصرح لك بعرض جدول طالب آخر.');
       }
@@ -1425,8 +1429,11 @@ router.get('/Student/Exams', requireScheduleRoles('Student', 'Admin'), async (re
     const sessionRole = req.session.role!;
     let targetStudentId = sessionUserId;
     if (req.query.studentId !== undefined && String(req.query.studentId).trim() !== '') {
-      const requestedId = parsePositiveInt(req.query.studentId);
-      if (!requestedId) return res.status(400).send('Invalid studentId parameter');
+      return res.status(400).send('Invalid student parameter');
+    }
+    if (req.query.studentToken !== undefined && String(req.query.studentToken).trim() !== '') {
+      const requestedId = decodeOpaqueId('student', req.query.studentToken);
+      if (!requestedId) return res.status(400).send('Invalid studentToken parameter');
       if (sessionRole !== 'Admin' && requestedId !== sessionUserId) {
         return res.status(403).send('غير مصرح لك بعرض جدول امتحانات طالب آخر.');
       }
@@ -1527,8 +1534,11 @@ router.get('/Student/Exams/Pdf', requireScheduleRoles('Student', 'Admin'), async
     const sessionRole = req.session.role!;
     let targetStudentId = sessionUserId;
     if (req.query.studentId !== undefined && String(req.query.studentId).trim() !== '') {
-      const requestedId = parsePositiveInt(req.query.studentId);
-      if (!requestedId) return res.status(400).send('Invalid studentId parameter');
+      return res.status(400).send('Invalid student parameter');
+    }
+    if (req.query.studentToken !== undefined && String(req.query.studentToken).trim() !== '') {
+      const requestedId = decodeOpaqueId('student', req.query.studentToken);
+      if (!requestedId) return res.status(400).send('Invalid studentToken parameter');
       if (sessionRole !== 'Admin' && requestedId !== sessionUserId) {
         return res.status(403).send('Forbidden');
       }
@@ -1594,8 +1604,11 @@ router.get(['/Doctor/Schedule', '/Doctor/Dashboard'], requireScheduleRoles('Doct
     const sessionRole = req.session.role!;
     let targetDoctorId = sessionUserId;
     if (req.query.doctorId !== undefined && String(req.query.doctorId).trim() !== '') {
-      const requestedId = parsePositiveInt(req.query.doctorId);
-      if (!requestedId) return res.status(400).send('Invalid doctorId parameter');
+      return res.status(400).send('Invalid doctor parameter');
+    }
+    if (req.query.doctorToken !== undefined && String(req.query.doctorToken).trim() !== '') {
+      const requestedId = decodeOpaqueId('doctor', req.query.doctorToken);
+      if (!requestedId) return res.status(400).send('Invalid doctorToken parameter');
       if (sessionRole !== 'Admin' && requestedId !== sessionUserId) {
         return res.status(403).send('غير مصرح لك بعرض جدول عضو هيئة تدريس آخر.');
       }

@@ -27,8 +27,8 @@
                 </div>
                 <div class="card-body">
                     <% if (alertMessage) { %>
-                        <div class="alert <%= alertType === 'success' ? 'alert-success' : 'alert-danger' %>">
-                            <%- alertMessage %>
+                        <div class="alert <%= alertType === 'success' ? 'alert-success' : 'alert-danger' %>" style="white-space: pre-line;">
+                            <%= alertMessage %>
                         </div>
                     <% } %>
 

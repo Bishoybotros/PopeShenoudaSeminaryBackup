@@ -17,47 +17,13 @@ import {
   resolveExplicitAcademicYear,
   splitStudentGradesByRound,
 } from '../src/gradesHelper.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const text = await res.text();
-  return { status: res.status, headers: res.headers, body: text, cookie: cookiePair };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected 302 login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie on login');
-  return res.cookie!;
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 async function buildExcelBuffer(rows: Array<[string, string, number | string]>): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -85,14 +51,12 @@ async function uploadExcelForm(
   });
   form.append('file', blob, opts.filename ?? 'grades.xlsx');
 
-  const res = await fetch(`${baseUrl}/Import/ImportGrades`, {
+  const res = await request('/Import/ImportGrades', {
     method: 'POST',
-    headers: { Cookie: cookie },
+    cookie,
     body: form,
-    redirect: 'manual',
   });
-  const text = await res.text();
-  return { status: res.status, headers: res.headers, body: text };
+  return { status: res.status, headers: res.headers, body: res.body };
 }
 
 describe('Second Round Exam Results Regression Suite', () => {
@@ -285,7 +249,7 @@ describe('Second Round Exam Results Regression Suite', () => {
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        Id: String(createdR2.id),
+        Id: encodeOpaqueId('grade', createdR2.id),
         StudentId: String(anotherR2.studentId),
         SubjectId: String(anotherR2.subjectId),
         Score: '80',
@@ -303,7 +267,7 @@ describe('Second Round Exam Results Regression Suite', () => {
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        Id: String(createdR2.id),
+        Id: encodeOpaqueId('grade', createdR2.id),
         StudentId: String(createdR2.studentId),
         SubjectId: String(createdR2.subjectId),
         Score: '89',
@@ -550,7 +514,7 @@ describe('Second Round Exam Results Regression Suite', () => {
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        Id: '5',
+        Id: encodeOpaqueId('grade', 5),
         StudentId: '2',
         SubjectId: String(store.studentSubjectGrades.find((g) => g.id === 5)!.subjectId),
         Score: '35',
@@ -573,7 +537,7 @@ describe('Second Round Exam Results Regression Suite', () => {
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        Id: '5',
+        Id: encodeOpaqueId('grade', 5),
         StudentId: '2',
         SubjectId: String(store.studentSubjectGrades.find((g) => g.id === 5)!.subjectId),
         Score: '68',

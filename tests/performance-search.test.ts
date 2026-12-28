@@ -12,6 +12,10 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import {
+  resolveLegacyAdmissionFilePath,
+  resolvePrivateAdmissionFilePath,
+} from '../src/admissionHelper.js';
 import { appCache } from '../src/cache.js';
 import { resolvePrivateCmsMediaPath } from '../src/cmsHelper.js';
 import { deriveThumbFilename } from '../src/imageService.js';
@@ -30,55 +34,15 @@ import {
   scoreSearchMatch,
   shouldTriggerSuggest,
 } from '../src/searchHelper.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
 const createdAvatarFiles: string[] = [];
 const createdCmsFiles: string[] = [];
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 describe('Performance Optimizations & Smart Search System', () => {
   const extraCreatedUserIds: number[] = [];
@@ -238,7 +202,7 @@ describe('Performance Optimizations & Smart Search System', () => {
     assert.equal(mainMeta.exif, undefined, 'EXIF metadata must be stripped');
 
     const thumbRes = await request(
-      `/Account/Avatar/2?size=thumb&v=${encodeURIComponent(freshStudent!.profilePicture!)}`,
+      `/Account/Avatar/${encodeOpaqueId('avatar', 2)}?size=thumb&v=${encodeURIComponent(freshStudent!.profilePicture!)}`,
       { cookie: stuCookie }
     );
     assert.equal(thumbRes.status, 200);
@@ -328,8 +292,14 @@ describe('Performance Optimizations & Smart Search System', () => {
     const admIdx = store.admissionRequests.indexOf(createdAdm!);
     if (admIdx >= 0) store.admissionRequests.splice(admIdx, 1);
     for (const d of Object.values(createdAdm!.documents)) {
-      const admDirFile = path.join(process.cwd(), 'private_uploads', 'admissions', d.storedFilename);
-      await fs.unlink(admDirFile).catch(() => {});
+      for (const candidate of [
+        resolvePrivateAdmissionFilePath(d.storedFilename),
+        resolveLegacyAdmissionFilePath(d.storedFilename),
+      ]) {
+        if (candidate) {
+          await fs.unlink(candidate).catch(() => {});
+        }
+      }
     }
   });
 

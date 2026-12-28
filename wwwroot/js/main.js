@@ -7,7 +7,7 @@
  * - Enables YouTube privacy-enhanced mode
  * - Disables related videos & info
  */
-const playerEl = document.querySelector('#player');
+const playerEl = document.querySelector('#player:not([data-modern-video])');
 const player = playerEl && typeof Plyr !== 'undefined' ? new Plyr('#player', {
     ratio: '16:9',
     youtube: {
@@ -183,7 +183,43 @@ const AppLoader = (function () {
         return /\/Api\/Search\/Suggest|\/CheckConflicts|subject\.json/i.test(url);
     }
 
+    function getMetaCsrfToken() {
+        const el = document.querySelector('meta[name="csrf-token"]');
+        return el ? (el.getAttribute('content') || '') : '';
+    }
+
+    function ensureFormCsrfInput(form) {
+        if (!form || form.tagName !== 'FORM') return;
+        const method = String(form.getAttribute('method') || 'get').toUpperCase();
+        if (method === 'GET') return;
+        const token = getMetaCsrfToken();
+        if (!token) return;
+        let input = form.querySelector('input[name="_csrf"]');
+        if (!input) {
+            input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = '_csrf';
+            form.prepend(input);
+        }
+        input.value = token;
+    }
+
+    function injectAllFormsCsrf() {
+        document.querySelectorAll('form').forEach(ensureFormCsrfInput);
+    }
+
     function installGlobalHooks() {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', injectAllFormsCsrf);
+        } else {
+            injectAllFormsCsrf();
+        }
+
+        // Inject CSRF token synchronously right before submit for any dynamically created form
+        document.addEventListener('submit', function (e) {
+            ensureFormCsrfInput(e.target);
+        }, true);
+
         // 1. Form submissions (Login, Save, Publish, Upload, Import, Delete, Filter, etc.)
         // Bubble phase ensures inline/custom handlers calling e.preventDefault() run first,
         // then displays the loader synchronously before the browser starts the POST request.
@@ -230,21 +266,44 @@ const AppLoader = (function () {
             show({ timeoutMs: isDl ? 3500 : 20000 });
         });
 
-        // 3. Async fetch() actions taking noticeable time (>180ms)
+        // 3. Async fetch() actions taking noticeable time (>180ms) + CSRF header injection
         if (typeof window.fetch === 'function' && !window.fetch.__appLoaderWrapped) {
             const nativeFetch = window.fetch.bind(window);
             const wrappedFetch = function (input, init) {
                 const reqUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                let effectiveInit = init;
+                try {
+                    const reqMethod = String(
+                        (init && init.method) || (input && typeof input !== 'string' && input.method) || 'GET'
+                    ).toUpperCase();
+                    const parsedUrl = new URL(reqUrl || window.location.href, window.location.href);
+                    if (
+                        parsedUrl.origin === window.location.origin &&
+                        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(reqMethod)
+                    ) {
+                        const csrfToken = getMetaCsrfToken();
+                        if (csrfToken) {
+                            const hdrs = new Headers((init && init.headers) || (input && typeof input !== 'string' ? input.headers : undefined));
+                            if (!hdrs.has('X-CSRF-Token')) {
+                                hdrs.set('X-CSRF-Token', csrfToken);
+                            }
+                            effectiveInit = Object.assign({}, init || {}, { headers: hdrs });
+                        }
+                    }
+                } catch {
+                    // ignore URL/header parse errors
+                }
+
                 let skip = shouldIgnoreFetchUrl(reqUrl);
-                if (!skip && init && init.headers) {
+                if (!skip && effectiveInit && effectiveInit.headers) {
                     try {
-                        const h = new Headers(init.headers);
+                        const h = new Headers(effectiveInit.headers);
                         if (h.get('X-No-Loader') === '1') skip = true;
                     } catch {
                         // ignore header parse errors
                     }
                 }
-                if (skip) return nativeFetch(input, init);
+                if (skip) return nativeFetch(input, effectiveInit);
 
                 activeFetchCount++;
                 if (!isShowing && !fetchShowTimer) {
@@ -266,7 +325,7 @@ const AppLoader = (function () {
                 };
 
                 try {
-                    return nativeFetch(input, init).then(
+                    return nativeFetch(input, effectiveInit).then(
                         (res) => { finish(); return res; },
                         (err) => { finish(); throw err; }
                     );
@@ -292,9 +351,13 @@ AppLoader.installGlobalHooks();
  * Preloader Fade Out on Page Load & bfcache Restore
  * ---------------------------------------------
  */
-window.addEventListener('load', () => {
+if (document.readyState === 'complete') {
     AppLoader.scheduleInitialHide();
-});
+} else {
+    window.addEventListener('load', () => {
+        AppLoader.scheduleInitialHide();
+    });
+}
 
 window.addEventListener('pageshow', (e) => {
     if (e.persisted) AppLoader.hide(true);

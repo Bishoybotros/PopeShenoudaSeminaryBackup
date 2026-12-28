@@ -278,7 +278,7 @@
                         <td>
                             <div class="student-cell">
                                 <% if (item.profilePicture) { %>
-                                    <img src="/Account/Avatar/<%= item.id %>?size=thumb&v=<%= encodeURIComponent(item.profilePicture) %>"
+                                    <img src="/Account/Avatar/<%= encodeOpaqueId('avatar', item.id) %>?size=thumb&v=<%= encodeURIComponent(item.profilePicture) %>"
                                          alt="<%= item.fullName %>"
                                          width="34"
                                          height="34"
@@ -317,17 +317,20 @@
                         <td><span class="role-badge <%= roleClass %>"><%= roleName %></span></td>
                         <td>
                             <div class="d-flex gap-1">
-                                <a href="/Students/Edit/<%= item.id %>" class="action-btn action-edit" title="تعديل">
+                                <a href="/Students/Edit/<%= encodeOpaqueId('student', item.id) %>" class="action-btn action-edit" title="تعديل">
                                     <i class="bi bi-pencil-fill"></i>
                                 </a>
                                 <% if (item.roleId === 3) { %>
-                                    <a href="/Admin/Graduates/<%= item.id %>" class="action-btn action-grad" title="السجل الأكاديمي والتخرج">
+                                    <a href="/Admin/Graduates/<%= encodeOpaqueId('student', item.id) %>" class="action-btn action-grad" title="السجل الأكاديمي والتخرج">
                                         <i class="bi bi-mortarboard-fill"></i>
                                     </a>
                                 <% } %>
-                                <a href="/Students/Delete/<%= item.id %>" class="action-btn action-delete" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
-                                    <i class="bi bi-trash-fill"></i>
-                                </a>
+                                <form action="/Students/Delete/<%= encodeOpaqueId('student', item.id) %>" method="post" class="m-0" onsubmit="return confirm('هل أنت متأكد؟')">
+                                    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                                    <button type="submit" class="action-btn action-delete border-0" title="حذف">
+                                        <i class="bi bi-trash-fill"></i>
+                                    </button>
+                                </form>
                             </div>
                         </td>
                     </tr>

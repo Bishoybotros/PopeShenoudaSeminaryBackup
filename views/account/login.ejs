@@ -127,6 +127,7 @@
 
         <div class="login-body">
             <form action="/Account/Login" method="post">
+                <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>" />
                 <% if (errors && errors.length > 0) { %>
                     <div class="text-danger mb-3">
                         <% errors.forEach(function(err) { %>

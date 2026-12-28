@@ -5,12 +5,18 @@ import multer from 'multer';
 import path from 'path';
 import { deriveThumbFilename, optimizeUploadedImage } from '../imageService.js';
 import { requireAuth, setFlash } from '../middleware/auth.js';
+import {
+  getOrCreateCsrfToken,
+  sensitiveActionRateLimiter,
+  verifyCsrfAfterMulter,
+} from '../middleware/security.js';
 import { hashPassword, verifyPassword } from '../password.js';
 import {
   MAX_AVATAR_FILE_BYTES,
   PRIVATE_AVATARS_DIR,
   buildAvatarUrl,
   getRoleArabicLabel,
+  resolveLegacyAvatarPath,
   resolvePrivateAvatarPath,
   validateAvatarUpload,
   validateIdentityPasswordPolicy,
@@ -57,20 +63,20 @@ function handleAvatarMulter(req: Request, res: Response, next: NextFunction) {
 
 function safeDeleteOldAvatar(previousFilename: string | null, newFilename: string | null) {
   if (!previousFilename || previousFilename === newFilename) return;
-  const oldPath = resolvePrivateAvatarPath(previousFilename);
-  if (oldPath && fs.existsSync(oldPath)) {
-    try {
-      fs.unlinkSync(oldPath);
-    } catch {
-      // ignore cleanup failures
-    }
-  }
-  const thumbPath = resolvePrivateAvatarPath(deriveThumbFilename(previousFilename));
-  if (thumbPath && fs.existsSync(thumbPath)) {
-    try {
-      fs.unlinkSync(thumbPath);
-    } catch {
-      // ignore cleanup failures
+  const thumbName = deriveThumbFilename(previousFilename);
+  const pathsToDelete = [
+    resolvePrivateAvatarPath(previousFilename),
+    resolveLegacyAvatarPath(previousFilename),
+    resolvePrivateAvatarPath(thumbName),
+    resolveLegacyAvatarPath(thumbName),
+  ];
+  for (const target of pathsToDelete) {
+    if (target && fs.existsSync(target)) {
+      try {
+        fs.unlinkSync(target);
+      } catch {
+        // ignore cleanup failures
+      }
     }
   }
 }
@@ -162,7 +168,7 @@ router.post('/Profile/Update', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/Profile/Avatar', requireAuth, handleAvatarMulter, async (req, res, next) => {
+router.post('/Profile/Avatar', requireAuth, handleAvatarMulter, verifyCsrfAfterMulter, async (req, res, next) => {
   try {
     const userId = req.session.userId!;
     const validation = validateAvatarUpload(req.file);
@@ -288,6 +294,7 @@ router.get(
 router.post(
   ['/Account/ChangePassword', '/Profile/ChangePassword'],
   requireAuth,
+  sensitiveActionRateLimiter,
   async (req, res, next) => {
     try {
       const userId = req.session.userId!;
@@ -346,11 +353,28 @@ router.post(
       const newHash = hashPassword(newPassword);
       await repo.updateUserPassword(userId, newHash);
 
-      setFlash(req, {
-        alertType: 'success',
-        alertMessage: 'تم تغيير كلمة المرور بنجاح، وما زال حسابك مسجّلاً للدخول.',
+      const preservedUser = {
+        userId: user.id,
+        role: user.role?.name,
+        fullName: user.fullName,
+        profilePicture: user.profilePicture ?? null,
+      };
+      req.session.regenerate((regenErr) => {
+        if (regenErr) return next(regenErr);
+        req.session.userId = preservedUser.userId;
+        req.session.role = preservedUser.role;
+        req.session.fullName = preservedUser.fullName;
+        req.session.profilePicture = preservedUser.profilePicture;
+        getOrCreateCsrfToken(req);
+        setFlash(req, {
+          alertType: 'success',
+          alertMessage: 'تم تغيير كلمة المرور بنجاح، وما زال حسابك مسجّلاً للدخول.',
+        });
+        req.session.save((saveErr) => {
+          if (saveErr) return next(saveErr);
+          return res.redirect('/Account/ChangePassword');
+        });
       });
-      res.redirect('/Account/ChangePassword');
     } catch (err) {
       next(err);
     }

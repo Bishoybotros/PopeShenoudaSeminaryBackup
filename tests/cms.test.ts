@@ -11,60 +11,20 @@ import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { resolvePrivateCmsMediaPath } from '../src/cmsHelper.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
 const createdCmsFiles: string[] = [];
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 const VALID_PNG = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
 ]);
 const SPOOFED_EXE = Buffer.from('MZ\x90\x00NotAnImagePayload', 'ascii');
 const VALID_PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'ascii');
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
 
 describe('Admin Website Setup & Content Management System (CMS)', () => {
   before(async () => {
@@ -352,7 +312,8 @@ describe('Admin Website Setup & Content Management System (CMS)', () => {
     assert.equal(secRes.status, 200);
     const secUid = JSON.parse(secRes.body).section.uid;
 
-    const blockedDelete = await request(`/Admin/WebsiteSetup/Media/${media.id}/Delete?format=json`, {
+    const mediaToken = encodeOpaqueId('media', media.id);
+    const blockedDelete = await request(`/Admin/WebsiteSetup/Media/${mediaToken}/Delete?format=json`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { Accept: 'application/json' },
@@ -366,7 +327,7 @@ describe('Admin Website Setup & Content Management System (CMS)', () => {
       headers: { Accept: 'application/json' },
     });
 
-    const allowedDelete = await request(`/Admin/WebsiteSetup/Media/${media.id}/Delete?format=json`, {
+    const allowedDelete = await request(`/Admin/WebsiteSetup/Media/${mediaToken}/Delete?format=json`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { Accept: 'application/json' },
@@ -490,8 +451,14 @@ describe('Admin Website Setup & Content Management System (CMS)', () => {
     assert.equal(savePayload.section.imageUrl, '/images/slider/slide-5.jpeg');
     assert.equal(savePayload.section.items.some((u: string) => u.startsWith('javascript:')), false);
     const uploadedUrl: string = savePayload.section.items[2];
-    assert.ok(uploadedUrl.startsWith('/CmsMedia/'));
-    createdCmsFiles.push(uploadedUrl.slice('/CmsMedia/'.length));
+    assert.ok(uploadedUrl.startsWith('/images/cms/'));
+    createdCmsFiles.push(uploadedUrl.slice('/images/cms/'.length));
+    const uploadedDiskPath = resolvePrivateCmsMediaPath(uploadedUrl.slice('/images/cms/'.length))!;
+    assert.ok(uploadedDiskPath.includes('wwwroot') && uploadedDiskPath.includes('images'));
+    assert.ok((await fs.stat(uploadedDiskPath)).size > 0);
+    const cmsImgRes = await request(uploadedUrl);
+    assert.equal(cmsImgRes.status, 200);
+    assert.equal(cmsImgRes.headers.get('x-content-type-options'), 'nosniff');
 
     // Clean up any generated thumbnail from disk after test
     const mediaMatch = store.cmsMedia.find((m) => m.url === uploadedUrl);

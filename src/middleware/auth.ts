@@ -7,6 +7,7 @@ declare module 'express-session' {
     role?: string;
     fullName?: string;
     profilePicture?: string | null;
+    csrfSecret?: string;
     admissionFormToken?: string;
     admissionConfirmation?: {
       requestCode: string;

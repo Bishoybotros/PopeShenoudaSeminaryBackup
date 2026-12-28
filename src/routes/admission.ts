@@ -7,6 +7,7 @@ import {
   ADMISSION_DOC_SPECS,
   AdmissionDocKey,
   AdmissionDocumentMeta,
+  ADMISSION_IMAGES_DIR,
   PRIVATE_ADMISSIONS_DIR,
   MAX_ADMISSION_FILE_BYTES,
   formatFileSizeArabic,
@@ -14,14 +15,17 @@ import {
   formatPhoneForWhatsApp,
   getAdmissionStatusMeta,
   normalizePhoneDigits,
+  resolveLegacyAdmissionFilePath,
   resolvePrivateAdmissionFilePath,
   validateAdmissionTextFields,
   validateUploadedDocument,
 } from '../admissionHelper.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { publicFormRateLimiter, verifyCsrfAfterMulter } from '../middleware/security.js';
 import { optimizeUploadedImage } from '../imageService.js';
 import { buildPaginationQuery, getPaginationWindow, parsePaginationParams } from '../paginationHelper.js';
 import { repo } from '../repo.js';
+import { decodeOpaqueId, encodeOpaqueId } from '../security/tokens.js';
 
 const router = Router();
 
@@ -86,13 +90,14 @@ router.get(
   }
 );
 
-router.post('/Admission', (req: Request, res: Response, next: NextFunction) => {
-  uploadAdmissionFiles(req, res, async (uploadErr: unknown) => {
-    try {
-      const { values, fieldErrors } = validateAdmissionTextFields(
-        (req.body ?? {}) as Record<string, unknown>
-      );
-      const docErrors: Partial<Record<AdmissionDocKey, string>> = {};
+router.post('/Admission', publicFormRateLimiter, (req: Request, res: Response, next: NextFunction) => {
+  uploadAdmissionFiles(req, res, (uploadErr: unknown) => {
+    verifyCsrfAfterMulter(req, res, async () => {
+      try {
+        const { values, fieldErrors } = validateAdmissionTextFields(
+          (req.body ?? {}) as Record<string, unknown>
+        );
+        const docErrors: Partial<Record<AdmissionDocKey, string>> = {};
 
       const renderFormError = (statusCode: number, message: string) => {
         const formToken = ensureFormToken(req);
@@ -174,8 +179,11 @@ router.post('/Admission', (req: Request, res: Response, next: NextFunction) => {
         );
       }
 
-      // Persist files securely outside wwwroot
-      await fs.mkdir(PRIVATE_ADMISSIONS_DIR, { recursive: true });
+      // Persist uploaded admission photos inside wwwroot/images/admissions (blocked from direct static access) and PDFs in private_uploads/admissions
+      await Promise.all([
+        fs.mkdir(PRIVATE_ADMISSIONS_DIR, { recursive: true }),
+        fs.mkdir(ADMISSION_IMAGES_DIR, { recursive: true }),
+      ]);
       const writtenFilePaths: string[] = [];
       const documentsMeta = {} as Record<AdmissionDocKey, AdmissionDocumentMeta>;
       const nowIso = new Date().toISOString();
@@ -259,6 +267,7 @@ router.post('/Admission', (req: Request, res: Response, next: NextFunction) => {
     } catch (err) {
       next(err);
     }
+    });
   });
 });
 
@@ -318,10 +327,10 @@ router.get('/Admin/Admissions', async (req, res, next) => {
   }
 });
 
-router.get('/Admin/Admissions/:id', async (req, res, next) => {
+router.get('/Admin/Admissions/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
+    const id = decodeOpaqueId('admission', req.params.token);
+    if (!id) {
       return res.status(404).send('طلب الالتحاق غير موجود');
     }
 
@@ -344,11 +353,11 @@ router.get('/Admin/Admissions/:id', async (req, res, next) => {
   }
 });
 
-router.get('/Admin/Admissions/:id/Documents/:docKey', async (req, res, next) => {
+router.get('/Admin/Admissions/:token/Documents/:docKey', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
+    const id = decodeOpaqueId('admission', req.params.token);
     const docKey = String(req.params.docKey ?? '') as AdmissionDocKey;
-    if (!Number.isInteger(id) || id <= 0 || !DOC_KEYS.includes(docKey)) {
+    if (!id || !DOC_KEYS.includes(docKey)) {
       return res.status(404).send('المستند غير موجود');
     }
 
@@ -359,14 +368,22 @@ router.get('/Admin/Admissions/:id/Documents/:docKey', async (req, res, next) => 
     }
 
     const filePath = resolvePrivateAdmissionFilePath(docMeta.storedFilename);
-    if (!filePath) {
+    const legacyPath = resolveLegacyAdmissionFilePath(docMeta.storedFilename);
+    if (!filePath && !legacyPath) {
       return res.status(404).send('المستند غير موجود');
     }
 
-    let fileBuffer: Buffer;
-    try {
-      fileBuffer = await fs.readFile(filePath);
-    } catch {
+    let fileBuffer: Buffer | null = null;
+    for (const candidate of [filePath, legacyPath]) {
+      if (!candidate) continue;
+      try {
+        fileBuffer = await fs.readFile(candidate);
+        break;
+      } catch {
+        // try next fallback location
+      }
+    }
+    if (!fileBuffer) {
       return res.status(404).send('تعذر العثور على الملف على الخادم');
     }
 
@@ -385,10 +402,10 @@ router.get('/Admin/Admissions/:id/Documents/:docKey', async (req, res, next) => 
   }
 });
 
-router.post('/Admin/Admissions/:id/Accept', async (req, res, next) => {
+router.post('/Admin/Admissions/:token/Accept', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('admission', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const adminNote = String(req.body.adminNote ?? '').trim();
     const reviewer = req.session.fullName || 'إدارة الكلية';
@@ -406,17 +423,19 @@ router.post('/Admin/Admissions/:id/Accept', async (req, res, next) => {
     });
 
     const redirectTarget =
-      String(req.body.returnTo ?? '') === 'list' ? '/Admin/Admissions' : `/Admin/Admissions/${id}`;
+      String(req.body.returnTo ?? '') === 'list'
+        ? '/Admin/Admissions'
+        : `/Admin/Admissions/${encodeOpaqueId('admission', id)}`;
     res.redirect(redirectTarget);
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/Admin/Admissions/:id/Reject', async (req, res, next) => {
+router.post('/Admin/Admissions/:token/Reject', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('admission', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const rejectionReason = String(req.body.rejectionReason ?? '').trim();
     const adminNote = String(req.body.adminNote ?? '').trim();
@@ -425,7 +444,7 @@ router.post('/Admin/Admissions/:id/Reject', async (req, res, next) => {
         alertType: 'error',
         alertMessage: 'يرجى إدخال سبب رفض طلب الالتحاق قبل تأكيد الرفض.',
       });
-      return res.redirect(`/Admin/Admissions/${id}`);
+      return res.redirect(`/Admin/Admissions/${encodeOpaqueId('admission', id)}`);
     }
 
     const reviewer = req.session.fullName || 'إدارة الكلية';
@@ -444,17 +463,19 @@ router.post('/Admin/Admissions/:id/Reject', async (req, res, next) => {
     });
 
     const redirectTarget =
-      String(req.body.returnTo ?? '') === 'list' ? '/Admin/Admissions' : `/Admin/Admissions/${id}`;
+      String(req.body.returnTo ?? '') === 'list'
+        ? '/Admin/Admissions'
+        : `/Admin/Admissions/${encodeOpaqueId('admission', id)}`;
     res.redirect(redirectTarget);
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/Admin/Admissions/:id/Note', async (req, res, next) => {
+router.post('/Admin/Admissions/:token/Note', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('admission', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const adminNote = String(req.body.adminNote ?? '').trim();
     const actorName = req.session.fullName || 'إدارة الكلية';
@@ -465,7 +486,7 @@ router.post('/Admin/Admissions/:id/Note', async (req, res, next) => {
       alertType: 'success',
       alertMessage: 'تم حفظ الملاحظة الإدارية وتحديث سجل الطلب.',
     });
-    res.redirect(`/Admin/Admissions/${id}`);
+    res.redirect(`/Admin/Admissions/${encodeOpaqueId('admission', id)}`);
   } catch (err) {
     next(err);
   }

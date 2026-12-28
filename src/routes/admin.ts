@@ -5,6 +5,7 @@ import path from 'path';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
 import {
+  detectFileFormatByMagicBytes,
   formatFileSizeArabic,
   toAsciiDigits,
 } from '../admissionHelper.js';
@@ -23,6 +24,7 @@ import {
 } from '../gradesImportHelper.js';
 import { deriveThumbFilename, optimizeUploadedImage } from '../imageService.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { verifyCsrfAfterMulter } from '../middleware/security.js';
 import {
   buildPaginationQuery,
   getPaginationWindow,
@@ -35,6 +37,7 @@ import {
   PRIVATE_AVATARS_DIR,
   buildAvatarUrl,
   getRoleArabicLabel,
+  resolveLegacyAvatarPath,
   resolvePrivateAvatarPath,
   validateAvatarUpload,
   validateIdentityPasswordPolicy,
@@ -49,12 +52,14 @@ import {
   type ExamRoundType,
 } from '../promotionHelper.js';
 import { repo } from '../repo.js';
+import { decodeOpaqueId, encodeOpaqueId } from '../security/tokens.js';
 import { ImportError, ImportPreview, ImportRow } from '../store.js';
 import {
   AcademicStatus,
   CONFIGURABLE_ADMISSION_FIELD_LABELS,
   DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG,
   PRIVATE_STUDENT_ADMISSIONS_DIR,
+  STUDENT_ADMISSION_IMAGES_DIR,
   STUDENT_DOC_CATEGORIES,
   StudentAdmissionDocument,
   StudentAdmissionRequiredConfig,
@@ -65,9 +70,11 @@ import {
   formatAcademicStatusArabic,
   formatGraduationSummaryYear,
   getAcademicStatusMeta,
+  isValidXlsxMagicBytes,
   normalizeAcademicStatusInput,
   normalizeDateInput,
   parseAndValidateStudentExcel,
+  resolveLegacyStudentDocPath,
   resolvePrivateStudentDocPath,
   validateStudentAdmissionFields,
   validateStudentDocUpload,
@@ -75,24 +82,29 @@ import {
 
 const router = Router();
 
-const booksDir = path.join(process.cwd(), 'wwwroot', 'books');
-fs.mkdirSync(booksDir, { recursive: true });
+export const PRIVATE_BOOKS_DIR = path.join(process.cwd(), 'private_uploads', 'books');
+fs.mkdirSync(PRIVATE_BOOKS_DIR, { recursive: true });
 
-const bookStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, booksDir),
-  filename: (_req, file, cb) => {
-    const safeName = path.basename(file.originalname).replace(/[^\w.\-\u0600-\u06FF]/g, '_');
-    cb(null, `${Date.now()}_${safeName}`);
-  },
-});
+export function resolvePrivateBookPath(storedFilename: string): string | null {
+  const safeName = String(storedFilename ?? '').trim();
+  if (!safeName || !/^[a-zA-Z0-9._-]+\.pdf$/i.test(safeName)) {
+    return null;
+  }
+  const baseDir = path.resolve(PRIVATE_BOOKS_DIR);
+  const resolved = path.resolve(baseDir, safeName);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
 
 const uploadBook = multer({
-  storage: bookStorage,
-  limits: { fileSize: 50 * 1024 * 1024 },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
 });
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
 });
 
 const uploadUserAvatar = multer({
@@ -133,7 +145,10 @@ function handleAdminAvatarMulter(req: Request, res: Response, next: NextFunction
         return res.status(400).json({ ok: false, message: msg });
       }
       setFlash(req, { alertType: 'error', alertMessage: msg });
-      return res.redirect(`/Students/Edit/${req.params.id}`);
+      const validId = decodeOpaqueId('student', req.params.token);
+      return res.redirect(
+        validId ? `/Students/Edit/${encodeOpaqueId('student', validId)}` : '/Students'
+      );
     }
     next();
   });
@@ -150,8 +165,39 @@ function handleStudentAdmissionMulter(req: Request, res: Response, next: NextFun
           ? 'أحد المستندات المرفوعة يتجاوز الحد الأقصى المسموح به (5 ميجابايت).'
           : 'حدث خطأ أثناء معالجة المستندات المرفوعة.';
       setFlash(req, { alertType: 'error', alertMessage: msg });
-      const idParam = req.params.id || req.body?.Id;
-      return res.redirect(idParam ? `/Students/Edit/${idParam}` : '/Students/Create');
+      const rawToken = req.params.token || req.body?.Id;
+      const validId = decodeOpaqueId('student', rawToken);
+      return res.redirect(
+        validId ? `/Students/Edit/${encodeOpaqueId('student', validId)}` : '/Students/Create'
+      );
+    }
+    next();
+  });
+}
+
+function handleBookMulter(req: Request, res: Response, next: NextFunction) {
+  uploadBook.single('file')(req, res, (err: any) => {
+    if (err) {
+      const msg =
+        err?.code === 'LIMIT_FILE_SIZE'
+          ? 'حجم ملف الكتاب يتجاوز الحد الأقصى المسموح به (25 ميجابايت).'
+          : 'حدث خطأ أثناء رفع ملف الكتاب.';
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      return res.redirect('/Admin/UploadBook');
+    }
+    next();
+  });
+}
+
+function handleGradesExcelMulter(req: Request, res: Response, next: NextFunction) {
+  uploadExcel.single('file')(req, res, (err: any) => {
+    if (err) {
+      const msg =
+        err?.code === 'LIMIT_FILE_SIZE'
+          ? 'حجم ملف Excel يتجاوز الحد الأقصى المسموح به (15 ميجابايت).'
+          : 'حدث خطأ أثناء رفع ملف Excel.';
+      setFlash(req, { alertType: 'error', alertMessage: msg });
+      return res.redirect('/Import/Index');
     }
     next();
   });
@@ -226,6 +272,7 @@ async function persistValidatedStudentDocs(
 ): Promise<StudentAdmissionDocument[]> {
   if (validatedFiles.length === 0) return [];
   fs.mkdirSync(PRIVATE_STUDENT_ADMISSIONS_DIR, { recursive: true });
+  fs.mkdirSync(STUDENT_ADMISSION_IMAGES_DIR, { recursive: true });
   const nowIso = new Date().toISOString();
   const saved: StudentAdmissionDocument[] = [];
   for (const item of validatedFiles) {
@@ -249,7 +296,11 @@ async function persistValidatedStudentDocs(
 
     const docId = crypto.randomUUID();
     const storedFilename = `stu_${studentKey}_${docId}${finalExt}`;
-    fs.writeFileSync(path.join(PRIVATE_STUDENT_ADMISSIONS_DIR, storedFilename), fileBuffer);
+    const targetPath = resolvePrivateStudentDocPath(storedFilename);
+    if (!targetPath) {
+      throw new Error('Failed to resolve safe storage path for student document.');
+    }
+    fs.writeFileSync(targetPath, fileBuffer);
     saved.push({
       id: docId,
       category: item.category,
@@ -266,12 +317,16 @@ async function persistValidatedStudentDocs(
 
 function cleanupStoredStudentDocs(docs: StudentAdmissionDocument[]) {
   for (const d of docs) {
-    const absPath = resolvePrivateStudentDocPath(d.storedFilename);
-    if (absPath && fs.existsSync(absPath)) {
-      try {
-        fs.unlinkSync(absPath);
-      } catch {
-        // ignore cleanup error
+    for (const absPath of [
+      resolvePrivateStudentDocPath(d.storedFilename),
+      resolveLegacyStudentDocPath(d.storedFilename),
+    ]) {
+      if (absPath && fs.existsSync(absPath)) {
+        try {
+          fs.unlinkSync(absPath);
+        } catch {
+          // ignore cleanup error
+        }
       }
     }
   }
@@ -287,20 +342,19 @@ function safeReturnTo(raw: unknown, fallback: string): string {
 
 function safeUnlinkOldAvatar(previousFilename: string | null, newFilename: string | null) {
   if (!previousFilename || previousFilename === newFilename) return;
-  const oldPath = resolvePrivateAvatarPath(previousFilename);
-  if (oldPath && fs.existsSync(oldPath)) {
-    try {
-      fs.unlinkSync(oldPath);
-    } catch {
-      // ignore cleanup failures
-    }
-  }
-  const thumbPath = resolvePrivateAvatarPath(deriveThumbFilename(previousFilename));
-  if (thumbPath && fs.existsSync(thumbPath)) {
-    try {
-      fs.unlinkSync(thumbPath);
-    } catch {
-      // ignore cleanup failures
+  const thumbName = deriveThumbFilename(previousFilename);
+  for (const target of [
+    resolvePrivateAvatarPath(previousFilename),
+    resolveLegacyAvatarPath(previousFilename),
+    resolvePrivateAvatarPath(thumbName),
+    resolveLegacyAvatarPath(thumbName),
+  ]) {
+    if (target && fs.existsSync(target)) {
+      try {
+        fs.unlinkSync(target);
+      } catch {
+        // ignore cleanup failures
+      }
     }
   }
 }
@@ -492,14 +546,40 @@ router.post('/Admin/AddStudentGrade', async (req, res, next) => {
   }
 });
 
-function parseAdminGradesFilters(query: Record<string, unknown>) {
+function parseAdminGradesFilters(query: Record<string, unknown>): {
+  invalidStudentParam: boolean;
+  viewMode: 'all' | 'byLevel' | 'student';
+  search: string;
+  studentId: number | null;
+  studentToken: string;
+  gradeId: number | null;
+  subjectId: number | null;
+  year: number | null;
+  round: 1 | 2 | null;
+  published: 'all' | 'published' | 'pending';
+  scoreBand: 'all' | 'passed' | 'failed';
+} {
   const viewModeRaw = String(query.viewMode ?? 'all').trim();
   const viewMode = (['all', 'byLevel', 'student'].includes(viewModeRaw)
     ? viewModeRaw
     : 'all') as 'all' | 'byLevel' | 'student';
   const search = String(query.q ?? '').trim();
-  const studentIdRaw = Number(query.studentId ?? 0);
-  const studentId = Number.isInteger(studentIdRaw) && studentIdRaw > 0 ? studentIdRaw : null;
+  const hasRawStudentId = query.studentId !== undefined && String(query.studentId).trim() !== '';
+  const rawStudentToken =
+    query.studentToken !== undefined && query.studentToken !== null
+      ? String(query.studentToken).trim()
+      : '';
+  let invalidStudentParam = hasRawStudentId;
+  let studentId: number | null = null;
+  if (!invalidStudentParam && rawStudentToken !== '') {
+    const decoded = decodeOpaqueId('student', rawStudentToken);
+    if (!decoded) {
+      invalidStudentParam = true;
+    } else {
+      studentId = decoded;
+    }
+  }
+  const studentToken = studentId ? encodeOpaqueId('student', studentId) : '';
   const gradeIdRaw = Number(query.gradeId ?? 0);
   const gradeId = Number.isInteger(gradeIdRaw) && gradeIdRaw > 0 ? gradeIdRaw : null;
   const subjectIdRaw = Number(query.subjectId ?? 0);
@@ -522,9 +602,11 @@ function parseAdminGradesFilters(query: Record<string, unknown>) {
     : 'all') as 'all' | 'passed' | 'failed';
 
   return {
+    invalidStudentParam,
     viewMode,
     search,
     studentId,
+    studentToken,
     gradeId,
     subjectId,
     year,
@@ -537,6 +619,9 @@ function parseAdminGradesFilters(query: Record<string, unknown>) {
 router.get('/Admin/AllStudentsGrades', async (req, res, next) => {
   try {
     const f = parseAdminGradesFilters(req.query as Record<string, unknown>);
+    if (f.invalidStudentParam) {
+      return res.status(400).send('Invalid student filter parameter');
+    }
     const { page, pageSize } = parsePaginationParams(req.query as Record<string, unknown>, 20);
 
     const [{ paged, kpis }, allGradesList, availableYears, allStudents, allSubjects, selectedStudent, selectedStudentAllGrades] =
@@ -574,7 +659,7 @@ router.get('/Admin/AllStudentsGrades', async (req, res, next) => {
 
     const exportQuery = buildPaginationQuery({
       q: f.search || null,
-      studentId: f.studentId ?? null,
+      studentToken: f.studentToken || null,
       gradeId: f.gradeId ?? null,
       subjectId: f.subjectId ?? null,
       year: f.year !== null ? f.year : null,
@@ -598,7 +683,7 @@ router.get('/Admin/AllStudentsGrades', async (req, res, next) => {
       filters: {
         viewMode: f.viewMode,
         q: f.search,
-        studentId: f.studentId ? String(f.studentId) : '',
+        studentToken: f.studentToken,
         gradeId: f.gradeId ? String(f.gradeId) : '',
         subjectId: f.subjectId ? String(f.subjectId) : '',
         year: f.year !== null ? String(f.year) : '',
@@ -612,7 +697,7 @@ router.get('/Admin/AllStudentsGrades', async (req, res, next) => {
       paginationQuery: {
         viewMode: f.viewMode !== 'all' ? f.viewMode : null,
         q: f.search || null,
-        studentId: f.studentId ?? null,
+        studentToken: f.studentToken || null,
         gradeId: f.gradeId ?? null,
         subjectId: f.subjectId ?? null,
         year: f.year !== null ? f.year : null,
@@ -631,6 +716,9 @@ router.get('/Admin/AllStudentsGrades', async (req, res, next) => {
 router.get('/Admin/ExportGrades', async (req, res, next) => {
   try {
     const f = parseAdminGradesFilters(req.query as Record<string, unknown>);
+    if (f.invalidStudentParam) {
+      return res.status(400).send('Invalid student filter parameter');
+    }
     const records = await repo.getStudentGradesForExport({
       search: f.search,
       studentId: f.studentId,
@@ -764,19 +852,28 @@ router.get('/Admin/UploadBook', async (_req, res, next) => {
   }
 });
 
-router.post('/Admin/UploadBook', uploadBook.single('file'), async (req, res, next) => {
+router.post('/Admin/UploadBook', handleBookMulter, verifyCsrfAfterMulter, async (req, res, next) => {
   try {
     const title = String(req.body.title ?? '').trim();
     const gradeId = Number(req.body.gradeId ?? 1) || 1;
     let subjectId = Number(req.body.subjectId ?? 0) || 0;
 
-    if (!req.file || !title) {
+    if (!req.file || !req.file.buffer || req.file.size <= 0 || !title) {
       setFlash(req, { alertType: 'error', alertMessage: 'يرجى إدخال اسم الكتاب واختيار ملف PDF.' });
       return res.redirect('/Admin/UploadBook');
     }
 
     if (!req.file.originalname.toLowerCase().endsWith('.pdf')) {
       setFlash(req, { alertType: 'error', alertMessage: 'يرجى اختيار ملف PDF فقط.' });
+      return res.redirect('/Admin/UploadBook');
+    }
+
+    const detected = detectFileFormatByMagicBytes(req.file.buffer);
+    if (!detected || detected.ext !== '.pdf') {
+      setFlash(req, {
+        alertType: 'error',
+        alertMessage: 'محتوى الملف المرفوع لا يطابق ملف PDF صالح.',
+      });
       return res.redirect('/Admin/UploadBook');
     }
 
@@ -790,9 +887,17 @@ router.post('/Admin/UploadBook', uploadBook.single('file'), async (req, res, nex
       }
     }
 
+    fs.mkdirSync(PRIVATE_BOOKS_DIR, { recursive: true });
+    const storedFilename = `book_${crypto.randomUUID()}.pdf`;
+    const destPath = resolvePrivateBookPath(storedFilename);
+    if (!destPath) {
+      throw new Error('Failed to resolve private book storage path.');
+    }
+    fs.writeFileSync(destPath, req.file.buffer);
+
     await repo.createBook({
       title,
-      filePath: `/books/${req.file.filename}`,
+      filePath: `/private-books/${storedFilename}`,
       gradeId,
       subjectId,
     });
@@ -804,12 +909,15 @@ router.post('/Admin/UploadBook', uploadBook.single('file'), async (req, res, nex
   }
 });
 
-router.get('/Admin/EditStudentGrade/:id', (req, res) => {
-  res.redirect(`/Grades/EditStudentGrade/${req.params.id}`);
+router.get('/Admin/EditStudentGrade/:token', (req, res) => {
+  const id = decodeOpaqueId('grade', req.params.token);
+  if (!id) return res.status(404).send('Not found');
+  res.redirect(`/Grades/EditStudentGrade/${encodeOpaqueId('grade', id)}`);
 });
 
-router.get('/Admin/Delete/:id', (req, res) => {
-  res.redirect(`/Grades/Delete/${req.params.id}`);
+router.get('/Admin/Delete/:token', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  res.status(405).send('يجب استخدام طلب POST لحذف الدرجات.');
 });
 
 // =========================
@@ -936,7 +1044,7 @@ router.get('/Students/Import/Template', async (_req, res, next) => {
   }
 });
 
-router.post('/Students/Import/Upload', handleStudentExcelMulter, async (req, res, next) => {
+router.post('/Students/Import/Upload', handleStudentExcelMulter, verifyCsrfAfterMulter, async (req, res, next) => {
   try {
     const file = req.file;
     if (!file || file.size === 0) {
@@ -1029,9 +1137,10 @@ router.post('/Students/Import/Confirm', async (req, res) => {
     });
     return res.redirect('/Students/Import');
   } catch (err: any) {
+    console.error('Student import confirm error:', err);
     setFlash(req, {
       alertType: 'error',
-      alertMessage: `تعذر إتمام الاستيراد: ${String(err?.message ?? 'خطأ غير متوقع')}`,
+      alertMessage: 'تعذر إتمام عملية استيراد الطلاب. يرجى التحقق من البيانات والمحاولة مرة أخرى.',
     });
     return res.redirect('/Students/Import');
   }
@@ -1039,13 +1148,20 @@ router.post('/Students/Import/Confirm', async (req, res) => {
 
 router.get('/Students/Create', async (req, res, next) => {
   try {
-    const admissionId = Number(req.query.admissionId);
+    if (req.query.admissionId !== undefined && String(req.query.admissionId).trim() !== '') {
+      return res.status(404).send('Not found');
+    }
+    const rawAdmToken = String(req.query.admissionToken ?? '').trim();
+    const admissionId = rawAdmToken ? decodeOpaqueId('admission', rawAdmToken) : null;
+    if (rawAdmToken && !admissionId) {
+      return res.status(404).send('Not found');
+    }
     const requiredConfig = await repo.getStudentAdmissionRequiredConfig();
     let admissionRef: { id: number; requestCode: string; fullName: string } | null = null;
     let prefillName = '';
     const admission = emptyStudentAdmissionValues();
 
-    if (Number.isInteger(admissionId) && admissionId > 0) {
+    if (admissionId) {
       const adm = await repo.getAdmissionRequestById(admissionId);
       if (adm && adm.status === 'Accepted') {
         admissionRef = { id: adm.id, requestCode: adm.requestCode, fullName: adm.fullName };
@@ -1089,7 +1205,7 @@ router.get('/Students/Create', async (req, res, next) => {
   }
 });
 
-router.post('/Students/Create', handleStudentAdmissionMulter, async (req, res, next) => {
+router.post('/Students/Create', handleStudentAdmissionMulter, verifyCsrfAfterMulter, async (req, res, next) => {
   let savedDocs: StudentAdmissionDocument[] = [];
   try {
     const fullName = String(req.body.FullName ?? '').trim().replace(/\s+/g, ' ');
@@ -1101,7 +1217,8 @@ router.post('/Students/Create', handleStudentAdmissionMulter, async (req, res, n
     const gradeIdRaw = Number(req.body.GradeId ?? 1);
     const gradeId = roleId === 3 ? (Number.isInteger(gradeIdRaw) && gradeIdRaw >= 1 && gradeIdRaw <= 4 ? gradeIdRaw : 1) : null;
     const academicStatusNorm = normalizeAcademicStatusInput(req.body.AcademicStatus ?? 'Active');
-    const admissionId = Number(req.body.AdmissionRequestId ?? 0);
+    const rawAdmReqToken = String(req.body.AdmissionRequestToken ?? '').trim();
+    const admissionId = rawAdmReqToken ? decodeOpaqueId('admission', rawAdmReqToken) ?? 0 : 0;
 
     const requiredConfig = await repo.getStudentAdmissionRequiredConfig();
     const effectiveConfig =
@@ -1123,7 +1240,14 @@ router.post('/Students/Create', handleStudentAdmissionMulter, async (req, res, n
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       fieldErrors.Email = 'يرجى إدخال بريد إلكتروني صحيح';
     }
-    if (!password) fieldErrors.PasswordHash = 'كلمة المرور مطلوبة';
+    if (!password) {
+      fieldErrors.PasswordHash = 'كلمة المرور مطلوبة';
+    } else {
+      const policy = validateIdentityPasswordPolicy(password);
+      if (!policy.valid) {
+        fieldErrors.PasswordHash = policy.errors[0];
+      }
+    }
     if (!academicStatusNorm) {
       fieldErrors.AcademicStatus = 'حالة الطالب الأكاديمية غير صالحة.';
     } else if (academicStatusNorm === 'Graduate') {
@@ -1217,10 +1341,10 @@ router.post('/Students/Create', handleStudentAdmissionMulter, async (req, res, n
   }
 });
 
-router.get('/Students/Edit/:id', async (req, res, next) => {
+router.get('/Students/Edit/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const [detail, requiredConfig] = await Promise.all([
       repo.getStudentLifecycleDetail(id),
@@ -1257,11 +1381,11 @@ router.get('/Students/Edit/:id', async (req, res, next) => {
   }
 });
 
-router.post(['/Students/Edit', '/Students/Edit/:id'], handleStudentAdmissionMulter, async (req, res, next) => {
+router.post(['/Students/Edit', '/Students/Edit/:token'], handleStudentAdmissionMulter, verifyCsrfAfterMulter, async (req, res, next) => {
   let savedDocs: StudentAdmissionDocument[] = [];
   try {
-    const id = Number(req.body.Id ?? req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token ?? req.body.Id);
+    if (!id) return res.status(404).send('Not found');
 
     const [detail, requiredConfig] = await Promise.all([
       repo.getStudentLifecycleDetail(id),
@@ -1420,18 +1544,18 @@ router.post(['/Students/Edit', '/Students/Edit/:id'], handleStudentAdmissionMult
       return res.status(404).send('Not found');
     }
     setFlash(req, { alertType: 'success', alertMessage: 'تم تحديث بيانات الطالب وطلب الالتحاق بنجاح.' });
-    res.redirect(`/Students/Edit/${id}`);
+    res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
   } catch (err) {
     cleanupStoredStudentDocs(savedDocs);
     next(err);
   }
 });
 
-router.get('/Students/:id/AdmissionDocuments/:docId', async (req, res, next) => {
+router.get('/Students/:token/AdmissionDocuments/:docId', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
+    const id = decodeOpaqueId('student', req.params.token);
     const docId = String(req.params.docId ?? '').trim();
-    if (!Number.isInteger(id) || id <= 0 || !docId) {
+    if (!id || !docId) {
       return res.status(404).send('Not found');
     }
 
@@ -1439,8 +1563,15 @@ router.get('/Students/:id/AdmissionDocuments/:docId', async (req, res, next) => 
     const doc = profile?.documents.find((d) => d.id === docId);
     if (!doc) return res.status(404).send('Not found');
 
-    const absPath = resolvePrivateStudentDocPath(doc.storedFilename);
-    if (!absPath || !fs.existsSync(absPath)) {
+    const primaryPath = resolvePrivateStudentDocPath(doc.storedFilename);
+    const legacyPath = resolveLegacyStudentDocPath(doc.storedFilename);
+    const absPath =
+      primaryPath && fs.existsSync(primaryPath)
+        ? primaryPath
+        : legacyPath && fs.existsSync(legacyPath)
+          ? legacyPath
+          : null;
+    if (!absPath) {
       return res.status(404).send('File not found');
     }
 
@@ -1461,32 +1592,32 @@ router.get('/Students/:id/AdmissionDocuments/:docId', async (req, res, next) => 
   }
 });
 
-router.post('/Students/:id/AdmissionDocuments/:docId/Delete', async (req, res, next) => {
+router.post('/Students/:token/AdmissionDocuments/:docId/Delete', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
+    const id = decodeOpaqueId('student', req.params.token);
     const docId = String(req.params.docId ?? '').trim();
-    if (!Number.isInteger(id) || id <= 0 || !docId) {
+    if (!id || !docId) {
       return res.status(404).send('Not found');
     }
     const { deleted, removedDoc } = await repo.deleteStudentAdmissionDocument(id, docId);
     if (!deleted) {
       setFlash(req, { alertType: 'error', alertMessage: 'المستند المطلوب غير موجود.' });
-      return res.redirect(`/Students/Edit/${id}`);
+      return res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
     }
     if (removedDoc) {
       cleanupStoredStudentDocs([removedDoc]);
     }
     setFlash(req, { alertType: 'success', alertMessage: 'تم حذف المستند بنجاح.' });
-    res.redirect(`/Students/Edit/${id}`);
+    res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/Students/:id/ResetPassword', async (req, res, next) => {
+router.post('/Students/:token/ResetPassword', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const [detail, requiredConfig] = await Promise.all([
       repo.getStudentLifecycleDetail(id),
@@ -1554,16 +1685,16 @@ router.post('/Students/:id/ResetPassword', async (req, res, next) => {
       alertType: 'success',
       alertMessage: `تمت إعادة تعيين كلمة المرور لحساب (${student.fullName}) بنجاح.`,
     });
-    res.redirect(`/Students/Edit/${id}`);
+    res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, next) => {
+router.post('/Students/:token/Avatar', handleAdminAvatarMulter, verifyCsrfAfterMulter, async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) {
       return wantsJson(req)
         ? res.status(404).json({ ok: false, message: 'المستخدم غير موجود.' })
         : res.status(404).send('Not found');
@@ -1582,7 +1713,7 @@ router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, ne
         return res.status(400).json({ ok: false, message: validation.message });
       }
       setFlash(req, { alertType: 'error', alertMessage: validation.message });
-      return res.redirect(`/Students/Edit/${id}`);
+      return res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
     }
 
     let optimized;
@@ -1602,7 +1733,7 @@ router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, ne
         return res.status(400).json({ ok: false, message: msg });
       }
       setFlash(req, { alertType: 'error', alertMessage: msg });
-      return res.redirect(`/Students/Edit/${id}`);
+      return res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
     }
 
     fs.mkdirSync(PRIVATE_AVATARS_DIR, { recursive: true });
@@ -1641,16 +1772,16 @@ router.post('/Students/:id/Avatar', handleAdminAvatarMulter, async (req, res, ne
       alertType: 'success',
       alertMessage: 'تم تحديث الصورة الشخصية للمستخدم بنجاح.',
     });
-    res.redirect(`/Students/Edit/${id}`);
+    res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/Students/:id/Avatar/Delete', async (req, res, next) => {
+router.post('/Students/:token/Avatar/Delete', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const { updated, previousFilename } = await repo.updateUserAvatar(id, null);
     if (!updated) return res.status(404).send('Not found');
@@ -1671,16 +1802,21 @@ router.post('/Students/:id/Avatar/Delete', async (req, res, next) => {
       alertType: 'success',
       alertMessage: 'تمت إزالة الصورة الشخصية للمستخدم.',
     });
-    res.redirect(`/Students/Edit/${id}`);
+    res.redirect(`/Students/Edit/${encodeOpaqueId('student', id)}`);
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/Students/Delete/:id', async (req, res, next) => {
+router.get('/Students/Delete/:token', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  return res.status(405).send('يجب استخدام طلب POST لحذف الطالب.');
+});
+
+router.post('/Students/Delete/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
     const existing = await repo.getUserById(id);
     const prof = await repo.getStudentAdmissionProfile(id);
     const ok = await repo.deleteUser(id);
@@ -1807,10 +1943,10 @@ router.get('/Admin/Graduates/Export', async (req, res, next) => {
   }
 });
 
-router.get('/Admin/Graduates/:id', async (req, res, next) => {
+router.get('/Admin/Graduates/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const detail = await repo.getStudentLifecycleDetail(id);
     if (!detail) return res.status(404).send('Not found');
@@ -1829,10 +1965,10 @@ router.get('/Admin/Graduates/:id', async (req, res, next) => {
   }
 });
 
-router.post(['/Admin/Graduates/:id/Graduate', '/Students/:id/Graduate'], async (req, res, next) => {
+router.post(['/Admin/Graduates/:token/Graduate', '/Students/:token/Graduate'], async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const rawDate = String(req.body.GraduationDate ?? '').trim() || new Date().toISOString().slice(0, 10);
     const dateCheck = normalizeDateInput(rawDate);
@@ -1874,19 +2010,20 @@ router.post(['/Admin/Graduates/:id/Graduate', '/Students/:id/Graduate'], async (
       alertType: 'success',
       alertMessage: 'تم اعتماد تخرج الطالب بنجاح ونقله إلى قسم الخريجين مع الحفاظ على كامل سجله الأكاديمي.',
     });
-    return res.redirect(safeReturnTo(req.body.returnTo, `/Admin/Graduates/${id}`));
+    return res.redirect(safeReturnTo(req.body.returnTo, `/Admin/Graduates/${encodeOpaqueId('student', id)}`));
   } catch (err) {
     next(err);
   }
 });
 
-router.post(['/Admin/Graduates/:id/Restore', '/Students/:id/Restore'], async (req, res, next) => {
+router.post(['/Admin/Graduates/:token/Restore', '/Students/:token/Restore'], async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const reason = String(req.body.Reason ?? '').trim();
-    const redirectBack = safeReturnTo(req.body.returnTo, `/Admin/Graduates/${id}`);
+    const stuToken = encodeOpaqueId('student', id);
+    const redirectBack = safeReturnTo(req.body.returnTo, `/Admin/Graduates/${stuToken}`);
 
     const result = await repo.restoreGraduateStudent({
       studentId: id,
@@ -1904,7 +2041,7 @@ router.post(['/Admin/Graduates/:id/Restore', '/Students/:id/Restore'], async (re
       alertType: 'success',
       alertMessage: 'تمت إعادة الخريج إلى حالة طالب مقيد وتوثيق السبب في سجل المراجعة.',
     });
-    return res.redirect(safeReturnTo(req.body.returnTo, `/Students/Edit/${id}`));
+    return res.redirect(safeReturnTo(req.body.returnTo, `/Students/Edit/${stuToken}`));
   } catch (err) {
     next(err);
   }
@@ -1921,10 +2058,10 @@ router.get('/Grades/Create', (_req, res) => {
   res.redirect('/Admin/AddStudentGrade');
 });
 
-router.get('/Grades/EditStudentGrade/:id', async (req, res, next) => {
+router.get('/Grades/EditStudentGrade/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('grade', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const [grade, students, subjects, availableYears] = await Promise.all([
       repo.getStudentGradeById(id),
@@ -1950,7 +2087,7 @@ router.get('/Grades/EditStudentGrade/:id', async (req, res, next) => {
 
 router.post('/Grades/EditStudentGrade', async (req, res, next) => {
   try {
-    const id = Number(req.body.Id);
+    const id = decodeOpaqueId('grade', req.body.Id);
     const studentId = Number(req.body.StudentId);
     const subjectId = Number(req.body.SubjectId);
     const score = Number(req.body.Score);
@@ -1958,7 +2095,7 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
     const year = resolveExplicitAcademicYear(req.body.YearSelect, req.body.YearCustom ?? req.body.Year);
     const isPublished = String(req.body.IsPublished ?? 'true') === 'true';
 
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    if (!id) return res.status(404).send('Not found');
     const existingGrade = await repo.getStudentGradeById(id);
     if (!existingGrade) return res.status(404).send('Not found');
 
@@ -2071,10 +2208,15 @@ router.post('/Grades/EditStudentGrade', async (req, res, next) => {
   }
 });
 
-router.get('/Grades/Delete/:id', async (req, res, next) => {
+router.get('/Grades/Delete/:token', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  return res.status(405).send('يجب استخدام طلب POST لحذف الدرجة.');
+});
+
+router.post('/Grades/Delete/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('grade', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const ok = await repo.deleteStudentGrade(id);
     if (!ok) return res.status(404).send('Not found');
@@ -2125,12 +2267,28 @@ router.get('/Books/Create', (_req, res) => {
   res.redirect('/Admin/UploadBook');
 });
 
-router.get('/Books/Delete/:id', async (req, res, next) => {
+router.get('/Books/Delete/:token', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  return res.status(405).send('يجب استخدام طلب POST لحذف الكتاب.');
+});
+
+router.post('/Books/Delete/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (Number.isInteger(id) && id > 0) {
-      await repo.deleteBook(id);
+    const id = decodeOpaqueId('book', req.params.token);
+    if (!id) return res.status(404).send('Not found');
+    const existingBook = await repo.getBookById(id);
+    if (existingBook?.filePath?.startsWith('/private-books/')) {
+      const fn = existingBook.filePath.slice('/private-books/'.length);
+      const bookPath = resolvePrivateBookPath(fn);
+      if (bookPath && fs.existsSync(bookPath)) {
+        try {
+          fs.unlinkSync(bookPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
     }
+    await repo.deleteBook(id);
     res.redirect('/Books');
   } catch (err) {
     next(err);
@@ -2192,12 +2350,16 @@ router.post('/Subjects/Create', async (req, res, next) => {
   }
 });
 
-router.get('/Subjects/Delete/:id', async (req, res, next) => {
+router.get('/Subjects/Delete/:token', (_req, res) => {
+  res.setHeader('Allow', 'POST');
+  return res.status(405).send('يجب استخدام طلب POST لحذف المادة.');
+});
+
+router.post('/Subjects/Delete/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (Number.isInteger(id) && id > 0) {
-      await repo.deleteSubject(id);
-    }
+    const id = decodeOpaqueId('subject', req.params.token);
+    if (!id) return res.status(404).send('Not found');
+    await repo.deleteSubject(id);
     res.redirect('/Subjects');
   } catch (err) {
     next(err);
@@ -2244,7 +2406,7 @@ router.get('/Import/Template', async (_req, res, next) => {
   }
 });
 
-router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res) => {
+router.post('/Import/ImportGrades', handleGradesExcelMulter, verifyCsrfAfterMulter, async (req, res) => {
   try {
     const file = req.file;
     const formRoundRaw = Number(req.body.round ?? 0);
@@ -2259,8 +2421,8 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       return res.redirect('/Import/Index');
     }
 
-    if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
-      setFlash(req, { alertType: 'error', alertMessage: 'يرجى رفع ملف Excel بصيغة .xlsx' });
+    if (!file.originalname.toLowerCase().endsWith('.xlsx') || !isValidXlsxMagicBytes(file.buffer)) {
+      setFlash(req, { alertType: 'error', alertMessage: 'يرجى رفع ملف Excel صالح بصيغة .xlsx فقط.' });
       return res.redirect('/Import/Index');
     }
 
@@ -2510,12 +2672,10 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
     let alertMessage: string | null = null;
     if (preview.errors.length > 0) {
       alertMessage =
-        `تم التعرف على ${preview.validRows.length} سجل صالح.<br>` +
-        `تم العثور على ${preview.errors.length} خطأ/تضارب.<br><br>` +
-        `<strong>الأخطاء والتضادات:</strong><br>` +
-        preview.errors
-          .map((e) => `• الصف ${e.row}: ${escapeHtml(e.message)}<br>`)
-          .join('');
+        `تم التعرف على ${preview.validRows.length} سجل صالح.\n` +
+        `تم العثور على ${preview.errors.length} خطأ/تضارب.\n\n` +
+        `الأخطاء والتضادات:\n` +
+        preview.errors.map((e) => `• الصف ${e.row}: ${e.message}`).join('\n');
     }
 
     return res.render('import/preview', {
@@ -2525,9 +2685,10 @@ router.post('/Import/ImportGrades', uploadExcel.single('file'), async (req, res)
       alertMessage,
     });
   } catch (err: any) {
+    console.error('Grades import error:', err);
     setFlash(req, {
       alertType: 'error',
-      alertMessage: `حدث خطأ أثناء استيراد الملف: ${escapeHtml(String(err?.message ?? err))}`,
+      alertMessage: 'حدث خطأ أثناء معالجة ملف Excel. يرجى التحقق من تنسيق الملف وصحة البيانات.',
     });
     return res.redirect('/Import/Index');
   }
@@ -2737,10 +2898,10 @@ router.post('/Admin/AcademicPromotion/Confirm', async (req, res, next) => {
   }
 });
 
-router.get('/Admin/AcademicPromotion/Student/:id', async (req, res, next) => {
+router.get('/Admin/AcademicPromotion/Student/:token', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(404).send('Not found');
+    const id = decodeOpaqueId('student', req.params.token);
+    if (!id) return res.status(404).send('Not found');
 
     const [student, attempts, allSubjects, promotionHistory, availableYears] = await Promise.all([
       repo.getUserById(id),
@@ -2832,7 +2993,7 @@ router.post('/Admin/AcademicPromotion/RecordAttempt', async (req, res, next) => 
 
     const fallbackUrl =
       Number.isInteger(studentId) && studentId > 0
-        ? `/Admin/AcademicPromotion/Student/${studentId}`
+        ? `/Admin/AcademicPromotion/Student/${encodeOpaqueId('student', studentId)}`
         : '/Admin/AcademicPromotion';
     const redirectBack = safeReturnTo(req.body.returnTo, fallbackUrl);
 

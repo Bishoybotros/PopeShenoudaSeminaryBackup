@@ -163,7 +163,7 @@
         <div class="alert-icon">
             <i class="bi <%= tempData.alertType === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill' %>"></i>
         </div>
-        <div class="alert-content"><%- tempData.alertMessage %></div>
+        <div class="alert-content" style="white-space: pre-line;"><%= tempData.alertMessage %></div>
     </div>
 <% } %>
 
@@ -176,13 +176,13 @@
     pendingR2Count: grades.filter(g => g.round === 2 && !g.isPublished).length,
     avgPercent: grades.length > 0 ? Math.round((grades.reduce((s, g) => s + g.score, 0) / grades.length) * 10) / 10 : '—'
   };
-  const _filters = typeof filters !== 'undefined' && filters ? filters : { viewMode: 'all', q: '', studentId: '', gradeId: '', subjectId: '', year: '', round: '', published: 'all', scoreBand: 'all' };
+  const _filters = typeof filters !== 'undefined' && filters ? filters : { viewMode: 'all', q: '', studentToken: '', gradeId: '', subjectId: '', year: '', round: '', published: 'all', scoreBand: 'all' };
   const _studentOpts = typeof studentOptions !== 'undefined' ? studentOptions : [];
   const _subjectOpts = typeof subjectOptions !== 'undefined' ? subjectOptions : [];
   const _selectedStudent = typeof selectedStudent !== 'undefined' ? selectedStudent : null;
   const _selectedHistory = typeof selectedStudentHistory !== 'undefined' ? selectedStudentHistory : [];
   const _exportQuery = typeof exportQuery !== 'undefined' ? exportQuery : '';
-  const hasActiveFilters = Boolean(_filters.q || _filters.studentId || _filters.gradeId || _filters.subjectId || _filters.year !== '' || _filters.round || _filters.published !== 'all' || _filters.scoreBand !== 'all');
+  const hasActiveFilters = Boolean(_filters.q || _filters.studentToken || _filters.gradeId || _filters.subjectId || _filters.year !== '' || _filters.round || _filters.published !== 'all' || _filters.scoreBand !== 'all');
 %>
 
 <div class="adm-page-header">
@@ -270,7 +270,7 @@
            class="view-mode-tab <%= _filters.viewMode === 'byLevel' ? 'active' : '' %>">
             <i class="bi bi-layers-fill"></i> حسب الفرقة الدراسية
         </a>
-        <a href="/Admin/AllStudentsGrades?viewMode=student&pageSize=<%= _pg.pageSize %><%= _filters.studentId ? '&studentId=' + encodeURIComponent(_filters.studentId) : '' %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
+        <a href="/Admin/AllStudentsGrades?viewMode=student&pageSize=<%= _pg.pageSize %><%= _filters.studentToken ? '&studentToken=' + encodeURIComponent(_filters.studentToken) : '' %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
            class="view-mode-tab <%= _filters.viewMode === 'student' ? 'active' : '' %>">
             <i class="bi bi-person-badge-fill"></i> طالب محدد (السجل التاريخي)
         </a>
@@ -290,11 +290,11 @@
                     </div>
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
-                    <a href="/Admin/AcademicPromotion/Student/<%= _selectedStudent.id %>"
+                    <a href="/Admin/AcademicPromotion/Student/<%= encodeOpaqueId('student', _selectedStudent.id) %>"
                        class="btn btn-sm btn-outline-primary">
                         <i class="bi bi-clock-history"></i> سجل المحاولات ومواد التخلف
                     </a>
-                    <a href="/Admin/ExportGrades?studentId=<%= _selectedStudent.id %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
+                    <a href="/Admin/ExportGrades?studentToken=<%= encodeURIComponent(encodeOpaqueId('student', _selectedStudent.id)) %><%= _filters.year !== '' ? '&year=' + encodeURIComponent(_filters.year) : '' %>"
                        class="btn btn-sm btn-outline-success">
                         <i class="bi bi-file-earmark-spreadsheet"></i> تصدير سجل الطالب
                     </a>
@@ -302,12 +302,12 @@
             </div>
             <% if (_selectedHistory.length > 0) { %>
                 <div class="year-history-pills">
-                    <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= _selectedStudent.id %>&pageSize=<%= _pg.pageSize %>"
+                    <a href="/Admin/AllStudentsGrades?viewMode=student&studentToken=<%= encodeURIComponent(encodeOpaqueId('student', _selectedStudent.id)) %>&pageSize=<%= _pg.pageSize %>"
                        class="year-history-pill <%= _filters.year === '' ? 'active' : '' %>">
                         كل السنوات (<%= _selectedHistory.reduce((s, h) => s + h.totalRecords, 0) %>)
                     </a>
                     <% _selectedHistory.forEach(function(yh) { %>
-                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= _selectedStudent.id %>&year=<%= yh.year %>&pageSize=<%= _pg.pageSize %>"
+                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentToken=<%= encodeURIComponent(encodeOpaqueId('student', _selectedStudent.id)) %>&year=<%= yh.year %>&pageSize=<%= _pg.pageSize %>"
                            class="year-history-pill <%= _filters.year === String(yh.year) ? 'active' : '' %>">
                             <span><%= yh.label %></span>
                             <small style="opacity:.85;">(<%= yh.historicalLevelLabel %>)</small>
@@ -358,7 +358,7 @@
                             <% studentSummaries.forEach(function(st) { %>
                                 <tr data-summary-student="<%= st.studentId %>" data-summary-year="<%= st.year %>">
                                     <td class="fw-semibold">
-                                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= st.studentId %>&year=<%= st.year %>"
+                                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentToken=<%= encodeURIComponent(encodeOpaqueId('student', st.studentId)) %>&year=<%= st.year %>"
                                            style="color:var(--navy); text-decoration:none;">
                                             <%= st.studentName %>
                                         </a>
@@ -390,10 +390,10 @@
         <input type="hidden" name="pageSize" value="<%= _pg.pageSize %>" />
         <i class="bi bi-search" style="color:#6b7280"></i>
         <input type="search" name="q" value="<%= _filters.q %>" placeholder="بحث باسم الطالب أو كوده أو المادة...">
-        <select name="studentId" aria-label="تصفية حسب الطالب">
+        <select name="studentToken" aria-label="تصفية حسب الطالب">
             <option value="">كل الطلاب</option>
-            <% _studentOpts.forEach(function(stu) { %>
-                <option value="<%= stu.id %>" <%= _filters.studentId === String(stu.id) ? 'selected' : '' %>>
+            <% _studentOpts.forEach(function(stu) { const stuTok = encodeOpaqueId('student', stu.id); %>
+                <option value="<%= stuTok %>" <%= _filters.studentToken === stuTok ? 'selected' : '' %>>
                     <%= stu.fullName %> (<%= stu.code %>)
                 </option>
             <% }); %>
@@ -491,7 +491,7 @@
                             <td>
                                 <div class="student-cell">
                                     <% if (g.student?.profilePicture) { %>
-                                        <img src="/Account/Avatar/<%= g.student.id %>?size=thumb&v=<%= encodeURIComponent(g.student.profilePicture) %>"
+                                        <img src="/Account/Avatar/<%= encodeOpaqueId('avatar', g.student.id) %>?size=thumb&v=<%= encodeURIComponent(g.student.profilePicture) %>"
                                              alt="<%= g.student?.fullName %>"
                                              width="32"
                                              height="32"
@@ -503,7 +503,7 @@
                                         <div class="stu-avatar"><%= init %></div>
                                     <% } %>
                                     <div>
-                                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentId=<%= g.studentId %>&year=<%= g.year %>"
+                                        <a href="/Admin/AllStudentsGrades?viewMode=student&studentToken=<%= encodeURIComponent(encodeOpaqueId('student', g.studentId)) %>&year=<%= g.year %>"
                                            class="stu-name" style="text-decoration:none; color:#1e2535;">
                                             <%= g.student?.fullName %>
                                         </a>
@@ -549,12 +549,15 @@
                                         </button>
                                     </form>
                                 <% } %>
-                                <a href="/Grades/EditStudentGrade/<%= g.id %>" class="btn btn-sm btn-outline-primary" title="تعديل">
+                                <a href="/Grades/EditStudentGrade/<%= encodeOpaqueId('grade', g.id) %>" class="btn btn-sm btn-outline-primary" title="تعديل">
                                     <i class="bi bi-pencil"></i>
                                 </a>
-                                <a href="/Grades/Delete/<%= g.id %>" class="btn btn-sm btn-outline-danger" title="حذف" onclick="return confirm('هل أنت متأكد؟')">
-                                    <i class="bi bi-trash"></i>
-                                </a>
+                                <form action="/Grades/Delete/<%= encodeOpaqueId('grade', g.id) %>" method="post" style="display:inline" onsubmit="return confirm('هل أنت متأكد؟')">
+                                    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                     <% }); %>

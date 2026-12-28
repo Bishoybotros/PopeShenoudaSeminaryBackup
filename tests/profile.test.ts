@@ -8,18 +8,23 @@ delete process.env.DB_PASSWORD;
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { verifyPassword } from '../src/password.js';
 import {
+  AVATARS_IMAGES_DIR,
   MAX_AVATAR_FILE_BYTES,
   resolvePrivateAvatarPath,
 } from '../src/profileHelper.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
 const createdAvatarFiles: string[] = [];
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 const VALID_PNG = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -27,50 +32,6 @@ const VALID_PNG = Buffer.from([
 const VALID_JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
 const VALID_PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'ascii');
 const SPOOFED_EXE = Buffer.from('MZ\x90\x00NotAnImagePayload', 'ascii');
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const arrayBuf = await res.arrayBuffer();
-  const buf = Buffer.from(arrayBuf);
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
 
 describe('User Profile Management, Change Password, Navbar Sign Out & Admin Controls', () => {
   let originalStudentHash = '';
@@ -198,28 +159,32 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     assert.ok(firstFilename);
     createdAvatarFiles.push(firstFilename);
     const firstPath = resolvePrivateAvatarPath(firstFilename)!;
+    assert.ok(firstPath.startsWith(path.resolve(AVATARS_IMAGES_DIR) + path.sep));
     assert.ok((await fs.stat(firstPath)).size > 0);
 
-    // Cannot be accessed publicly in wwwroot
-    const pubProbe = await request(`/private_uploads/avatars/${firstFilename}`);
+    // Saved inside wwwroot/images/avatars but blocked from direct unauthenticated static access
+    const pubProbe = await request(`/images/avatars/${firstFilename}`);
     assert.equal(pubProbe.status, 404);
+    const legacyProbe = await request(`/private_uploads/avatars/${firstFilename}`);
+    assert.equal(legacyProbe.status, 404);
 
     // Accessible to self & Admin; blocked (403) for Doctor
-    const selfImg = await request('/Account/Avatar/2', { cookie: studentCookie });
+    const stu2AvatarToken = encodeOpaqueId('avatar', 2);
+    const selfImg = await request(`/Account/Avatar/${stu2AvatarToken}`, { cookie: studentCookie });
     assert.equal(selfImg.status, 200);
     assert.equal(selfImg.headers.get('x-content-type-options'), 'nosniff');
     assert.deepEqual(selfImg.buffer, VALID_PNG);
 
-    const adminImg = await request('/Account/Avatar/2', { cookie: adminCookie });
+    const adminImg = await request(`/Account/Avatar/${stu2AvatarToken}`, { cookie: adminCookie });
     assert.equal(adminImg.status, 200);
 
-    const docImg = await request('/Account/Avatar/2', { cookie: doctorCookie });
+    const docImg = await request(`/Account/Avatar/${stu2AvatarToken}`, { cookie: doctorCookie });
     assert.equal(docImg.status, 403);
 
     // Visible on Student Dashboard & Profile
     const stuDash = await request('/Student/Dashboard', { cookie: studentCookie });
     assert.equal(stuDash.status, 200);
-    assert.ok(stuDash.body.includes('/Account/Avatar/2'));
+    assert.ok(stuDash.body.includes(`/Account/Avatar/${stu2AvatarToken}`));
 
     // Replace avatar -> old file deleted from disk
     const jpgFd = new FormData();
@@ -250,7 +215,7 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
       'Avatar file should be deleted on remove'
     );
 
-    const svgFallback = await request('/Account/Avatar/2', { cookie: studentCookie });
+    const svgFallback = await request(`/Account/Avatar/${stu2AvatarToken}`, { cookie: studentCookie });
     assert.equal(svgFallback.status, 200);
     assert.ok(svgFallback.headers.get('content-type')?.includes('image/svg+xml'));
   });
@@ -325,7 +290,7 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     });
     assert.equal(mismatchRes.status, 400);
 
-    // Valid password change succeeds & stays logged in
+    // Valid password change succeeds, rotates session, & stays logged in with new cookie
     const okRes = await request('/Account/ChangePassword', {
       method: 'POST',
       cookie: studentCookie,
@@ -338,13 +303,16 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     });
     assert.equal(okRes.status, 302);
     assert.equal(okRes.headers.get('location'), '/Account/ChangePassword');
+    assert.ok(okRes.cookie && okRes.cookie !== studentCookie, 'Session must regenerate on password change');
 
     const updatedHash = store.getUser(2)!.passwordHash;
     assert.notEqual(updatedHash, 'Seminary@2026New');
     assert.ok(verifyPassword('Seminary@2026New', updatedHash));
 
-    // Still logged in with existing cookie!
-    const stillLoggedIn = await request('/Profile', { cookie: studentCookie });
+    // Old cookie is invalidated; new rotated cookie remains signed in
+    const oldSessionRes = await request('/Profile', { cookie: studentCookie });
+    assert.equal(oldSessionRes.status, 302);
+    const stillLoggedIn = await request('/Profile', { cookie: okRes.cookie });
     assert.equal(stillLoggedIn.status, 200);
 
     // New login works with new password
@@ -355,14 +323,16 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     const studentCookie = await loginAs('george.updated@seminary.edu', 'Seminary@2026New');
     const doctorCookie = await loginAs('doctor@seminary.edu', 'doctor123');
     const adminCookie = await loginAs('admin@seminary.edu', 'admin123');
+    const minaStuToken = encodeOpaqueId('student', 3);
+    const minaAvatarToken = encodeOpaqueId('avatar', 3);
 
     // Student & Doctor blocked from Admin user edit / reset password / avatar endpoints
     for (const c of [studentCookie, doctorCookie]) {
-      const editDeny = await request('/Students/Edit/3', { cookie: c });
+      const editDeny = await request(`/Students/Edit/${minaStuToken}`, { cookie: c });
       assert.equal(editDeny.status, 302);
       assert.ok(editDeny.headers.get('location')?.includes('/Account/AccessDenied'));
 
-      const resetDeny = await request('/Students/3/ResetPassword', {
+      const resetDeny = await request(`/Students/${minaStuToken}/ResetPassword`, {
         method: 'POST',
         cookie: c,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -378,7 +348,7 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     // Admin uploads avatar for student #3 (Mina)
     const minaFd = new FormData();
     minaFd.append('avatar', new Blob([VALID_PNG], { type: 'image/png' }), 'mina.png');
-    const upRes = await request('/Students/3/Avatar', {
+    const upRes = await request(`/Students/${minaStuToken}/Avatar`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { Accept: 'application/json' },
@@ -392,14 +362,14 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     // Avatar renders across Admin /Students list and /Admin/AllStudentsGrades
     const stuList = await request('/Students', { cookie: adminCookie });
     assert.equal(stuList.status, 200);
-    assert.ok(stuList.body.includes('/Account/Avatar/3'));
+    assert.ok(stuList.body.includes(`/Account/Avatar/${minaAvatarToken}`));
 
     const allGrades = await request('/Admin/AllStudentsGrades', { cookie: adminCookie });
     assert.equal(allGrades.status, 200);
-    assert.ok(allGrades.body.includes('/Account/Avatar/3'));
+    assert.ok(allGrades.body.includes(`/Account/Avatar/${minaAvatarToken}`));
 
     // Admin ResetPassword enforces Identity policy
-    const badReset = await request('/Students/3/ResetPassword', {
+    const badReset = await request(`/Students/${minaStuToken}/ResetPassword`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -411,7 +381,7 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
     assert.equal(badReset.status, 400);
 
     // Admin ResetPassword succeeds & Mina can sign in with new password
-    const goodReset = await request('/Students/3/ResetPassword', {
+    const goodReset = await request(`/Students/${minaStuToken}/ResetPassword`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -421,7 +391,7 @@ describe('User Profile Management, Change Password, Navbar Sign Out & Admin Cont
       }).toString(),
     });
     assert.equal(goodReset.status, 302);
-    assert.equal(goodReset.headers.get('location'), '/Students/Edit/3');
+    assert.equal(goodReset.headers.get('location'), `/Students/Edit/${minaStuToken}`);
 
     await loginAs('mina@seminary.edu', 'Mina@Reset2026');
   });

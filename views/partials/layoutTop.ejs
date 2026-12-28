@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>" />
 
     <title><%= title %> | Pope Shenouda Seminary</title>
 
@@ -33,7 +34,7 @@
     <link rel="stylesheet" href="/libs/owl/css/owl.carousel.min.css" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="stylesheet" href="/libs/icons/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="/css/style.css" />
+    <link rel="stylesheet" href="/css/style.css?v=2" />
     <link rel="stylesheet" href="/css/site.css?v=2" />
 
     <%- typeof styles !== 'undefined' ? styles : '' %>
@@ -53,6 +54,7 @@
                         العودة لإدارة المحتوى
                     </a>
                     <form action="/Admin/WebsiteSetup/Publish" method="post" class="m-0">
+                        <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>" />
                         <input type="hidden" name="returnTab" value="home" />
                         <button type="submit" class="btn btn-sm" style="background:#C69C6D; color:#2b1e12; font-weight:700;">
                             <i class="bi bi-cloud-upload-fill"></i>

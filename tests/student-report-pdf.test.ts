@@ -12,6 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
 import { buildStudentYearHistory } from '../src/gradesHelper.js';
 import { repo } from '../src/repo.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
 import {
   buildReportDownloadFilename,
@@ -20,52 +21,11 @@ import {
   resolvePdfFontPaths,
   shapeVisualRtl,
 } from '../src/studentReportPdf.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 describe('Student Academic Grades Report & PDF Download', () => {
   const createdGradeIds: number[] = [];
@@ -123,12 +83,17 @@ describe('Student Academic Grades Report & PDF Download', () => {
     assert.equal(docRes.status, 403);
 
     const stuCookie = await loginAs('student@seminary.edu', 'student123');
-    // Student id=2 attempting to download Student id=3's report
-    const idorRes = await request('/Student/Report/Pdf?studentId=3', { cookie: stuCookie });
+    // Student id=2 attempting to download Student id=3's report via opaque token
+    const stu3Token = encodeOpaqueId('student', 3);
+    const idorRes = await request(`/Student/Report/Pdf?studentToken=${encodeURIComponent(stu3Token)}`, {
+      cookie: stuCookie,
+    });
     assert.equal(idorRes.status, 403);
 
-    // Invalid parameters rejected cleanly
-    const badIdRes = await request('/Student/Report/Pdf?studentId=abc', { cookie: stuCookie });
+    // Raw sequential numeric studentId and invalid parameters rejected cleanly
+    const rawIdRes = await request('/Student/Report/Pdf?studentId=3', { cookie: stuCookie });
+    assert.equal(rawIdRes.status, 400);
+    const badIdRes = await request('/Student/Report/Pdf?studentToken=abc', { cookie: stuCookie });
     assert.equal(badIdRes.status, 400);
     const badYearRes = await request('/Student/Report/Pdf?year=bad', { cookie: stuCookie });
     assert.equal(badYearRes.status, 400);

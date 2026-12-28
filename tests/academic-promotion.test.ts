@@ -12,52 +12,13 @@ import { createApp } from '../src/app.js';
 import { hashPassword } from '../src/password.js';
 import { evaluateStudentPromotion, evaluateStudentSubjectStatuses } from '../src/promotionHelper.js';
 import { repo } from '../src/repo.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store, User } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 function createTestStudent(params: {
   code: string;
@@ -497,7 +458,7 @@ describe('Academic Promotion, Retake Attempts & Carried-Over Subjects', () => {
     assert.ok(admPage.body.includes('الترقية الأكاديمية ومواد التخلف'));
 
     // Seeded student id=2 detail page loads & shows round 1/2 attempts
-    const detailPage = await request('/Admin/AcademicPromotion/Student/2?year=2025', {
+    const detailPage = await request(`/Admin/AcademicPromotion/Student/${encodeOpaqueId('student', 2)}?year=2025`, {
       cookie: adminCookie,
     });
     assert.equal(detailPage.status, 200);

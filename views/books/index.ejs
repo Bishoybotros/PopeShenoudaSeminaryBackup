@@ -59,8 +59,13 @@
                             <td><%= rowNumber %></td>
                             <td><%= book.title %></td>
                             <td><%= book.grade ? book.grade.name : '-' %></td>
-                            <td><a href="<%= book.filePath %>" target="_blank" class="btn btn-sm btn-outline-primary">عرض / تحميل</a></td>
-                            <td><a href="/Books/Delete/<%= book.id %>" class="btn btn-sm btn-outline-danger" onclick="return confirm('هل أنت متأكد؟')">حذف</a></td>
+                            <td><a href="<%= buildScopedBookUrl(book.id) %>" target="_blank" class="btn btn-sm btn-outline-primary">عرض / تحميل</a></td>
+                            <td>
+                                <form action="/Books/Delete/<%= encodeOpaqueId('book', book.id) %>" method="post" class="m-0" onsubmit="return confirm('هل أنت متأكد؟')">
+                                    <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">حذف</button>
+                                </form>
+                            </td>
                         </tr>
                     <% }); %>
                     <% if (books.length === 0) { %>

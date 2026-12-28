@@ -157,6 +157,7 @@
             </div>
 
             <form action="/Students/Import/Upload" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                 <div class="mb-3">
                     <label for="excelFileInput" class="form-label fw-bold small" style="color:#5C4033;">ملف Excel (.xlsx فقط — بحد أقصى 10 ميجابايت)</label>
                     <input type="file" id="excelFileInput" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control" required />

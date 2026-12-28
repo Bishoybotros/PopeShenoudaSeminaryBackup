@@ -17,53 +17,13 @@ import {
   formatAcademicYearLabel,
   resolveExplicitAcademicYear,
 } from '../src/gradesHelper.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected 302 login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie on login');
-  return res.cookie!;
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 describe('Academic Year History & Multi-Year Grades Management', () => {
   before(async () => {
@@ -132,7 +92,7 @@ describe('Academic Year History & Multi-Year Grades Management', () => {
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        Id: String(stu2.id),
+        Id: encodeOpaqueId('student', stu2.id),
         FullName: stu2.fullName,
         Code: stu2.code,
         NationalId: stu2.nationalId,
@@ -275,7 +235,7 @@ describe('Academic Year History & Multi-Year Grades Management', () => {
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        Id: String(stu2R1Id1.id),
+        Id: encodeOpaqueId('grade', stu2R1Id1.id),
         StudentId: '2',
         // Deliberately omit GradeId to confirm server preserves existing historical GradeId=1!
         SubjectId: String(stu2R1Id1.subjectId),
@@ -294,8 +254,9 @@ describe('Academic Year History & Multi-Year Grades Management', () => {
     );
 
     // Admin multi-mode filtering: Specific Student view + year navigation
+    const stu2Token = encodeOpaqueId('student', 2);
     const adminStudentView = await request(
-      '/Admin/AllStudentsGrades?viewMode=student&studentId=2&year=2025',
+      `/Admin/AllStudentsGrades?viewMode=student&studentToken=${encodeURIComponent(stu2Token)}&year=2025`,
       { cookie: adminCookie }
     );
     assert.equal(adminStudentView.status, 200);
@@ -324,7 +285,7 @@ describe('Academic Year History & Multi-Year Grades Management', () => {
 
     // Admin Excel export strictly matches active filters and includes historical academic level & 2025/2026 label
     const export2025Res = await request(
-      '/Admin/ExportGrades?studentId=2&year=2025&round=1',
+      `/Admin/ExportGrades?studentToken=${encodeURIComponent(stu2Token)}&year=2025&round=1`,
       { cookie: adminCookie }
     );
     assert.equal(export2025Res.status, 200);

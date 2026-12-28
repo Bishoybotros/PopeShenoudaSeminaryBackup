@@ -1,21 +1,32 @@
+import { encodeOpaqueId } from './security/tokens.js';
 import path from 'path';
 import { detectFileFormatByMagicBytes } from './admissionHelper.js';
 
-export const PRIVATE_AVATARS_DIR = path.join(process.cwd(), 'private_uploads', 'avatars');
+export const AVATARS_IMAGES_DIR = path.join(process.cwd(), 'wwwroot', 'images', 'avatars');
+export const LEGACY_PRIVATE_AVATARS_DIR = path.join(process.cwd(), 'private_uploads', 'avatars');
+export const PRIVATE_AVATARS_DIR = AVATARS_IMAGES_DIR;
 export const MAX_AVATAR_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const ALLOWED_AVATAR_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
 
-export function resolvePrivateAvatarPath(storedFilename: string): string | null {
+function resolveAvatarInDir(dirPath: string, storedFilename: string): string | null {
   const safeName = String(storedFilename ?? '').trim();
   if (!safeName || !/^[a-zA-Z0-9._-]+$/.test(safeName)) {
     return null;
   }
-  const baseDir = path.resolve(PRIVATE_AVATARS_DIR);
+  const baseDir = path.resolve(dirPath);
   const resolved = path.resolve(baseDir, safeName);
   if (!resolved.startsWith(baseDir + path.sep)) {
     return null;
   }
   return resolved;
+}
+
+export function resolvePrivateAvatarPath(storedFilename: string): string | null {
+  return resolveAvatarInDir(AVATARS_IMAGES_DIR, storedFilename);
+}
+
+export function resolveLegacyAvatarPath(storedFilename: string): string | null {
+  return resolveAvatarInDir(LEGACY_PRIVATE_AVATARS_DIR, storedFilename);
 }
 
 export function validateAvatarUpload(
@@ -143,5 +154,5 @@ export function getRoleArabicLabel(roleName: string | null | undefined): string 
 
 export function buildAvatarUrl(userId: number, profilePicture: string | null | undefined): string | null {
   if (!profilePicture) return null;
-  return `/Account/Avatar/${userId}?v=${encodeURIComponent(profilePicture)}`;
+  return `/Account/Avatar/${encodeOpaqueId('avatar', userId)}?v=${encodeURIComponent(profilePicture)}`;
 }

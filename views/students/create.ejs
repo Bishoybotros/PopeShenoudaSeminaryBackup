@@ -148,8 +148,9 @@
     <% } %>
 
     <form action="/Students/Create" method="post" enctype="multipart/form-data" id="createStudentForm" novalidate>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
         <% if (typeof admissionRef !== 'undefined' && admissionRef) { %>
-            <input type="hidden" name="AdmissionRequestId" value="<%= admissionRef.id %>" />
+            <input type="hidden" name="AdmissionRequestToken" value="<%= encodeOpaqueId('admission', admissionRef.id) %>" />
         <% } %>
 
         <!-- 1. PERSONAL INFORMATION -->
@@ -565,8 +566,18 @@
 
             if (errs.length > 0) {
                 e.preventDefault();
-                alertBox.innerHTML = '<strong>يرجى تصحيح الملاحظات التالية:</strong><ul class="mb-0 mt-1">' +
-                    errs.map(function (m) { return '<li>' + m + '</li>'; }).join('') + '</ul>';
+                alertBox.textContent = '';
+                const strong = document.createElement('strong');
+                strong.textContent = 'يرجى تصحيح الملاحظات التالية:';
+                const ul = document.createElement('ul');
+                ul.className = 'mb-0 mt-1';
+                errs.forEach(function (m) {
+                    const li = document.createElement('li');
+                    li.textContent = m;
+                    ul.appendChild(li);
+                });
+                alertBox.appendChild(strong);
+                alertBox.appendChild(ul);
                 alertBox.classList.remove('d-none');
                 alertBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
             } else {

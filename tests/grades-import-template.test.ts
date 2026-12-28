@@ -16,61 +16,19 @@ import {
 } from '../src/gradesImportHelper.js';
 import { repo } from '../src/repo.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const text = await res.text();
-  return { status: res.status, headers: res.headers, body: text, cookie: cookiePair };
-}
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 async function requestBinary(urlPath: string, cookie?: string) {
-  const headers: Record<string, string> = {};
-  if (cookie) headers.Cookie = cookie;
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: 'GET',
-    headers,
-    redirect: 'manual',
-  });
-  const arr = await res.arrayBuffer();
+  const res = await request(urlPath, { cookie });
   return {
     status: res.status,
     headers: res.headers,
-    buffer: Buffer.from(arr),
+    buffer: res.buffer,
   };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected 302 login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie on login');
-  return res.cookie!;
 }
 
 async function uploadExcelFile(
@@ -88,14 +46,12 @@ async function uploadExcelFile(
   });
   form.append('file', blob, opts.filename ?? 'grades-import-template.xlsx');
 
-  const res = await fetch(`${baseUrl}/Import/ImportGrades`, {
+  const res = await request('/Import/ImportGrades', {
     method: 'POST',
-    headers: { Cookie: cookie },
+    cookie,
     body: form,
-    redirect: 'manual',
   });
-  const text = await res.text();
-  return { status: res.status, headers: res.headers, body: text };
+  return { status: res.status, headers: res.headers, body: res.body };
 }
 
 describe('Dynamic Excel Grades Import Template & Compatibility Suite', () => {

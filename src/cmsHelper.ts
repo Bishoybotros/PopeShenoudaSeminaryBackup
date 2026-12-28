@@ -80,7 +80,9 @@ export interface CmsPublishState {
   lastDraftUpdatedAt: string | null;
 }
 
-export const PRIVATE_CMS_MEDIA_DIR = path.join(process.cwd(), 'private_uploads', 'cms');
+export const CMS_IMAGES_DIR = path.join(process.cwd(), 'wwwroot', 'images', 'cms');
+export const LEGACY_PRIVATE_CMS_MEDIA_DIR = path.join(process.cwd(), 'private_uploads', 'cms');
+export const PRIVATE_CMS_MEDIA_DIR = CMS_IMAGES_DIR;
 export const MAX_CMS_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
 const ALLOWED_CMS_IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp'];
 
@@ -107,17 +109,25 @@ export function validateCmsImageUpload(
   return { ok: true, ext: detected.ext, mime: detected.mime };
 }
 
-export function resolvePrivateCmsMediaPath(storedFilename: string): string | null {
+function resolveFileInDir(dirPath: string, storedFilename: string): string | null {
   const safeName = String(storedFilename ?? '').trim();
   if (!/^[a-zA-Z0-9._-]+$/.test(safeName)) {
     return null;
   }
-  const baseDir = path.resolve(PRIVATE_CMS_MEDIA_DIR);
+  const baseDir = path.resolve(dirPath);
   const resolved = path.resolve(baseDir, safeName);
   if (!resolved.startsWith(baseDir + path.sep)) {
     return null;
   }
   return resolved;
+}
+
+export function resolvePrivateCmsMediaPath(storedFilename: string): string | null {
+  return resolveFileInDir(CMS_IMAGES_DIR, storedFilename);
+}
+
+export function resolveLegacyCmsMediaPath(storedFilename: string): string | null {
+  return resolveFileInDir(LEGACY_PRIVATE_CMS_MEDIA_DIR, storedFilename);
 }
 
 export function sanitizeCmsImageUrl(raw: unknown): string {

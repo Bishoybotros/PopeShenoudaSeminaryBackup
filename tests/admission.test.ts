@@ -8,20 +8,26 @@ delete process.env.DB_PASSWORD;
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import {
+  ADMISSION_IMAGES_DIR,
   PRIVATE_ADMISSIONS_DIR,
   formatPhoneForTel,
   formatPhoneForWhatsApp,
+  isAdmissionImageFilename,
   normalizePhoneDigits,
   resolvePrivateAdmissionFilePath,
 } from '../src/admissionHelper.js';
 import { createApp } from '../src/app.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
 const createdTestFiles: string[] = [];
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 // Valid minimal magic-byte payloads
 const VALID_PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'ascii');
@@ -30,50 +36,6 @@ const VALID_PNG = Buffer.from([
 ]);
 const VALID_JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
 const SPOOFED_EXE = Buffer.from('MZ\x90\x00This is not an image or pdf', 'ascii');
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const arrayBuf = await res.arrayBuffer();
-  const buf = Buffer.from(arrayBuf);
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
 
 function extractFormToken(html: string): string {
   const match = html.match(/name="formToken"\s+value="([^"]+)"/);
@@ -234,13 +196,19 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.equal(created!.status, 'Pending');
     assert.ok(created!.requestCode.startsWith('ADM-'));
 
-    // Track created private files for cleanup & verify none live in wwwroot
+    // Track created files for cleanup & verify images live in wwwroot/images/admissions (blocked publicly) while PDFs stay in private_uploads/admissions
     for (const doc of Object.values(created!.documents)) {
       createdTestFiles.push(doc.storedFilename);
       const privPath = resolvePrivateAdmissionFilePath(doc.storedFilename)!;
+      const expectedBase = isAdmissionImageFilename(doc.storedFilename)
+        ? ADMISSION_IMAGES_DIR
+        : PRIVATE_ADMISSIONS_DIR;
+      assert.ok(privPath.startsWith(path.resolve(expectedBase) + path.sep));
       const stat = await fs.stat(privPath);
       assert.ok(stat.size > 0);
-      // Verify file is NOT exposed publicly via wwwroot
+      // Verify file is NOT exposed publicly via static HTTP routes
+      const staticImgProbe = await request(`/images/admissions/${doc.storedFilename}`);
+      assert.equal(staticImgProbe.status, 404);
       const publicProbe = await request(`/private_uploads/admissions/${doc.storedFilename}`);
       assert.equal(publicProbe.status, 404);
     }
@@ -294,27 +262,28 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
   it('4. Authorization protects Admin Admission dashboard, documents, and decisions from anonymous & student users', async () => {
     const reqItem = store.admissionRequests[0];
     assert.ok(reqItem);
+    const reqToken = encodeOpaqueId('admission', reqItem.id);
 
     const anonList = await request('/Admin/Admissions');
     assert.equal(anonList.status, 302);
     assert.ok(anonList.headers.get('location')?.includes('/Account/Login'));
 
-    const anonDoc = await request(`/Admin/Admissions/${reqItem.id}/Documents/personalPhoto`);
+    const anonDoc = await request(`/Admin/Admissions/${reqToken}/Documents/personalPhoto`);
     assert.equal(anonDoc.status, 302);
     assert.ok(anonDoc.headers.get('location')?.includes('/Account/Login'));
 
     const studentCookie = await loginAs('student@seminary.edu', 'student123');
     for (const url of [
       '/Admin/Admissions',
-      `/Admin/Admissions/${reqItem.id}`,
-      `/Admin/Admissions/${reqItem.id}/Documents/personalPhoto`,
+      `/Admin/Admissions/${reqToken}`,
+      `/Admin/Admissions/${reqToken}/Documents/personalPhoto`,
     ]) {
       const r = await request(url, { cookie: studentCookie });
       assert.equal(r.status, 302);
       assert.ok(r.headers.get('location')?.includes('/Account/AccessDenied'));
     }
 
-    const stuAccept = await request(`/Admin/Admissions/${reqItem.id}/Accept`, {
+    const stuAccept = await request(`/Admin/Admissions/${reqToken}/Accept`, {
       method: 'POST',
       cookie: studentCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -328,6 +297,7 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     const adminCookie = await loginAs('admin@seminary.edu', 'admin123');
     const target = store.admissionRequests.find((r) => r.fullName === 'مارك جرجس عياد')!;
     assert.ok(target);
+    const targetToken = encodeOpaqueId('admission', target.id);
 
     // List view + search & status filtering
     const listRes = await request('/Admin/Admissions?status=Pending&q=01098765432', {
@@ -340,13 +310,13 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.ok(listRes.body.includes('tel:+201098765432'));
 
     // Detail view & secure document preview/download
-    const detailRes = await request(`/Admin/Admissions/${target.id}`, { cookie: adminCookie });
+    const detailRes = await request(`/Admin/Admissions/${targetToken}`, { cookie: adminCookie });
     assert.equal(detailRes.status, 200);
     assert.ok(detailRes.body.includes('كنيسة العذراء مريم'));
     assert.ok(detailRes.body.includes('أبونا ميخائيل'));
 
     const docPreview = await request(
-      `/Admin/Admissions/${target.id}/Documents/recommendationLetter`,
+      `/Admin/Admissions/${targetToken}/Documents/recommendationLetter`,
       { cookie: adminCookie }
     );
     assert.equal(docPreview.status, 200);
@@ -355,7 +325,7 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.deepEqual(docPreview.buffer, VALID_PDF);
 
     const docDownload = await request(
-      `/Admin/Admissions/${target.id}/Documents/personalPhoto?download=1`,
+      `/Admin/Admissions/${targetToken}/Documents/personalPhoto?download=1`,
       { cookie: adminCookie }
     );
     assert.equal(docDownload.status, 200);
@@ -363,7 +333,7 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.deepEqual(docDownload.buffer, VALID_PNG);
 
     // Reject without reason must NOT change status
-    await request(`/Admin/Admissions/${target.id}/Reject`, {
+    await request(`/Admin/Admissions/${targetToken}/Reject`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -372,7 +342,7 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.equal(target.status, 'Pending');
 
     // Reject with reason updates status & preserves request + documents + logs history
-    await request(`/Admin/Admissions/${target.id}/Reject`, {
+    await request(`/Admin/Admissions/${targetToken}/Reject`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -383,7 +353,7 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.ok(Object.keys(target.documents).length === 4);
 
     // Accept request -> eligible for student account creation
-    await request(`/Admin/Admissions/${target.id}/Accept`, {
+    await request(`/Admin/Admissions/${targetToken}/Accept`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -392,9 +362,9 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
     assert.equal(target.status, 'Accepted');
     assert.equal(target.adminNote, 'تم استيفاء الأوراق والموافقة');
 
-    const detailAccepted = await request(`/Admin/Admissions/${target.id}`, { cookie: adminCookie });
+    const detailAccepted = await request(`/Admin/Admissions/${targetToken}`, { cookie: adminCookie });
     assert.equal(detailAccepted.status, 200);
-    assert.ok(detailAccepted.body.includes(`/Students/Create?admissionId=${target.id}`));
+    assert.ok(detailAccepted.body.includes(`/Students/Create?admissionToken=${encodeURIComponent(targetToken)}`));
     assert.ok(detailAccepted.body.includes('رفض طلب الالتحاق'));
     assert.ok(detailAccepted.body.includes('قبول طلب الالتحاق'));
 
@@ -411,7 +381,7 @@ describe('Admission Request Registration & Admin Approval Workflow', () => {
         PasswordHash: 'Pass@1234',
         RoleId: '3',
         GradeId: '1',
-        AdmissionRequestId: String(target.id),
+        AdmissionRequestToken: targetToken,
       }).toString(),
     });
     assert.equal(stuCreateRes.status, 302);

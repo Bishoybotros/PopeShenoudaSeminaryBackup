@@ -265,7 +265,7 @@
         <div class="container">
             <div class="d-flex align-items-center gap-4 flex-wrap">
                 <% if (model.student.profilePicture) { %>
-                    <img src="/Account/Avatar/<%= model.student.id %>?v=<%= encodeURIComponent(model.student.profilePicture) %>"
+                    <img src="/Account/Avatar/<%= encodeOpaqueId('avatar', model.student.id) %>?v=<%= encodeURIComponent(model.student.profilePicture) %>"
                          alt="<%= model.student.fullName %>"
                          width="72"
                          height="72"
@@ -457,7 +457,7 @@
                                     <div class="book-title"><%= book.title %></div>
                                     <div class="book-meta">PDF · للتحميل</div>
                                 </div>
-                                <a href="<%= book.filePath %>" target="_blank" class="btn-dl">
+                                <a href="<%= buildScopedBookUrl(book.id) %>" target="_blank" class="btn-dl">
                                     <i class="bi bi-download"></i> تحميل
                                 </a>
                             </div>

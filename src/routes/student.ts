@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { Router } from 'express';
 import {
   DEFAULT_LEGACY_ACADEMIC_YEAR,
@@ -15,6 +17,8 @@ import {
 import { requireAuth } from '../middleware/auth.js';
 import { repo } from '../repo.js';
 import { getEligibleStudentsForExam } from '../scheduleHelper.js';
+import { resolvePrivateBookPath } from './admin.js';
+import { decodeOpaqueId } from '../security/tokens.js';
 import {
   buildReportDownloadFilename,
   buildStudentAcademicReportData,
@@ -188,6 +192,56 @@ router.get('/Student/Books', async (req, res, next) => {
   }
 });
 
+router.get('/Books/File/:bookToken', requireAuth, async (req, res, next) => {
+  try {
+    const bookId = decodeOpaqueId('book', req.params.bookToken);
+    if (!bookId) {
+      return res.status(404).send('الكتاب المطلوب غير موجود.');
+    }
+
+    const book = await repo.getBookById(bookId);
+    if (!book) {
+      return res.status(404).send('الكتاب المطلوب غير موجود.');
+    }
+
+    const role = req.session.role;
+    if (role !== 'Admin' && role !== 'Doctor') {
+      const student = await repo.getUserById(req.session.userId!);
+      if (!student || student.gradeId !== book.gradeId) {
+        return res.status(403).send('غير مصرح لك بتحميل كتاب لا يتبع فرقتك الدراسية.');
+      }
+    }
+
+    let resolvedPath: string | null = null;
+    if (book.filePath.startsWith('/private-books/')) {
+      const fn = book.filePath.slice('/private-books/'.length);
+      resolvedPath = resolvePrivateBookPath(fn);
+    } else if (book.filePath.startsWith('/files/') || book.filePath.startsWith('/books/')) {
+      const wwwrootDir = path.resolve(process.cwd(), 'wwwroot');
+      const candidate = path.resolve(wwwrootDir, book.filePath.replace(/^\/+/, ''));
+      if (candidate.startsWith(wwwrootDir + path.sep) && candidate.toLowerCase().endsWith('.pdf')) {
+        resolvedPath = candidate;
+      }
+    }
+
+    if (!resolvedPath || !fs.existsSync(resolvedPath)) {
+      return res.status(404).send('ملف الكتاب غير متوفر على الخادم.');
+    }
+
+    const safeTitle = (book.title || 'book').replace(/["\r\n]/g, '').trim() || 'book';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="book-${book.id}.pdf"; filename*=UTF-8''${encodeURIComponent(`${safeTitle}.pdf`)}`
+    );
+    return res.sendFile(resolvedPath);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/Student/MyGrades', async (req, res, next) => {
   try {
     const userId = req.session.userId!;
@@ -297,9 +351,12 @@ router.get('/Student/Report/Pdf', async (req, res, next) => {
 
     let targetStudentId = sessionUserId;
     if (req.query.studentId !== undefined && String(req.query.studentId).trim() !== '') {
-      const parsedId = Number(String(req.query.studentId).trim());
-      if (!Number.isInteger(parsedId) || parsedId <= 0) {
-        return res.status(400).send('Invalid studentId parameter');
+      return res.status(400).send('Invalid student parameter');
+    }
+    if (req.query.studentToken !== undefined && String(req.query.studentToken).trim() !== '') {
+      const parsedId = decodeOpaqueId('student', req.query.studentToken);
+      if (!parsedId) {
+        return res.status(400).send('Invalid studentToken parameter');
       }
       if (sessionRole !== 'Admin' && parsedId !== sessionUserId) {
         return res.status(403).send('غير مصرح لك بتحميل تقرير درجات طالب آخر.');

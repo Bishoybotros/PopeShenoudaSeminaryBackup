@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
+import { encodeOpaqueId } from './security/tokens.js';
 
 export interface OptimizeImageOptions {
   maxWidth: number;
@@ -109,7 +110,7 @@ export function buildThumbAvatarUrl(
   profilePicture: string | null | undefined
 ): string | null {
   if (!profilePicture) return null;
-  return `/Account/Avatar/${userId}?size=thumb&v=${encodeURIComponent(profilePicture)}`;
+  return `/Account/Avatar/${encodeOpaqueId('avatar', userId)}?size=thumb&v=${encodeURIComponent(profilePicture)}`;
 }
 
 const staticVariantCache = new Map<string, string | null>();

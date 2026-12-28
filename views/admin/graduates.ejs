@@ -187,10 +187,10 @@
                             </td>
                             <td>
                                 <div class="d-flex gap-1">
-                                    <a href="/Admin/Graduates/<%= g.id %>" class="btn btn-sm btn-outline-dark">
+                                    <a href="/Admin/Graduates/<%= encodeOpaqueId('student', g.id) %>" class="btn btn-sm btn-outline-dark">
                                         <i class="bi bi-file-earmark-text me-1"></i> السجل الكامل
                                     </a>
-                                    <a href="/Students/Edit/<%= g.id %>" class="btn btn-sm btn-outline-secondary" title="تعديل / استعادة">
+                                    <a href="/Students/Edit/<%= encodeOpaqueId('student', g.id) %>" class="btn btn-sm btn-outline-secondary" title="تعديل / استعادة">
                                         <i class="bi bi-pencil"></i>
                                     </a>
                                 </div>
@@ -247,7 +247,7 @@
                             </td>
                             <td>
                                 <% if (item.eligibility.eligible) { %>
-                                    <form action="/Admin/Graduates/<%= item.student.id %>/Graduate" method="post" class="d-flex gap-2 align-items-center flex-wrap m-0">
+                                    <form action="/Admin/Graduates/<%= encodeOpaqueId('student', item.student.id) %>/Graduate" method="post" class="d-flex gap-2 align-items-center flex-wrap m-0">
                                         <input type="hidden" name="returnTo" value="/Admin/Graduates" />
                                         <input type="date" name="GraduationDate" value="<%= new Date().toISOString().slice(0, 10) %>" class="form-control form-control-sm" style="width:145px;" required />
                                         <input type="number" name="GraduationYear" value="<%= currentDefaultYear %>" min="2001" max="2100" class="form-control form-control-sm" style="width:92px;" title="سنة الدفعة" required />
@@ -256,7 +256,7 @@
                                         </button>
                                     </form>
                                 <% } else { %>
-                                    <a href="/Admin/Graduates/<%= item.student.id %>" class="btn btn-sm btn-outline-secondary">عرض السجل</a>
+                                    <a href="/Admin/Graduates/<%= encodeOpaqueId('student', item.student.id) %>" class="btn btn-sm btn-outline-secondary">عرض السجل</a>
                                 <% } %>
                             </td>
                         </tr>

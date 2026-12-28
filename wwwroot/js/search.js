@@ -1,11 +1,43 @@
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeRegExp(value) {
+    return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function safeHref(raw) {
+    const val = String(raw ?? '').trim();
+    if (!val) return '#';
+    if (val.startsWith('/') || val.startsWith('./') || val.startsWith('../')) {
+        return !val.startsWith('//') ? val : '#';
+    }
+    try {
+        const parsed = new URL(val, window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return val;
+        }
+    } catch {
+        return '#';
+    }
+    return '#';
+}
+
 function highlight(text, query) {
-    if (!query) return text;
-    const regex = new RegExp(`(${query})`, 'gi');
-    return text.replace(regex, '<span class="highlight">$1</span>');
+    const safeText = escapeHtml(text);
+    const trimmed = String(query ?? '').trim();
+    if (!trimmed) return safeText;
+    const regex = new RegExp(`(${escapeRegExp(escapeHtml(trimmed))})`, 'gi');
+    return safeText.replace(regex, '<span class="highlight">$1</span>');
 }
 
 function normalizeArabic(text) {
-    return text
+    return String(text ?? '')
         .replace(/[إأآا]/g, 'ا')
         .replace(/ى/g, 'ي')
         .replace(/ة/g, 'ه')
@@ -14,14 +46,19 @@ function normalizeArabic(text) {
 
 /* ========= بناء الكارد ========= */
 function buildSubjectCard({ subject, department, level }, query) {
+    const safeImage = escapeHtml(String(subject.image || '').replace(/[^a-zA-Z0-9._-]/g, ''));
+    const safeName = escapeHtml(subject.name);
+    const safeDownload = escapeHtml(safeHref(subject.download));
+    const safeDownloads = escapeHtml(subject.downloads);
+
     return `
     <div class="col-md-6 col-lg-4 mb-3">
         <div class="card subject-card h-100">
 
             <div class="card-image-top">
-                <img src="./assets/images/subjects/${subject.image}"
+                <img src="./assets/images/subjects/${safeImage}"
                      class="subject-image w-100"
-                     alt="${subject.name}">
+                     alt="${safeName}">
             </div>
 
             <div class="card-body">
@@ -49,10 +86,10 @@ function buildSubjectCard({ subject, department, level }, query) {
 
             <div class="card-footer d-flex justify-content-between align-items-center">
                 <span class="download-count">
-                    مرات التحميل: ${subject.downloads}
+                    مرات التحميل: ${safeDownloads}
                 </span>
 
-                <a href="${subject.download}" class="btn btn-outline-saint" download>
+                <a href="${safeDownload}" class="btn btn-outline-saint" download>
                     <i class="bi bi-cloud-arrow-down"></i> تحميل
                 </a>
             </div>

@@ -12,66 +12,25 @@ import { after, before, describe, it } from 'node:test';
 import ExcelJS from 'exceljs';
 import { createApp } from '../src/app.js';
 import { verifyPassword } from '../src/password.js';
+import { encodeOpaqueId } from '../src/security/tokens.js';
 import { store } from '../src/store.js';
 import {
   DEFAULT_STUDENT_ADMISSION_REQUIRED_CONFIG,
   STUDENT_EXCEL_COLUMNS,
   resolvePrivateStudentDocPath,
 } from '../src/studentLifecycleHelper.js';
+import { createTestClient } from './helpers/testClient.js';
 
 let server: http.Server;
 let baseUrl = '';
 const createdTestDocFiles: string[] = [];
+const { request, loginAs } = createTestClient(() => baseUrl);
 
 const VALID_PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'ascii');
 const VALID_PNG = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
 ]);
 const SPOOFED_EXE = Buffer.from('MZ\x90\x00NotARealPdfOrExcel', 'ascii');
-
-async function request(
-  urlPath: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body?: BodyInit | null;
-    cookie?: string;
-  } = {}
-) {
-  const headers: Record<string, string> = { ...(options.headers ?? {}) };
-  if (options.cookie) headers.Cookie = options.cookie;
-
-  const res = await fetch(`${baseUrl}${urlPath}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body ?? undefined,
-    redirect: 'manual',
-  });
-
-  const setCookie = res.headers.getSetCookie?.()[0];
-  const cookiePair = setCookie ? setCookie.split(';')[0] : options.cookie;
-  const arrayBuf = await res.arrayBuffer();
-  const buf = Buffer.from(arrayBuf);
-  return {
-    status: res.status,
-    headers: res.headers,
-    body: buf.toString('utf-8'),
-    buffer: buf,
-    cookie: cookiePair,
-  };
-}
-
-async function loginAs(email: string, password: string): Promise<string> {
-  const form = new URLSearchParams({ Email: email, Password: password });
-  const res = await request('/Account/Login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  assert.equal(res.status, 302, `Expected login redirect for ${email}`);
-  assert.ok(res.cookie, 'Expected session cookie');
-  return res.cookie!;
-}
 
 async function buildStudentWorkbookBuffer(rows: Array<Record<string, unknown>>): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -205,15 +164,16 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
 
     // Non-admin cannot view private admission documents
     const docId = prof!.documents[0].id;
+    const createdStudentToken = encodeOpaqueId('student', createdStudentId);
     const stuDocRes = await request(
-      `/Students/${createdStudentId}/AdmissionDocuments/${docId}`,
+      `/Students/${createdStudentToken}/AdmissionDocuments/${docId}`,
       { cookie: studentCookie }
     );
     assert.ok(stuDocRes.status === 403 || stuDocRes.status === 302);
 
     // Admin can view private admission document inline
     const admDocRes = await request(
-      `/Students/${createdStudentId}/AdmissionDocuments/${docId}`,
+      `/Students/${createdStudentToken}/AdmissionDocuments/${docId}`,
       { cookie: adminCookie }
     );
     assert.equal(admDocRes.status, 200);
@@ -292,16 +252,17 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
 
   it('allows Admin to edit admission details and delete a student admission document', async () => {
     const prof = store.studentAdmissionProfiles.find((p) => p.studentId === createdStudentId)!;
+    const createdStudentToken = encodeOpaqueId('student', createdStudentId);
     const docIdToDelete = prof.documents[1].id;
     const delRes = await request(
-      `/Students/${createdStudentId}/AdmissionDocuments/${docIdToDelete}/Delete`,
+      `/Students/${createdStudentToken}/AdmissionDocuments/${docIdToDelete}/Delete`,
       { method: 'POST', cookie: adminCookie }
     );
     assert.equal(delRes.status, 302);
     assert.equal(prof.documents.length, 1);
 
     const editFd = new FormData();
-    editFd.append('Id', String(createdStudentId));
+    editFd.append('Id', createdStudentToken);
     editFd.append('FullName', 'مينا عادل صليب');
     editFd.append('FullNameEnglish', 'Mina Adel Salib Updated');
     editFd.append('NationalId', '30203041234567');
@@ -511,7 +472,8 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
     });
 
     // Attempt graduating while failing -> must fail!
-    const failGrad = await request(`/Admin/Graduates/${graduateCandidateId}/Graduate`, {
+    const gradCandToken = encodeOpaqueId('student', graduateCandidateId);
+    const failGrad = await request(`/Admin/Graduates/${gradCandToken}/Graduate`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -538,7 +500,7 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
       isPublished: true,
     });
 
-    const okGrad = await request(`/Admin/Graduates/${graduateCandidateId}/Graduate`, {
+    const okGrad = await request(`/Admin/Graduates/${gradCandToken}/Graduate`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -572,7 +534,7 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
     assert.equal(gradsPage.status, 200);
     assert.ok(gradsPage.body.includes('IMP302'));
 
-    const gradDetail = await request(`/Admin/Graduates/${graduateCandidateId}`, { cookie: adminCookie });
+    const gradDetail = await request(`/Admin/Graduates/${gradCandToken}`, { cookie: adminCookie });
     assert.equal(gradDetail.status, 200);
     assert.ok(gradDetail.body.includes('كيرلس نادي فوزي'));
     assert.ok(gradDetail.body.includes(level4Subject!.name));
@@ -586,7 +548,7 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
     assert.ok(expWb.worksheets[0].rowCount >= 2);
 
     // Restore without reason must fail
-    const restoreNoReason = await request(`/Admin/Graduates/${graduateCandidateId}/Restore`, {
+    const restoreNoReason = await request(`/Admin/Graduates/${gradCandToken}/Restore`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -596,7 +558,7 @@ describe('Student Lifecycle: Admission Data, Excel Import & Graduates Classifica
     assert.equal(graduatedUser.academicStatus, 'Graduate');
 
     // Restore WITH valid reason succeeds and writes immutable audit log
-    const restoreOk = await request(`/Admin/Graduates/${graduateCandidateId}/Restore`, {
+    const restoreOk = await request(`/Admin/Graduates/${gradCandToken}/Restore`, {
       method: 'POST',
       cookie: adminCookie,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

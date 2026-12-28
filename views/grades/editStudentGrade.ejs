@@ -81,7 +81,7 @@
         <% } %>
 
         <form action="/Grades/EditStudentGrade" method="post">
-            <input type="hidden" name="Id" value="<%= grade.id %>" />
+            <input type="hidden" name="Id" value="<%= encodeOpaqueId('grade', grade.id) %>" />
             <div class="form-card-body">
                 <div class="form-group">
                     <label class="form-label">الطالب <span>*</span></label>

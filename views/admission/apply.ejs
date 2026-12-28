@@ -256,6 +256,7 @@
             </div>
 
             <form action="/Admission" method="post" enctype="multipart/form-data" id="admissionForm" novalidate>
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                 <input type="hidden" name="formToken" value="<%= formToken %>" />
 
                 <div class="adm-apply-body">

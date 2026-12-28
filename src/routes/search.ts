@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { apiSearchRateLimiter } from '../middleware/security.js';
 import {
   buildPaginationQuery,
   getPaginationWindow,
@@ -26,7 +27,7 @@ function parseOptionalInt(raw: unknown): number | null {
 // =========================================================================
 // Live Global Autocomplete / Suggestion API (Role-Scoped & Normalized)
 // =========================================================================
-router.get('/Api/Search/Suggest', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/Api/Search/Suggest', apiSearchRateLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.session.userId || !req.session.role) {
       return res.status(401).json({ ok: false, message: 'يرجى تسجيل الدخول لاستخدام البحث.', suggestions: [] });

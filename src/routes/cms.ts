@@ -7,17 +7,22 @@ import {
   formatSectionTypeLabel,
   getSectionGalleryImages,
   MAX_CMS_IMAGE_BYTES,
+  normalizeYouTubeEmbedUrl,
   PRIVATE_CMS_MEDIA_DIR,
+  resolveLegacyCmsMediaPath,
   resolvePrivateCmsMediaPath,
   sanitizeCmsImageUrl,
+  sanitizeCmsLinkUrl,
   validateCmsImageUpload,
   type CmsMediaCategory,
   type CmsPageKey,
   type CmsSectionType,
 } from '../cmsHelper.js';
 import { authorizeRoles, setFlash } from '../middleware/auth.js';
+import { verifyCsrfAfterMulter } from '../middleware/security.js';
 import { optimizeUploadedImage } from '../imageService.js';
 import { repo } from '../repo.js';
+import { decodeOpaqueId } from '../security/tokens.js';
 
 const router = Router();
 
@@ -62,12 +67,13 @@ function saveCmsBufferToDisk(buffer: Buffer, ext: string, prefix = 'cms'): strin
 
 function safeUnlinkCmsFile(filename: string | null | undefined) {
   if (!filename) return;
-  const fullPath = resolvePrivateCmsMediaPath(filename);
-  if (fullPath && fs.existsSync(fullPath)) {
-    try {
-      fs.unlinkSync(fullPath);
-    } catch {
-      // Non-fatal cleanup warning
+  for (const fullPath of [resolvePrivateCmsMediaPath(filename), resolveLegacyCmsMediaPath(filename)]) {
+    if (fullPath && fs.existsSync(fullPath)) {
+      try {
+        fs.unlinkSync(fullPath);
+      } catch {
+        // Non-fatal cleanup warning
+      }
     }
   }
 }
@@ -86,11 +92,18 @@ function parseSectionType(raw: unknown): CmsSectionType {
   return ALLOWED_SECTION_TYPES.includes(val) ? val : 'custom_card';
 }
 
-// Public read endpoint for uploaded CMS media files stored safely outside wwwroot
+// Backward-compatible read endpoint for CMS media files (serves wwwroot/images/cms or legacy private_uploads/cms)
 router.get('/CmsMedia/:filename', (req: Request, res: Response) => {
   const filename = String(req.params.filename || '').trim();
-  const fullPath = resolvePrivateCmsMediaPath(filename);
-  if (!fullPath || !fs.existsSync(fullPath)) {
+  const primaryPath = resolvePrivateCmsMediaPath(filename);
+  const legacyPath = resolveLegacyCmsMediaPath(filename);
+  const fullPath =
+    primaryPath && fs.existsSync(primaryPath)
+      ? primaryPath
+      : legacyPath && fs.existsSync(legacyPath)
+        ? legacyPath
+        : null;
+  if (!fullPath) {
     return res.status(404).send('Image not found');
   }
   const ext = path.extname(filename).toLowerCase();
@@ -181,6 +194,7 @@ router.post(
       next();
     });
   },
+  verifyCsrfAfterMulter,
   async (req: Request, res: Response, next) => {
     try {
       const files = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
@@ -193,9 +207,11 @@ router.post(
       const itemsRaw = req.body.itemsText ?? req.body.items ?? '';
       let imageUrl = sanitizeCmsImageUrl(req.body.imageUrl);
       let secondaryImageUrl = sanitizeCmsImageUrl(req.body.secondaryImageUrl);
-      const videoUrl = String(req.body.videoUrl ?? '').trim();
+      const rawVideoUrl = String(req.body.videoUrl ?? '').trim();
+      const videoUrl = rawVideoUrl ? normalizeYouTubeEmbedUrl(rawVideoUrl) : '';
       const ctaText = String(req.body.ctaText ?? '').trim();
-      const ctaUrl = String(req.body.ctaUrl ?? '').trim();
+      const rawCtaUrl = String(req.body.ctaUrl ?? '').trim();
+      const ctaUrl = rawCtaUrl ? sanitizeCmsLinkUrl(rawCtaUrl) : '';
       const isEnabled =
         req.body.isEnabled === true ||
         req.body.isEnabled === 'true' ||
@@ -225,8 +241,8 @@ router.post(
           category: pageKey === 'about' ? 'about' : 'home',
           filename: fn,
           thumbFilename: thumbFn,
-          url: `/CmsMedia/${fn}`,
-          thumbUrl: thumbFn ? `/CmsMedia/${thumbFn}` : `/CmsMedia/${fn}`,
+          url: `/images/cms/${fn}`,
+          thumbUrl: thumbFn ? `/images/cms/${thumbFn}` : `/images/cms/${fn}`,
           mimeType: opt.mainMime,
           sizeBytes: opt.optimizedSizeBytes,
         });
@@ -256,8 +272,8 @@ router.post(
           category: pageKey === 'about' ? 'about' : 'home',
           filename: fn2,
           thumbFilename: thumbFn2,
-          url: `/CmsMedia/${fn2}`,
-          thumbUrl: thumbFn2 ? `/CmsMedia/${thumbFn2}` : `/CmsMedia/${fn2}`,
+          url: `/images/cms/${fn2}`,
+          thumbUrl: thumbFn2 ? `/images/cms/${thumbFn2}` : `/images/cms/${fn2}`,
           mimeType: opt2.mainMime,
           sizeBytes: opt2.optimizedSizeBytes,
         });
@@ -329,8 +345,8 @@ router.post(
             category: pageKey === 'about' ? 'about' : 'home',
             filename: fnG,
             thumbFilename: thumbFnG,
-            url: `/CmsMedia/${fnG}`,
-            thumbUrl: thumbFnG ? `/CmsMedia/${thumbFnG}` : `/CmsMedia/${fnG}`,
+            url: `/images/cms/${fnG}`,
+            thumbUrl: thumbFnG ? `/images/cms/${thumbFnG}` : `/images/cms/${fnG}`,
             mimeType: optG.mainMime,
             sizeBytes: optG.optimizedSizeBytes,
           });
@@ -464,6 +480,7 @@ router.post(
       next();
     });
   },
+  verifyCsrfAfterMulter,
   async (req: Request, res: Response, next) => {
     try {
       const files = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
@@ -526,8 +543,8 @@ router.post(
           category: 'teachers',
           filename: fn,
           thumbFilename: thumbFn,
-          url: `/CmsMedia/${fn}`,
-          thumbUrl: thumbFn ? `/CmsMedia/${thumbFn}` : `/CmsMedia/${fn}`,
+          url: `/images/cms/${fn}`,
+          thumbUrl: thumbFn ? `/images/cms/${thumbFn}` : `/images/cms/${fn}`,
           mimeType: opt.mainMime,
           sizeBytes: opt.optimizedSizeBytes,
         });
@@ -667,6 +684,7 @@ router.post(
       next();
     });
   },
+  verifyCsrfAfterMulter,
   async (req: Request, res: Response, next) => {
     try {
       const files = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
@@ -714,8 +732,8 @@ router.post(
         category,
         filename,
         thumbFilename,
-        url: `/CmsMedia/${filename}`,
-        thumbUrl: thumbFilename ? `/CmsMedia/${thumbFilename}` : `/CmsMedia/${filename}`,
+        url: `/images/cms/${filename}`,
+        thumbUrl: thumbFilename ? `/images/cms/${thumbFilename}` : `/images/cms/${filename}`,
         mimeType: opt.mainMime,
         sizeBytes: opt.optimizedSizeBytes,
       });
@@ -731,7 +749,7 @@ router.post(
 
 // Replace Media File
 router.post(
-  '/Admin/WebsiteSetup/Media/:id/Replace',
+  '/Admin/WebsiteSetup/Media/:token/Replace',
   authorizeRoles('Admin'),
   (req, res, next) => {
     uploadCms.fields([
@@ -746,11 +764,12 @@ router.post(
       next();
     });
   },
+  verifyCsrfAfterMulter,
   async (req: Request, res: Response, next) => {
     try {
-      const id = Number(req.params.id);
-      if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).send('معرف صورة غير صالح.');
+      const id = decodeOpaqueId('media', req.params.token);
+      if (!id) {
+        return res.status(404).send('معرف صورة غير صالح.');
       }
 
       const files = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
@@ -796,8 +815,8 @@ router.post(
         category: req.body.category ? parseCategory(req.body.category) : undefined,
         filename,
         thumbFilename,
-        url: `/CmsMedia/${filename}`,
-        thumbUrl: thumbFilename ? `/CmsMedia/${thumbFilename}` : `/CmsMedia/${filename}`,
+        url: `/images/cms/${filename}`,
+        thumbUrl: thumbFilename ? `/images/cms/${thumbFilename}` : `/images/cms/${filename}`,
         mimeType: opt.mainMime,
         sizeBytes: opt.optimizedSizeBytes,
       });
@@ -829,11 +848,11 @@ router.post(
 );
 
 // Delete Unused Media Item
-router.post('/Admin/WebsiteSetup/Media/:id/Delete', authorizeRoles('Admin'), async (req, res, next) => {
+router.post('/Admin/WebsiteSetup/Media/:token/Delete', authorizeRoles('Admin'), async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).send('معرف صورة غير صالح.');
+    const id = decodeOpaqueId('media', req.params.token);
+    if (!id) {
+      return res.status(404).send('معرف صورة غير صالح.');
     }
 
     const result = await repo.deleteCmsMedia(id);

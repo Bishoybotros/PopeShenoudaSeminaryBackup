@@ -55,8 +55,8 @@
 <div class="import-page">
     <div class="container">
         <% if (tempData && tempData.alertMessage) { %>
-            <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %>">
-                <%- tempData.alertMessage %>
+            <div class="alert <%= tempData.alertType === 'success' ? 'alert-success' : 'alert-danger' %>" style="white-space: pre-line;">
+                <%= tempData.alertMessage %>
             </div>
         <% } %>
 
@@ -85,6 +85,7 @@
 
                 <div class="import-card-body">
                     <form action="/Import/ImportGrades" method="post" enctype="multipart/form-data">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
                         <div class="format-note">
                             <strong>إعدادات افتراضية للدور والسنة الدراسية (تُستخدم تلقائياً للملف المختصر من 3 أعمدة أو كبديل للخلايا الفارغة):</strong><br />
                             <div class="mt-2 mb-2">

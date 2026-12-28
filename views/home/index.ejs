@@ -56,15 +56,232 @@
                     <%
                         const isMainPlayer = !_usedPlayerId;
                         _usedPlayerId = true;
+                        const playerDomId = isMainPlayer ? 'player' : ('player-' + sec.uid);
+                        let cleanEmbedUrl = sec.videoUrl;
+                        try {
+                            const parsedVid = new URL(sec.videoUrl);
+                            if (!parsedVid.searchParams.has('rel')) parsedVid.searchParams.set('rel', '0');
+                            if (!parsedVid.searchParams.has('playsinline')) parsedVid.searchParams.set('playsinline', '1');
+                            if (!parsedVid.searchParams.has('modestbranding')) parsedVid.searchParams.set('modestbranding', '1');
+                            cleanEmbedUrl = parsedVid.toString();
+                        } catch {
+                            cleanEmbedUrl = sec.videoUrl;
+                        }
                     %>
-                    <div class="plyr__video-embed"
-                         id="<%= isMainPlayer ? 'player' : ('player-' + sec.uid) %>"
-                         style="position: relative;<%= isMainPlayer ? '' : ' width: 73%; max-width: 100%; margin: 24px auto 0; border-radius: 24px;' %>">
-                        <iframe src="<%= sec.videoUrl %>"
-                                title="<%= sec.title || 'YouTube video player' %>"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                    <style>
+                        .modern-video-backdrop {
+                            position: fixed;
+                            inset: 0;
+                            background: rgba(18, 11, 6, 0.78);
+                            backdrop-filter: blur(6px);
+                            -webkit-backdrop-filter: blur(6px);
+                            z-index: 1045;
+                            opacity: 0;
+                            pointer-events: none;
+                            transition: opacity 0.28s ease;
+                        }
+                        .modern-video-backdrop.is-active {
+                            opacity: 1;
+                            pointer-events: auto;
+                        }
+                        .modern-video-shell {
+                            position: relative;
+                            width: 100%;
+                            max-width: 920px;
+                            margin: -12px auto 0;
+                            padding: 12px;
+                            border-radius: 22px;
+                            background: linear-gradient(165deg, #2D1F15 0%, #170F0A 100%);
+                            border: 1px solid rgba(198, 156, 109, 0.36);
+                            box-shadow: 0 24px 58px rgba(43, 28, 14, 0.24), 0 6px 18px rgba(172, 124, 62, 0.14);
+                            transition: max-width 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, transform 0.32s ease;
+                        }
+                        .modern-video-shell.is-theater {
+                            max-width: 100%;
+                        }
+                        .modern-video-shell.is-cinema-focus {
+                            z-index: 1050;
+                            max-width: 1040px;
+                            box-shadow: 0 32px 84px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(215, 184, 153, 0.45);
+                        }
+                        .modern-video-bar {
+                            display: flex;
+                            align-items: center;
+                            justify-content: space-between;
+                            gap: 12px;
+                            padding: 2px 6px 12px;
+                            color: #F6ECE0;
+                        }
+                        .modern-video-heading {
+                            display: inline-flex;
+                            align-items: center;
+                            gap: 9px;
+                            font-size: 0.9rem;
+                            font-weight: 600;
+                            min-width: 0;
+                        }
+                        .modern-video-heading span:last-child {
+                            overflow: hidden;
+                            text-overflow: ellipsis;
+                            white-space: nowrap;
+                        }
+                        .modern-video-pulse {
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 50%;
+                            background: #D9A05B;
+                            box-shadow: 0 0 0 4px rgba(217, 160, 91, 0.2);
+                            flex-shrink: 0;
+                        }
+                        .modern-video-actions {
+                            display: inline-flex;
+                            align-items: center;
+                            gap: 8px;
+                            flex-shrink: 0;
+                        }
+                        .modern-video-btn {
+                            display: inline-flex;
+                            align-items: center;
+                            gap: 6px;
+                            padding: 5px 11px;
+                            border-radius: 9px;
+                            border: 1px solid rgba(255, 248, 240, 0.16);
+                            background: rgba(255, 248, 240, 0.08);
+                            color: #F6ECE0;
+                            font-size: 0.78rem;
+                            font-weight: 600;
+                            cursor: pointer;
+                            transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+                        }
+                        .modern-video-btn:hover,
+                        .modern-video-btn:focus-visible {
+                            background: rgba(198, 156, 109, 0.24);
+                            border-color: rgba(215, 184, 153, 0.55);
+                            color: #FFFFFF;
+                            outline: none;
+                        }
+                        .modern-video-btn.is-active {
+                            background: #C69C6D;
+                            border-color: #D7B899;
+                            color: #26190F;
+                        }
+                        .modern-video-stage {
+                            position: relative;
+                            width: 100%;
+                            aspect-ratio: 16 / 9;
+                            border-radius: 14px;
+                            overflow: hidden;
+                            background: #0D0906;
+                            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                        }
+                        .modern-video-stage iframe {
+                            position: absolute;
+                            inset: 0;
+                            width: 100%;
+                            height: 100%;
+                            border: 0;
+                            display: block;
+                        }
+                        @media (max-width: 767px) {
+                            .modern-video-shell {
+                                margin-top: 4px;
+                                padding: 8px;
+                                border-radius: 16px;
+                            }
+                            .modern-video-bar {
+                                padding: 2px 4px 8px;
+                            }
+                            .modern-video-heading {
+                                font-size: 0.82rem;
+                            }
+                            .modern-video-btn {
+                                padding: 5px 8px;
+                            }
+                            .modern-video-btn span {
+                                display: none;
+                            }
+                            .modern-video-stage {
+                                border-radius: 10px;
+                            }
+                        }
+                    </style>
+                    <div class="modern-video-backdrop" id="backdrop-<%= playerDomId %>" aria-hidden="true"></div>
+                    <div class="modern-video-shell" id="<%= playerDomId %>" data-modern-video="1">
+                        <div class="modern-video-bar">
+                            <div class="modern-video-heading">
+                                <span class="modern-video-pulse" aria-hidden="true"></span>
+                                <span><%= sec.subtitle || sec.title || 'فيديو تعريفي بالكلية' %></span>
+                            </div>
+                            <div class="modern-video-actions">
+                                <button type="button" class="modern-video-btn" data-video-theater aria-pressed="false" aria-label="عرض سينمائي">
+                                    <i class="bi bi-arrows-angle-expand"></i>
+                                    <span>عرض سينمائي</span>
+                                </button>
+                                <button type="button" class="modern-video-btn" data-video-focus aria-pressed="false" aria-label="وضع التركيز">
+                                    <i class="bi bi-moon-stars"></i>
+                                    <span>وضع التركيز</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="modern-video-stage">
+                            <iframe src="<%= cleanEmbedUrl %>"
+                                    title="<%= sec.title || 'YouTube video player' %>"
+                                    loading="lazy"
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                    referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                        </div>
                     </div>
+                    <script>
+                        (function () {
+                            var shell = document.getElementById(<%- JSON.stringify(playerDomId) %>);
+                            var backdrop = document.getElementById(<%- JSON.stringify('backdrop-' + playerDomId) %>);
+                            if (!shell || shell.dataset.videoInit === '1') return;
+                            shell.dataset.videoInit = '1';
+
+                            var theaterBtn = shell.querySelector('[data-video-theater]');
+                            var focusBtn = shell.querySelector('[data-video-focus]');
+
+                            function setFocusMode(active) {
+                                shell.classList.toggle('is-cinema-focus', active);
+                                if (backdrop) backdrop.classList.toggle('is-active', active);
+                                if (focusBtn) {
+                                    focusBtn.classList.toggle('is-active', active);
+                                    focusBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                                    var ic = focusBtn.querySelector('i');
+                                    if (ic) ic.className = active ? 'bi bi-sun-fill' : 'bi bi-moon-stars';
+                                }
+                            }
+
+                            if (theaterBtn) {
+                                theaterBtn.addEventListener('click', function () {
+                                    var wide = !shell.classList.contains('is-theater');
+                                    shell.classList.toggle('is-theater', wide);
+                                    theaterBtn.classList.toggle('is-active', wide);
+                                    theaterBtn.setAttribute('aria-pressed', wide ? 'true' : 'false');
+                                    var ic = theaterBtn.querySelector('i');
+                                    if (ic) ic.className = wide ? 'bi bi-arrows-angle-contract' : 'bi bi-arrows-angle-expand';
+                                });
+                            }
+
+                            if (focusBtn) {
+                                focusBtn.addEventListener('click', function () {
+                                    setFocusMode(!shell.classList.contains('is-cinema-focus'));
+                                });
+                            }
+
+                            if (backdrop) {
+                                backdrop.addEventListener('click', function () {
+                                    setFocusMode(false);
+                                });
+                            }
+
+                            document.addEventListener('keydown', function (e) {
+                                if (e.key === 'Escape' && shell.classList.contains('is-cinema-focus')) {
+                                    setFocusMode(false);
+                                }
+                            });
+                        })();
+                    </script>
                 <% } else if (sec.imageUrl) { %>
                     <% const aboutWebp = _webpFn(sec.imageUrl); %>
                     <div class="mt-4 text-center">
@@ -178,7 +395,8 @@
                         </p>
                     <% } %>
                     <% if (sec.ctaText) { %>
-                        <a href="<%= sec.ctaUrl || '/Admission' %>" class="btn btn-saint px-4 py-2" style="border-radius: 8px; font-size: .95rem;">
+                        <% const admissionHref = (sec.ctaUrl && sec.ctaUrl !== '#') ? sec.ctaUrl : '/Admission'; %>
+                        <a href="<%= admissionHref %>" class="btn btn-saint px-4 py-2" style="border-radius: 8px; font-size: .95rem;">
                             <i class="bi bi-file-earmark-text"></i>
                             <%= sec.ctaText %>
                         </a>

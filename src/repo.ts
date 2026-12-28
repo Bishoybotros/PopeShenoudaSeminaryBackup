@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { encodeOpaqueId } from './security/tokens.js';
 import type {
   AdmissionDocKey,
   AdmissionDocumentMeta,
@@ -162,7 +163,7 @@ export type HydratedSubject = Subject & {
 export function sanitizeSafeUrl(raw: string): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '#';
-  if (trimmed.startsWith('/')) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
@@ -1259,6 +1260,28 @@ export const repo = {
         ORDER BY b.Id DESC
       `);
     return res.recordset.map(mapBookRow);
+  },
+
+  async getBookById(id: number): Promise<HydratedBook | null> {
+    if (!Number.isInteger(id) || id <= 0) return null;
+    if (!isSqlConfigured()) {
+      const b = store.books.find((x) => x.id === id);
+      return b ? store.hydrateBook(b) : null;
+    }
+    const pool = await getSqlPool();
+    const res = await pool
+      .request()
+      .input('Id', sql.Int, id)
+      .query(`
+        SELECT TOP 1 b.Id, b.Title, b.FilePath, b.SubjectId, b.GradeId,
+               g.Name AS GradeName,
+               s.Name AS SubjectName, s.MaxScore AS SubjectMaxScore, s.MinScore AS SubjectMinScore
+        FROM dbo.Books b
+        LEFT JOIN dbo.Grades g ON b.GradeId = g.Id
+        LEFT JOIN dbo.Subjects s ON b.SubjectId = s.Id
+        WHERE b.Id = @Id
+      `);
+    return res.recordset[0] ? mapBookRow(res.recordset[0]) : null;
   },
 
   async createBook(input: {
@@ -4533,8 +4556,9 @@ export const repo = {
           const thumb =
             buildThumbAvatarUrl(u.id, u.profilePicture) ||
             buildAvatarUrl(u.id, u.profilePicture) ||
-            `/Account/Avatar/${u.id}`;
+            `/Account/Avatar/${encodeOpaqueId('avatar', u.id)}`;
           const isGrad = isStudent && u.academicStatus === 'Graduate';
+          const stuToken = encodeOpaqueId('student', u.id);
           addCandidate({
             key: `user:${u.id}`,
             entityType,
@@ -4544,7 +4568,7 @@ export const repo = {
             meta: `${u.email} • الرقم القومي: ${u.nationalId}`,
             badgeText: isGrad ? 'خريج' : isStudent ? 'طالب' : u.role?.name || 'مستخدم',
             badgeClass: isGrad ? 'bg-dark' : isStudent ? 'bg-primary' : 'bg-secondary',
-            url: isGrad ? `/Admin/Graduates/${u.id}` : `/Students/Edit/${u.id}`,
+            url: isGrad ? `/Admin/Graduates/${stuToken}` : `/Students/Edit/${stuToken}`,
             thumbUrl: thumb,
             relevanceScore: rel,
           });
@@ -4719,7 +4743,7 @@ export const repo = {
             meta: `${r.church} — ${r.diocese}`,
             badgeText: statusLabel,
             badgeClass,
-            url: `/Admin/Admissions/${r.id}`,
+            url: `/Admin/Admissions/${encodeOpaqueId('admission', r.id)}`,
             thumbUrl: null,
             relevanceScore: rel,
           });
@@ -4780,8 +4804,9 @@ export const repo = {
           const thumb =
             buildThumbAvatarUrl(u.id, u.profilePicture) ||
             buildAvatarUrl(u.id, u.profilePicture) ||
-            `/Account/Avatar/${u.id}`;
+            `/Account/Avatar/${encodeOpaqueId('avatar', u.id)}`;
           const isGrad = isStudent && u.academicStatus === 'Graduate';
+          const stuToken = encodeOpaqueId('student', u.id);
           addCandidate({
             key: `user:${u.id}`,
             entityType,
@@ -4791,7 +4816,7 @@ export const repo = {
             meta: `${u.email} • الرقم القومي: ${u.nationalId}`,
             badgeText: isGrad ? 'خريج' : isStudent ? 'طالب' : u.role?.name || 'مستخدم',
             badgeClass: isGrad ? 'bg-dark' : isStudent ? 'bg-primary' : 'bg-secondary',
-            url: isGrad ? `/Admin/Graduates/${u.id}` : `/Students/Edit/${u.id}`,
+            url: isGrad ? `/Admin/Graduates/${stuToken}` : `/Students/Edit/${stuToken}`,
             thumbUrl: thumb,
             relevanceScore: rel || 20,
           });
@@ -5041,7 +5066,7 @@ export const repo = {
             meta: `${r.church} — ${r.diocese}`,
             badgeText: statusLabel,
             badgeClass,
-            url: `/Admin/Admissions/${r.id}`,
+            url: `/Admin/Admissions/${encodeOpaqueId('admission', r.id)}`,
             thumbUrl: null,
             relevanceScore: rel || 16,
           });

@@ -100,6 +100,7 @@
         </div>
 
         <form action="/Admin/UploadBook" method="post" enctype="multipart/form-data" id="uploadForm">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
             <div class="form-card-body">
                 <div class="form-group">
                     <label class="form-label">اسم الكتاب <span>*</span></label>

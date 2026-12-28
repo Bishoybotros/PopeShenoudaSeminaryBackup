@@ -250,11 +250,14 @@
                 fd.append('avatar', blob, filename);
 
                 try {
+                    const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+                    const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
                     const res = await fetch(opts.uploadUrl, {
                         method: 'POST',
                         headers: {
                             'X-Requested-With': 'XMLHttpRequest',
                             Accept: 'application/json',
+                            ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
                         },
                         body: fd,
                     });
